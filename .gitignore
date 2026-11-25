@@ -1,0 +1,12 @@
+# Local credentials and editor configuration
+.env
+.env.*
+!.env.example
+.credentials
+.claude/settings.local.json
+
+# Local documents, indexes, and archived handoff copies
+/karakeep-data/
+/testdata/
+/testnas/
+/ReFind_Claude_Handoff/

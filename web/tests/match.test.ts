@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { cleanText, findPassage, highlightAll, stripHtml } from "../shared/match.ts";
+
+// Real text Karakeep 0.34.1 extracted from the test files on 2026-11-19
+const OCR = "orot.coffee - 211\n\n=\n\n한 잔 에\n한 잔\n\n=\n\nㅎ 르\not 그 그\n\n컵 홀더 10 개 를 모아 오시면\n나무 한 그 루 를 심 어 요\n";
+const PDF =
+  "마케팅원론 3주차 · 브랜드 전략과 신뢰\r\n이번 주에는 브랜드가 고객의 신뢰를 얻는 방식을 다룬다.\r\n----------------Page (0) Break----------------\r\n사례 3. 누리 아웃도어\r\n누리 아웃도어는 새 옷 대신 수선 서비스를 광고했다.\r\n----------------Page (1) Break----------------\r\n";
+
+describe("findPassage", () => {
+  it("matches joined query against OCR text split into syllables", () => {
+    const p = findPassage(OCR, "컵홀더")!;
+    expect(p.segs.find((s) => s.hit)!.t).toBe("컵 홀더");
+    expect(p.page).toBeNull();
+  });
+  it("finds the PDF page of the match", () => {
+    expect(findPassage(PDF, "수선 서비스")!.page).toBe(2);
+    expect(findPassage(PDF, "마케팅원론")!.page).toBe(1);
+  });
+  it("prefers the window where most terms meet", () => {
+    const t = "누리 하나. " + "가".repeat(300) + " 누리 아웃도어 수선";
+    const p = findPassage(t, "누리 수선")!;
+    expect(p.segs.filter((s) => s.hit).map((s) => s.t)).toEqual(["누리", "수선"]);
+  });
+  it("hides page markers and handles no match / empty query", () => {
+    const p = findPassage(PDF, "신뢰")!;
+    expect(p.segs.map((s) => s.t).join("")).not.toContain("Break");
+    expect(findPassage(PDF, "없는말")).toBeNull();
+    expect(findPassage(PDF, "   ")).toBeNull();
+    expect(findPassage(null, "x")).toBeNull();
+  });
+  it("normalizes NFD Hangul from macOS files", () => {
+    const nfd = "검색 색인을 다시 만들었다.".normalize("NFD");
+    expect(findPassage(nfd, "색인")!.segs.some((s) => s.hit && s.t === "색인")).toBe(true);
+  });
+  it("treats regex characters in the query literally", () => {
+    expect(findPassage("가격 (3,300엔)", "(3,300엔)")!.segs.some((s) => s.hit)).toBe(true);
+  });
+});
+
+describe("highlightAll / cleanText / stripHtml", () => {
+  it("marks every occurrence and keeps all text", () => {
+    const segs = highlightAll("검색 색인을, 또 검색", "검색");
+    expect(segs.filter((s) => s.hit)).toHaveLength(2);
+    expect(segs.map((s) => s.t).join("")).toBe("검색 색인을, 또 검색");
+  });
+  it("removes page markers and CRLF", () => {
+    expect(cleanText(PDF)).not.toMatch(/Break|\r/);
+  });
+  it("strips tags, scripts and entities", () => {
+    expect(stripHtml("<p>새활용 &amp; <b>업사이클</b></p><script>x()</script>")).toBe("새활용 & 업사이클");
+  });
+});
+
+describe("joined Korean compounds", () => {
+  it("splits 브랜드사례 into 브랜드 + 사례 when only the parts occur", () => {
+    const p = findPassage("이 브랜드의 대표 사례는 다음과 같다", "브랜드사례")!;
+    expect(p.segs.filter((s) => s.hit).map((s) => s.t)).toEqual(["브랜드", "사례"]);
+  });
+  it("keeps the whole term when it occurs as is", () => {
+    const p = findPassage("붙여쓰기 때문에 브랜드사례가 안 잡힘", "브랜드사례")!;
+    expect(p.segs.filter((s) => s.hit).map((s) => s.t)).toEqual(["브랜드사례"]);
+  });
+});
+
+describe("ellipsis", () => {
+  it("never puts the ellipsis inside a highlighted piece", () => {
+    const p = findPassage("가".repeat(200) + " 수선", "수선", 10)!;
+    expect(p.segs[0]).toEqual({ t: "…", hit: false });
+    expect(p.segs.filter((s) => s.hit).every((s) => !s.t.includes("…"))).toBe(true);
+  });
+});
