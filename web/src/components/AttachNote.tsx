@@ -13,7 +13,7 @@ export const rememberNote = (id: string) => (lastNote = id);
  * Add the chosen place to a note: the quote and an in-app link back to it (same address as the sentence search).
  * The text goes through the note's own save queue, so it can't overwrite edits that are still being saved.
  */
-export default function AttachNote({ itemId, title, revision, hit, onOpenNote }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; onOpenNote?: (id: string) => void }) {
+export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,16 +64,16 @@ export default function AttachNote({ itemId, title, revision, hit, onOpenNote }:
       {done ? (
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-ok">
           ‘{done.title}’에 붙였어요
-          {onOpenNote && (
+          {onOpenNote && done.id !== activeNoteId && (
             <button onClick={() => onOpenNote(done.id)} className="font-medium text-foreground underline underline-offset-2">
               메모 열기
             </button>
           )}
         </p>
       ) : (
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs hover:bg-accent">
+        <button disabled={busy} onClick={() => activeNoteId ? void attach(activeNoteId) : setOpen((o) => !o)} aria-expanded={activeNoteId ? undefined : open} className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium disabled:opacity-60 ${activeNoteId ? "bg-primary text-primary-foreground hover:opacity-90" : "border border-border bg-background hover:bg-accent"}`}>
           <NotebookPen className="h-3.5 w-3.5" />
-          메모에 붙이기
+          {activeNoteId ? "이 메모에 인용" : "메모에 붙이기"}
         </button>
       )}
       {open && (

@@ -27,6 +27,8 @@ export interface ViewerNotice {
 
 export default function Detail({
   id,
+  docked = false,
+  activeNoteId,
   q,
   place,
   notice,
@@ -36,6 +38,8 @@ export default function Detail({
   onOpenNote,
 }: {
   id: string;
+  docked?: boolean;
+  activeNoteId?: string | null;
   q: string;
   place?: Place | null;
   notice?: ViewerNotice | null;
@@ -77,12 +81,12 @@ export default function Detail({
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", k);
-    document.body.style.overflow = "hidden";
+    if (!docked) document.body.style.overflow = "hidden";
     return () => {
       removeEventListener("keydown", k);
-      document.body.style.overflow = "";
+      if (!docked) document.body.style.overflow = "";
     };
-  }, [onClose]);
+  }, [onClose, docked]);
   useEffect(() => {
     let live = true;
     locateApi.text(id).then(async (r) => {
@@ -130,13 +134,13 @@ export default function Detail({
   const openHref = d?.original ? d.original + (d.kind === "pdf" && page ? `#page=${page}` : "") : null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={d?.title || "원본"} className="fixed inset-0 z-40 flex flex-col bg-background">
+    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "w-[min(38vw,510px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:px-3">
         <button onClick={onClose} className="rounded-md p-2 hover:bg-accent" aria-label="닫기">
           <ArrowLeft className="h-5 w-5" />
         </button>
         <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{d?.title}</span>
-        {onMap && d && (
+        {onMap && d && !docked && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
             <Orbit className="h-4 w-4" />
             <span className="hidden sm:inline">지도에서 보기</span>
@@ -167,8 +171,8 @@ export default function Detail({
         </div>
       )}
       {d && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
-          <div className="relative flex min-h-[55vh] shrink-0 items-center justify-center bg-page p-4 sm:p-8 lg:min-h-0 lg:flex-1">
+        <div className={`flex min-h-0 flex-1 flex-col overflow-auto ${docked ? "" : "lg:flex-row lg:overflow-hidden"}`}>
+          <div className={`relative flex shrink-0 items-center justify-center bg-page ${docked ? "order-2 border-y border-border p-4" : "min-h-[55vh] p-4 sm:p-8 lg:min-h-0 lg:flex-1"}`}>
             {d.where.state !== "ok" && (
               <div className="max-w-sm text-center text-sm text-muted-foreground">
                 <p className="font-medium text-foreground">{d.where.state === "offline" ? "NAS 연결이 끊겨서 원본을 열 수 없어요" : "NAS에서 이 파일이 사라졌어요"}</p>
@@ -180,7 +184,7 @@ export default function Detail({
               <img src={d.original} alt={d.title} className="max-h-full max-w-full rounded shadow-lg ring-1 ring-black/10" />
             )}
             {d.kind === "pdf" && d.original && (
-              <iframe title={d.title} src={openHref!} className="h-[70vh] w-full rounded bg-white shadow-lg ring-1 ring-black/10 lg:h-full" />
+              <iframe title={d.title} src={openHref!} className={`w-full rounded bg-white ring-1 ring-black/10 ${docked ? "h-[48vh]" : "h-[70vh] shadow-lg lg:h-full"}`} />
             )}
             {d.kind === "link" &&
               (d.thumb ? (
@@ -196,9 +200,9 @@ export default function Detail({
             )}
             </>}
           </div>
-          <aside className="scroll-thin w-full shrink-0 border-t border-border lg:w-[380px] lg:overflow-auto lg:border-l lg:border-t-0">
+          <aside className={`scroll-thin w-full shrink-0 border-border ${docked ? "order-1" : "border-t lg:w-[380px] lg:overflow-auto lg:border-l lg:border-t-0"}`}>
             <div className="space-y-6 p-5">
-              <div>
+              {!docked && <div>
                 <h2 className="text-lg font-semibold tracking-tight">{d.title}</h2>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {d.tags.length ? (
@@ -214,7 +218,7 @@ export default function Detail({
                     </span>
                   )}
                 </div>
-              </div>
+              </div>}
               {notice && (
                 <div role="status" data-notice={notice.tone} className={`rounded-lg border p-3 text-xs leading-relaxed ${notice.tone === "ok" ? "border-ok/40 bg-ok/5" : "border-hl/70 bg-hl/10"}`}>
                   <p className="flex items-start gap-2">
@@ -241,26 +245,23 @@ export default function Detail({
               {active && !stale && (
                 <div className="rounded-lg border-l-[3px] border-hl bg-muted/60 p-3">
                   <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    고른 위치{active.line ? ` · ${active.line}줄` : ""}
-                    {active.page ? ` · ${active.page}쪽` : ""}
+                    {active.page ? `PDF ${active.page}쪽` : active.line ? `원문 ${active.line}줄` : "고른 원문"}
                   </div>
                   <p className="whitespace-pre-line text-sm leading-relaxed">
                     <mark>{active.quote.replace(/\r/g, "")}</mark>
                   </p>
-                  {raw?.text && raw.text.slice(active.start, active.end) && (
+                  {notice?.label !== "메모의 근거 링크" && raw?.text && raw.text.slice(active.start, active.end) && (
                     <AttachNote
                       itemId={d.id}
                       title={d.title}
                       revision={raw.revision}
                       hit={{ start: active.start, end: active.end, quote: raw.text.slice(active.start, active.end), page: active.page ?? null, line: active.line }}
+                      activeNoteId={activeNoteId}
                       onOpenNote={onOpenNote}
                     />
                   )}
                 </div>
               )}
-              {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
-              <MakeTodo id={d.id} title={d.title} />
-              {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
               {d.passage && !active && (
                 <div className="rounded-lg border-l-[3px] border-hl bg-muted/60 p-3">
                   <div className="mb-1 text-xs font-medium text-muted-foreground">
@@ -271,6 +272,12 @@ export default function Detail({
                   </p>
                 </div>
               )}
+              <details open={!docked} className={docked ? "rounded-lg border border-border" : ""}>
+                <summary className="cursor-pointer px-3 py-2 text-sm text-muted-foreground">자료 정보와 도구</summary>
+                <div className="space-y-5 px-3 pb-3 pt-2">
+              {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
+              <MakeTodo id={d.id} title={d.title} />
+              {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
               <div>
                 <div className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground">정보</div>
                 <div className="space-y-3.5">
@@ -297,6 +304,8 @@ export default function Detail({
                   )}
                 </div>
               )}
+                </div>
+              </details>
             </div>
           </aside>
         </div>

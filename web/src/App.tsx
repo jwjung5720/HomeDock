@@ -111,6 +111,7 @@ export default function App() {
   }, []);
 
   const [noteId, setNoteIdRaw] = useState<string | null>(init.note);
+  const [noteSearch, setNoteSearch] = useState(false);
   const [creating, setCreating] = useState(false);
   // what the viewer says about a place opened from a note or an address; shown only while that place is open
   const [notice, setNotice] = useState<(ViewerNotice & { itemId: string; place: Place | null }) | null>(null);
@@ -147,6 +148,7 @@ export default function App() {
   }, []);
   const openNote = useCallback(
     (id: string) => {
+      setNoteSearch(false);
       setOpen(null);
       setPlace(null);
       setNoteId(id);
@@ -155,20 +157,41 @@ export default function App() {
     },
     [setNoteId],
   );
-  const newNote = useCallback(async () => {
-    if (creating) return;
+  const newNote = useCallback(async (body = "") => {
+    if (creating) return false;
     setCreating(true);
     try {
-      const n = await notesApi.create({});
+      const n = await notesApi.create({ body });
       syncs.get(n.id).seed(n);
       focusNewNote(n.id);
       openNote(n.id);
+      return true;
     } catch (e) {
       alert(`새 메모를 만들지 못했어요: ${(e as Error).message}`);
+      return false;
     } finally {
       setCreating(false);
     }
   }, [creating, openNote]);
+  const [wideEditor, setWideEditor] = useState(() => matchMedia("(min-width: 1280px)").matches);
+  useEffect(() => {
+    const media = matchMedia("(min-width: 1280px)");
+    const change = () => setWideEditor(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  const dockOriginal = wideEditor && view === "notes" && !!noteId && !!open && !restoring;
+  const showNoteSearch = view === "notes" && !!noteId && noteSearch && !open;
+  const closeSearchRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!showNoteSearch) return;
+    if (!wideEditor) closeSearchRef.current?.focus();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNoteSearch(false);
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [showNoteSearch, wideEditor]);
   // NAS status: often while indexing, rarely otherwise
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
@@ -270,11 +293,15 @@ export default function App() {
     </button>
   );
   const pick = (k: Kind | null) => {
+    closeDetail();
+    setNoteSearch(false);
     setKind(k);
     setView("all");
     setDrawer(false);
   };
   const navigate = (next: View) => {
+    closeDetail();
+    setNoteSearch(false);
     setView(next);
     setDrawer(false);
   };
@@ -295,7 +322,7 @@ export default function App() {
     <div className="flex h-full">
       {drawer && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
       <aside
-        className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-60"} shrink-0 flex-col border-r border-border bg-background`}
+        className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-52"} shrink-0 flex-col border-r border-border bg-page`}
       >
         <div className="flex h-14 shrink-0 items-center gap-2 px-3">
           {menuBtn(isRail ? "메뉴 펼치기" : "메뉴 접기")}
@@ -362,9 +389,11 @@ export default function App() {
             className="relative max-w-2xl flex-1"
             onSubmit={(e) => {
               e.preventDefault();
-              setOpen(null);
-              setQ(input.trim());
-              setView("all");
+              const query = input.trim();
+              closeDetail();
+              setQ(query);
+              if (view === "notes" && noteId) setNoteSearch(!!query);
+              else setView("all");
             }}
           >
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -374,9 +403,9 @@ export default function App() {
               data-mode={mode}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
-              placeholder={mode === "sentence" ? "복사한 문장을 붙여넣으세요 · 그 문장이 나오는 곳을 모두 찾아요" : "무엇을 찾고 있었나요? 기억나는 대로 물어보세요"}
+              placeholder={mode === "sentence" ? "정확한 문장 검색" : "메모와 자료 검색"}
               aria-label="검색"
-              className="h-10 w-full rounded-lg border border-border bg-muted/50 pl-9 pr-16 text-sm outline-none placeholder:text-muted-foreground focus:bg-background focus:ring-2 focus:ring-foreground/15"
+              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-10 text-sm outline-none placeholder:text-muted-foreground focus:bg-background focus:ring-2 focus:ring-primary/20 sm:pr-16"
             />
             {input ? (
               <button type="button" onClick={() => { setInput(""); setQ(""); qRef.current?.focus(); }} className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent" aria-label="검색어 지우기">
@@ -386,7 +415,7 @@ export default function App() {
               <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-background px-1.5 font-mono text-[10px] text-muted-foreground sm:block">Ctrl K</kbd>
             )}
           </form>
-          <div role="radiogroup" aria-label="찾는 방식" className="flex shrink-0 rounded-lg border border-border bg-muted/50 p-0.5 text-xs">
+          <div role="radiogroup" aria-label="찾는 방식" className={`${view === "all" ? "flex" : "hidden sm:flex"} shrink-0 rounded-lg border border-border bg-muted/50 p-0.5 text-xs`}>
             {(["word", "sentence"] as Mode[]).map((m) => (
               <button
                 key={m}
@@ -404,27 +433,28 @@ export default function App() {
             ))}
           </div>
           <span className="flex-1 max-sm:hidden" />
-          {view !== "home" && view !== "notes" && <button
+          {(view !== "home" && view !== "notes" || view === "notes" && noteId) && <button
             onClick={() => void newNote()}
             disabled={creating}
             title="새 메모"
             aria-label="새 메모"
-            className="hidden h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium hover:bg-accent disabled:opacity-50 sm:inline-flex"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50 sm:px-3"
           >
             <SquarePen className="h-4 w-4" />
-            <span className="hidden lg:inline">새 메모</span>
+            <span className={view === "notes" ? "whitespace-nowrap" : "hidden lg:inline"}>새 메모</span>
           </button>}
-          <button onClick={() => setAdding(true)} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">
+          <button onClick={() => setAdding(true)} aria-label="자료 넣기" className={`${view === "home" || view === "notes" ? "hidden sm:inline-flex" : "inline-flex"} h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-accent`}>
             <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">넣기</span>
+            <span className="hidden sm:inline">자료 넣기</span>
           </button>
         </header>
 
-        <main className={`scroll-thin min-h-0 flex-1 bg-page ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
+        <div className="flex min-h-0 flex-1">
+        <main className={`scroll-thin min-h-0 min-w-0 flex-1 ${view === "home" ? "bg-background" : "bg-page"} ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={setOpen} />
           ) : view === "notes" ? (
-            <Notes noteId={noteId} setNoteId={setNoteId} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
+            <Notes noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} compact={dockOriginal || (wideEditor && showNoteSearch)} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
@@ -444,7 +474,7 @@ export default function App() {
               <MapPage selected={mapFocus ?? open} onOpen={setOpen} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <NotesStrip onNew={() => void newNote()} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
+            <NotesStrip onNew={newNote} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
           ) : (
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -492,11 +522,35 @@ export default function App() {
           </div>
           )}
         </main>
-      </div>
-
+        {showNoteSearch && (
+          <section role={wideEditor ? "complementary" : "dialog"} aria-modal={wideEditor ? undefined : true} aria-label="자료 검색 결과" className={`${wideEditor ? "w-[min(38vw,510px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
+            <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+              <h2 className="min-w-0 flex-1 truncate font-semibold">자료 검색</h2>
+              <select aria-label="검색 방식" value={mode} onChange={(e) => setMode(e.target.value === "sentence" ? "sentence" : "word")} className="h-9 rounded-lg border border-border bg-background px-2 text-sm">
+                <option value="word">단어</option><option value="sentence">정확한 문장</option>
+              </select>
+              <button ref={closeSearchRef} onClick={() => setNoteSearch(false)} aria-label="검색 결과 닫기" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-accent"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="min-h-0 overflow-auto">
+              {mode === "sentence" ? (
+                <Sentence q={q} lastKey={lastKey} onPick={(p, key) => { setLastKey(key); setPlace(p); setOpen(p.itemId); }} />
+              ) : (
+                <div className="space-y-3 p-4">
+                  {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+                  {!items && <p role="status" className="text-sm text-muted-foreground">검색 중…</p>}
+                  {items?.length === 0 && !err && <p className="text-sm text-muted-foreground">일치하는 자료가 없어요.</p>}
+                  {items?.map((item) => <ResultCard key={item.id} item={item} onOpen={() => setOpen(item.id)} />)}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       {open && !restoring && (
         <Detail
+          key={open}
           id={open}
+          docked={dockOriginal}
+          activeNoteId={view === "notes" ? noteId : null}
           q={hl}
           place={place}
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}
@@ -510,6 +564,8 @@ export default function App() {
           onCompare={(a, b) => setCompare({ a, b })}
         />
       )}
+        </div>
+      </div>
       {compare && (
         <Compare
           a={compare.a}
