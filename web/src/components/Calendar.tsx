@@ -1,11 +1,9 @@
-import { Paperclip, Check, ChevronDown, ChevronLeft, ChevronRight, FileSearch, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Paperclip, Check, ChevronLeft, ChevronRight, FileSearch, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { DayItem, Item, MapData, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
+import type { DayItem, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
 import { ChangedMarks } from "./Marks.tsx";
 import QuickLook from "./QuickLook.tsx";
-import MapView, { MapFallback, webglOk } from "./MapView.tsx";
-import { api, daysApi, locateApi, mapApi, todosApi } from "../api.ts";
-import ResultCard from "./ResultCard.tsx";
+import { daysApi, locateApi, todosApi } from "../api.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -21,18 +19,15 @@ const ago = (iso: string, ref: Date) => {
   return h < 24 ? "같은 날" : `${Math.floor(h / 24)}일 전`;
 };
 
-export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, onCompare, top }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; onAll: () => void; mapFocus: string | null; selected: string | null; onCompare: (a: string, b: string) => void; top?: React.ReactNode }) {
-  const [map, setMap] = useState<MapData | null>(null);
+export default function Calendar({ day, setDay, onOpen, selected }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; selected: string | null }) {
   const [dayDocs, setDayDocs] = useState<Record<string, DayItem[]>>({});
   const [peek, setPeek] = useState<{ id: string; why?: string } | null>(null);
-  const [gl] = useState(webglOk);
   const today = isoDay(new Date());
   const [ym, setYm] = useState(() => ({ y: +day.slice(0, 4), m: +day.slice(5, 7) - 1 }));
   const [todos, setTodos] = useState<Todo[]>([]);
   const [upcoming, setUpcoming] = useState<Todo[]>([]);
   const [sugs, setSugs] = useState<Suggestion[]>([]);
   const [markChanges, setMarkChanges] = useState<MarkChange[]>([]);
-  const [recent, setRecent] = useState<Item[]>([]);
   const [err, setErr] = useState("");
 
   const first = new Date(ym.y, ym.m, 1);
@@ -57,14 +52,6 @@ export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, o
   useEffect(() => {
     if (!selected) locateApi.changes().then(setMarkChanges, () => {});
   }, [selected]);
-  useEffect(() => {
-    api.items("").then((x) => setRecent(x.slice(0, 4)), () => {});
-    mapApi().then(setMap, () => {});
-  }, []);
-  // "지도에서 보기" from a document: scroll down to the map
-  useEffect(() => {
-    if (mapFocus) document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [mapFocus, map]);
   // keep the shown month in step with the chosen day
   useEffect(() => {
     const y = +day.slice(0, 4), m = +day.slice(5, 7) - 1;
@@ -126,7 +113,6 @@ export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, o
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
-      {top}
       {err && <p className="mb-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">
@@ -164,20 +150,6 @@ export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, o
         </div>
       </div>
 
-      <a href="#map" onClick={(e) => (e.preventDefault(), document.getElementById("map")?.scrollIntoView({ behavior: "smooth" }))} className="mx-auto mt-8 flex w-fit items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-        <ChevronDown className="h-3.5 w-3.5" />
-        자료 지도
-      </a>
-      <div id="map" className="mt-4 scroll-mt-4">
-        <div className="mb-3 flex flex-wrap items-baseline gap-x-2">
-          <h2 className="text-lg font-semibold tracking-tight">자료 지도</h2>
-          <span className="text-sm text-muted-foreground">
-            {map ? `자료 ${map.nodes.length}개 · 있는 곳별로 모았어요 · 선 ${map.links.length}개` : "불러오는 중…"}
-          </span>
-        </div>
-        {map && (gl ? <MapView data={map} selected={mapFocus ?? selected} onOpen={onOpen} onCompare={onCompare} /> : <MapFallback data={map} onOpen={onOpen} />)}
-      </div>
-
       {peek && (
         <QuickLook
           id={peek.id}
@@ -188,21 +160,6 @@ export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, o
             onOpen(id);
           }}
         />
-      )}
-      {recent.length > 0 && (
-        <section className="mt-10">
-          <div className="flex items-baseline gap-3">
-            <h2 className="text-base font-semibold">최근 넣은 것</h2>
-            <button onClick={onAll} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              모두 보기
-            </button>
-          </div>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {recent.map((it) => (
-              <ResultCard key={it.id} item={it} onOpen={() => onOpen(it.id)} />
-            ))}
-          </div>
-        </section>
       )}
     </div>
   );

@@ -5,7 +5,7 @@ import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
 import type { Seg } from "../../shared/match.ts";
 import type { Place } from "./Sentence.tsx";
 import { api, locateApi, similarApi, todosApi } from "../api.ts";
-import { isoDay } from "./Home.tsx";
+import { isoDay } from "./Calendar.tsx";
 import { MarkList } from "./Marks.tsx";
 import AttachNote from "./AttachNote.tsx";
 import { fmtDate, KIND, Segs, Source } from "./ui.tsx";

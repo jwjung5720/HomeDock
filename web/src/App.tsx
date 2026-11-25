@@ -1,5 +1,5 @@
-import { BookOpen, CalendarDays, FolderTree, HardDrive, Library, Loader2, Menu, NotebookPen, Plus, Search, Sparkles, SquarePen, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, CalendarDays, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
@@ -15,10 +15,14 @@ import Sentence, { type Place } from "./components/Sentence.tsx";
 import AddDialog from "./components/AddDialog.tsx";
 import Detail from "./components/Detail.tsx";
 import Compare from "./components/Compare.tsx";
-import Home, { isoDay } from "./components/Home.tsx";
+import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
 import ResultCard from "./components/ResultCard.tsx";
 import { KIND } from "./components/ui.tsx";
+
+const MapPage = lazy(() => import("./components/MapPage.tsx"));
+const views = ["home", "all", "folders", "projects", "notes", "calendar", "map"] as const;
+type View = (typeof views)[number];
 
 // URL hash keeps the search, filter and open item across reloads: #q=...&kind=...&open=...
 function readHash() {
@@ -27,12 +31,14 @@ function readHash() {
   const day = h.get("day");
   const q = h.get("q") || "";
   const v = h.get("view");
+  const view = views.find((candidate) => candidate === v)
+    ?? (location.hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
   const note = h.get("note");
   return {
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
     // a place in a document (sentence search, evidence link): checked against today's text before anything is painted
     ref: parseEvidenceHash(location.hash),
-    view: (v === "folders" ? "folders" : v === "projects" ? "projects" : v === "notes" ? "notes" : v === "all" || q || k ? "all" : "home") as View,
+    view,
     note: note && NOTE_ID_RE.test(note) ? note : null,
     loc: h.get("root") ? { root: h.get("root")!, dir: h.get("dir") || "" } : null,
     day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : isoDay(new Date()),
@@ -41,7 +47,6 @@ function readHash() {
     open: h.get("open"),
   };
 }
-type View = "home" | "all" | "folders" | "projects" | "notes";
 type Mode = "word" | "sentence";
 function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null }) {
   const h = new URLSearchParams();
@@ -52,9 +57,12 @@ function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; o
     h.set("root", s.loc.root);
     if (s.loc.dir) h.set("dir", s.loc.dir);
   }
-  if (s.view === "home" && s.day !== isoDay(new Date())) h.set("day", s.day);
-  if (s.q) h.set("q", s.q);
-  if (s.kind) h.set("kind", s.kind);
+  if (s.view === "calendar" && s.day !== isoDay(new Date())) h.set("day", s.day);
+  if (s.view === "all" || s.open) {
+    if (s.q) h.set("q", s.q);
+    if (s.kind) h.set("kind", s.kind);
+  }
+  if (s.view === "home" && s.open && (s.q || s.kind)) h.set("view", "home");
   if (s.open) h.set("open", s.open);
   if (s.open && s.place) {
     h.set("at", `${s.place.hit.start}-${s.place.hit.end}`);
@@ -266,8 +274,8 @@ export default function App() {
     setView("all");
     setDrawer(false);
   };
-  const goHome = () => {
-    setView("home");
+  const navigate = (next: View) => {
+    setView(next);
     setDrawer(false);
   };
   const navBtn = (on: boolean, label: string, Icon: typeof Search, onClick: () => void, extra?: React.ReactNode) =>
@@ -294,35 +302,22 @@ export default function App() {
           {!isRail && <span className="text-[15px] font-semibold tracking-tight">ReFind</span>}
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-3"}`}>
-          {navBtn(view === "home", "홈", CalendarDays, goHome)}
-          {navBtn(view === "notes", "메모", NotebookPen, () => {
-            setView("notes");
-            setDrawer(false);
-          })}
+          {navBtn(view === "home", "홈", House, () => navigate("home"))}
+          {navBtn(view === "notes", "메모", NotebookPen, () => navigate("notes"))}
           {navBtn(view === "all" && !kind && !q, "모든 자료", Library, () => {
             setQ("");
             setInput("");
             pick(null);
           })}
-          {navBtn(view === "folders", "폴더", FolderTree, () => {
-            setView("folders");
-            setDrawer(false);
-          })}
-          {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => {
-            setView("projects");
-            setDrawer(false);
+          {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
+          {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
+          {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
+          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
+            setMapFocus(null);
+            navigate("map");
           })}
           {isRail ? <div className="my-2 h-px w-6 bg-border" /> : <div className="mt-6 px-3 pb-1 text-xs font-medium text-muted-foreground">종류</div>}
           {(["image", "pdf", "text", "link"] as Kind[]).map((k) => navBtn(view === "all" && kind === k, KIND[k].label, KIND[k].Icon, () => pick(k), <span className="text-xs tabular-nums">{counts[k] || 0}</span>))}
-          {!isRail && (
-            <>
-              <div className="mt-6 px-3 text-xs font-medium text-muted-foreground">AI 분류</div>
-              <p className="mt-1 flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground">
-                <Sparkles className="h-3.5 w-3.5" />
-                AI 연결 전
-              </p>
-            </>
-          )}
         </nav>
         <div className={`space-y-1 border-t border-border ${isRail ? "p-2" : "p-3"}`}>
           {nas?.configured && (
@@ -409,7 +404,7 @@ export default function App() {
             ))}
           </div>
           <span className="flex-1 max-sm:hidden" />
-          <button
+          {view !== "home" && view !== "notes" && <button
             onClick={() => void newNote()}
             disabled={creating}
             title="새 메모"
@@ -418,7 +413,7 @@ export default function App() {
           >
             <SquarePen className="h-4 w-4" />
             <span className="hidden lg:inline">새 메모</span>
-          </button>
+          </button>}
           <button onClick={() => setAdding(true)} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">
             <Plus className="h-4 w-4" />
             <span className="hidden sm:inline">넣기</span>
@@ -442,17 +437,14 @@ export default function App() {
                 setOpen(p.itemId);
               }}
             />
+          ) : view === "calendar" ? (
+            <Calendar day={day} setDay={setDay} onOpen={setOpen} selected={open} />
+          ) : view === "map" ? (
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
+              <MapPage selected={mapFocus ?? open} onOpen={setOpen} onCompare={(a, b) => setCompare({ a, b })} />
+            </Suspense>
           ) : view === "home" ? (
-            <Home
-              day={day}
-              setDay={setDay}
-              onOpen={setOpen}
-              onAll={() => pick(null)}
-              mapFocus={mapFocus}
-              selected={open}
-              onCompare={(a, b) => setCompare({ a, b })}
-              top={<NotesStrip onNew={() => void newNote()} onOpen={openNote} onAll={() => setView("notes")} creating={creating} />}
-            />
+            <NotesStrip onNew={() => void newNote()} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
           ) : (
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -512,7 +504,7 @@ export default function App() {
           onClose={closeDetail}
           onMap={(id) => {
             closeDetail();
-            setView("home");
+            setView("map");
             setMapFocus(id);
           }}
           onCompare={(a, b) => setCompare({ a, b })}

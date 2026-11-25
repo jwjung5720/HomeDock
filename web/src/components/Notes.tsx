@@ -501,13 +501,9 @@ export function NotesStrip({ onNew, onOpen, onAll, creating }: { onNew: () => vo
   const { list } = useNoteList("", null, 3);
   const now = useNow();
   return (
-    <section aria-label="메모" className="mb-6 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
-      <div className="flex items-center gap-2">
-        <NotebookPen className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-base font-semibold tracking-tight">메모</h2>
-        <button onClick={onAll} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-          모두 보기
-        </button>
+    <section aria-labelledby="home-notes" className="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
+      <div className="flex items-center justify-between gap-4">
+        <h1 id="home-notes" className="text-3xl font-semibold tracking-tight sm:text-4xl">메모</h1>
         <button
           onClick={onNew}
           disabled={creating}
@@ -516,12 +512,19 @@ export function NotesStrip({ onNew, onOpen, onAll, creating }: { onNew: () => vo
           {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}새 메모
         </button>
       </div>
-      {list && !list.length && <p className="mt-3 text-sm text-muted-foreground">개발하면서 떠오른 것을 바로 적어 두세요. 나중에 제목·본문으로 찾고, 붙인 근거의 원문을 다시 열 수 있어요.</p>}
+      {list && !list.length && <p className="mt-8 border-t border-border pt-5 text-sm text-muted-foreground">아직 작성한 메모가 없어요.</p>}
       {!!list?.length && (
-        <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+        <div className="mt-8">
+          <div className="flex items-center justify-between gap-4 pb-3">
+            <h2 className="text-sm font-semibold">최근 메모</h2>
+            <button onClick={onAll} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              모두 보기
+            </button>
+          </div>
+          <ul className="divide-y divide-border border-y border-border">
           {list.map((n) => (
             <li key={n.id} className="min-w-0">
-              <button onClick={() => onOpen(n.id)} className="block w-full rounded-lg border border-border px-3 py-2.5 text-left hover:bg-accent/60">
+              <button onClick={() => onOpen(n.id)} className="block w-full rounded-md px-2.5 py-3.5 text-left hover:bg-accent/60">
                 <div className={`truncate text-sm font-medium ${n.title.trim() ? "" : "text-muted-foreground"}`}>{noteTitle(n.title)}</div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
                   {ago(n.updatedAt, now)}
@@ -530,7 +533,8 @@ export function NotesStrip({ onNew, onOpen, onAll, creating }: { onNew: () => vo
               </button>
             </li>
           ))}
-        </ul>
+          </ul>
+        </div>
       )}
     </section>
   );
