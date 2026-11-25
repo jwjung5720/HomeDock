@@ -1,3 +1,4 @@
+import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, SnapshotLines } from "../shared/notes.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
 import type { DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
@@ -70,6 +71,49 @@ export const projectsApi = {
   docs: (name: string) => fetch(`/api/projects/${encodeURIComponent(name)}/docs`).then((r) => j<ProjectDocs>(r)),
   lines: (docId: string, from: number, to: number) => fetch(`/api/docs/${encodeURIComponent(docId)}/lines?from=${from}&to=${to}`).then((r) => j<LinesResponse>(r)),
   log: (project?: string) => fetch("/api/mcp/log?limit=100" + (project ? "&project=" + encodeURIComponent(project) : "")).then((r) => j<LogView[]>(r)),
+};
+
+/** Thrown for answers that are not a saved note or a conflict (offline, 5xx, …): the save is retried. */
+export class SaveError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+export const notesApi = {
+  list: (q = "", opts: { project?: string | null; limit?: number; signal?: AbortSignal } = {}) =>
+    fetch(`/api/notes?q=${encodeURIComponent(q)}${opts.project ? "&project=" + encodeURIComponent(opts.project) : ""}${opts.limit ? "&limit=" + opts.limit : ""}`, { signal: opts.signal }).then((r) => j<NoteList>(r)),
+  create: (c: Partial<NoteContent> = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)),
+  get: async (id: string): Promise<Note | null> => {
+    const r = await fetch(`/api/notes/${encodeURIComponent(id)}`, { cache: "no-store" });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new SaveError(r.status, ((await r.json().catch(() => ({}))) as any).error || `오류 ${r.status}`);
+    return r.json();
+  },
+  /** ok with the saved note, or the note as it is now when someone else saved first (null: deleted) */
+  put: async (id: string, c: NoteContent, baseVersion: number, opts: { keepalive?: boolean } = {}): Promise<{ ok: true; note: Note } | { ok: false; current: Note | null }> => {
+    let r: Response;
+    try {
+      r = await fetch(`/api/notes/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...c, baseVersion }),
+        keepalive: opts.keepalive,
+      });
+    } catch {
+      throw new SaveError(0, "서버에 연결하지 못했어요");
+    }
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (r.ok) return { ok: true, note: data as Note };
+    if (r.status === 409) return { ok: false, current: (data as NoteConflict).current };
+    if (r.status === 404) return { ok: false, current: null };
+    throw new SaveError(r.status, data.error || `오류 ${r.status}`);
+  },
+  remove: (id: string) => send("DELETE", `/api/notes/${encodeURIComponent(id)}`).then(ok),
+  reads: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/reads`).then((r) => j<NoteRead[]>(r)),
+  snapshot: (id: string, rev: string, from: number, to: number) =>
+    fetch(`/api/notes/${encodeURIComponent(id)}/snapshot?rev=${encodeURIComponent(rev)}&from=${from}&to=${to}`).then((r) => j<SnapshotLines>(r)),
 };
 
 export const mapApi = () => fetch("/api/map").then((r) => j<MapData>(r));

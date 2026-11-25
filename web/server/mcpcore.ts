@@ -1,32 +1,36 @@
 // Model Context Protocol over stdio, tools only: JSON-RPC 2.0, one message per line.
 // Uses Node built-ins and implements only the methods for the two local tools.
 // Two tools: search_docs (find documents and line numbers) and read_lines (read a checked range).
+// Documents are project Markdown files ("d…" ids) and notes written in ReFind ("n…" ids, kind "note").
+import { isNoteId } from "../shared/notes.ts";
 import { MAX_SPAN, REVISION_RE } from "../shared/projects.ts";
 import type { AccessLog } from "./mcplog.ts";
+import type { NoteStore } from "./notes.ts";
 import { ProjectError, type DocIndex } from "./projects.ts";
 
-export const SERVER_INFO = { name: "refind-docs", title: "ReFind project Markdown", version: "0.1.0" };
+export const SERVER_INFO = { name: "refind-docs", title: "ReFind project Markdown and notes", version: "0.2.0" };
 /** Newest first. A client asking for one of these gets it back; anything else gets the first. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS =
-  "Read-only access to the Markdown documents of projects the user registered in ReFind. " +
+  "Read-only access to the Markdown documents of projects the user registered in ReFind, and to the notes the user wrote in ReFind. " +
   "Call search_docs first, then read_lines with the docId and revision it returned, asking only for the lines you need " +
-  `(at most ${MAX_SPAN} per call). If read_lines answers status "stale", the file changed since your search: ` +
+  `(at most ${MAX_SPAN} per call). If read_lines answers status "stale", the file or note changed since your search: ` +
   "search again and use the new revision and line numbers. Each read (time, document id, revision, line range) is shown to the user in ReFind.";
 
 export const TOOLS = [
   {
     name: "search_docs",
-    title: "Search project Markdown",
+    title: "Search project Markdown and notes",
     description:
-      "Search the Markdown documents of the registered ReFind projects by words (case-insensitive substring match on paths and lines, all words optional, documents with more words rank first). " +
-      "Returns docId, revision, path, title, line count, up to 5 matching lines with line numbers, and a suggested range for read_lines.",
+      "Search the Markdown documents of the registered ReFind projects and the notes written in ReFind by words (case-insensitive substring match on paths or note titles and lines, all words optional, documents with more words rank first). " +
+      "Returns docId, revision, path, title, line count, up to 5 matching lines with line numbers, and a suggested range for read_lines. " +
+      'Notes come with kind "note", their title and project (or null) instead of a path; their lines are the note body (the title is not a line).',
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", minLength: 1, maxLength: 200, description: "Words to look for, separated by spaces." },
-        project: { type: "string", description: "Limit to one registered project name." },
+        project: { type: "string", description: "Limit to one registered project name (notes assigned to that project are included)." },
         limit: { type: "integer", minimum: 1, maximum: 20, default: 8, description: "Most documents to return." },
       },
       required: ["query"],
@@ -39,12 +43,12 @@ export const TOOLS = [
     title: "Read lines of a document",
     description:
       `Read lines from..to (1-based, inclusive, at most ${MAX_SPAN} lines) of a document found with search_docs. ` +
-      "Pass the revision from search_docs: if the file changed since, the answer is status \"stale\" with no lines, and you should search again. " +
-      "Lines are returned exactly as in the file (terminators removed); very long lines are cut and flagged.",
+      "Pass the revision from search_docs: if the file or note changed since, the answer is status \"stale\" with no lines, and you should search again. " +
+      "Lines are returned exactly as in the file or note body (terminators removed); very long lines are cut and flagged.",
     inputSchema: {
       type: "object",
       properties: {
-        docId: { type: "string", pattern: "^d[0-9a-f]{20}$", description: "docId from search_docs." },
+        docId: { type: "string", pattern: "^[dn][0-9a-f]{20}$", description: "docId from search_docs." },
         revision: { type: "string", pattern: "^[0-9a-f]{16}$", description: "revision from search_docs." },
         from: { type: "integer", minimum: 1 },
         to: { type: "integer", minimum: 1 },
@@ -75,13 +79,24 @@ function checkArgs(args: unknown, allowed: string[]): Json {
   return args as Json;
 }
 
-export function createMcp(index: DocIndex, log: AccessLog) {
+/** `notes` is asked on every call: the notes file may appear (first note written) while the server runs. */
+export function createMcp(index: DocIndex, log: AccessLog, notes: () => NoteStore | null = () => null) {
   async function searchDocs(args: Json) {
     const a = checkArgs(args, ["query", "project", "limit"]);
     if (typeof a.query !== "string" || !a.query.trim() || a.query.length > 200) throw new ArgError("query: 1-200 characters");
     if (a.project !== undefined && typeof a.project !== "string") throw new ArgError("project must be a string");
     if (a.limit !== undefined && (!Number.isSafeInteger(a.limit) || a.limit < 1 || a.limit > 20)) throw new ArgError("limit: whole number 1-20");
-    const results = await index.search(a.query, { project: a.project, limit: a.limit });
+    const limit = a.limit ?? 8;
+    const docs = await index.searchScored(a.query, { project: a.project });
+    const noteHits = notes()?.search(a.query, { project: a.project }) ?? [];
+    // one ranking for both; on a tie project files first (as before), then by path / title
+    const results = [...docs.map((h) => ({ h, s: h.score, k: 0, name: h.path })), ...noteHits.map((h) => ({ h, s: h.score, k: 1, name: h.title }))]
+      .sort((x, y) => y.s - x.s || x.k - y.k || x.name.localeCompare(y.name))
+      .slice(0, limit)
+      .map(({ h }) => {
+        const { score: _s, ...rest } = h;
+        return rest;
+      });
     return text({
       results,
       next: results.length
@@ -95,6 +110,7 @@ export function createMcp(index: DocIndex, log: AccessLog) {
     for (const k of ["docId", "revision", "from", "to"]) if (a[k] === undefined) throw new ArgError(`missing argument: ${k}`);
     if (typeof a.revision !== "string" || !REVISION_RE.test(a.revision)) throw new ArgError("revision must be the 16-hex revision from search_docs");
     if (!Number.isSafeInteger(a.from) || !Number.isSafeInteger(a.to) || a.from < 1 || a.to < a.from) throw new ArgError("from and to: whole numbers, 1 <= from <= to");
+    if (isNoteId(a.docId)) return readNote(a);
     const r = await index.lines(a.docId, a.from, a.to, a.revision);
     if (r.status === "stale") {
       // the requested range, capped like a real read would be
@@ -112,6 +128,31 @@ export function createMcp(index: DocIndex, log: AccessLog) {
       );
     }
     log.add({ project: r.project, docId: r.docId, revision: r.revision, staleAgainst: null, from: r.from, to: r.to, status: "ok" });
+    return text(r);
+  }
+
+  /** read_lines for a note: same answers and log entries as for a file; the read revision's body is kept with the note. */
+  function readNote(a: Json) {
+    const store = notes();
+    if (!store) throw new ProjectError(404, "unknown docId: the note does not exist (any more). Search again.");
+    const r = store.lines(a.docId, a.from, a.to, a.revision);
+    if (r.status === "stale") {
+      log.add({ project: r.project ?? "", docId: r.docId, revision: r.requestedRevision, staleAgainst: r.currentRevision, from: a.from, to: Math.min(a.to, a.from + MAX_SPAN - 1), status: "stale" });
+      return text(
+        {
+          status: "stale",
+          kind: "note",
+          docId: r.docId,
+          title: r.title,
+          requestedRevision: r.requestedRevision,
+          currentRevision: r.currentRevision,
+          message: "The note was edited after your search, so these line numbers may point at different text now. No lines were returned. Run search_docs again and read with the new revision.",
+        },
+        true,
+      );
+    }
+    log.add({ project: r.project ?? "", docId: r.docId, revision: r.revision, staleAgainst: null, from: r.from, to: r.to, status: "ok" });
+    store.keepRead(r.docId, r.revision);
     return text(r);
   }
 

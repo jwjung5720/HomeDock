@@ -23,6 +23,8 @@ import { AccessLog } from "./mcplog.ts";
 import { dataPaths } from "./paths.ts";
 import { DocIndex } from "./projects.ts";
 import { projectRoutes } from "./projectsapi.ts";
+import { NoteStore } from "./notes.ts";
+import { noteRoutes } from "./notesapi.ts";
 
 const root = process.cwd(); // run from the web folder (npm scripts do)
 try {
@@ -52,7 +54,12 @@ if (nas.configured()) {
 backfill(c, store, (id) => nas.chunkMap([id]).size > 0).then((n) => n && console.log(`자료에서 할 일 후보 ${n}개 찾음`), (e) => console.error("backfill", e.message));
 // project Markdown + MCP read log (shared with the stdio MCP server through server/data)
 const projPaths = dataPaths({ ...process.env, REFIND_DATA_DIR: process.env.REFIND_DATA_DIR || join(root, "server/data") });
-const projects = projectRoutes(new DocIndex(projPaths.projectsFile, { dataDir: projPaths.dataDir }), new AccessLog(projPaths.logFile));
+const docIndex = new DocIndex(projPaths.projectsFile, { dataDir: projPaths.dataDir });
+const mcpLog = new AccessLog(projPaths.logFile);
+// notes written in ReFind (own file; the only thing the notes API writes)
+const noteStore = new NoteStore(projPaths.notesFile);
+const projects = projectRoutes(docIndex, mcpLog, noteStore);
+const notes = noteRoutes(noteStore, mcpLog, docIndex);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 async function jsonBody(req: IncomingMessage): Promise<any> {
@@ -240,6 +247,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     return send(res, 200, { karakeep: ok, ai: !!ai });
   }
+  if (await notes(req, res, u)) return;
   if (await projects(req, res, u)) return;
   let m: RegExpMatchArray | null = null;
   if (p === "/api/items" && req.method === "GET") {

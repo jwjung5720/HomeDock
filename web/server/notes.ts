@@ -1,0 +1,314 @@
+// Notes written in ReFind, kept in their own SQLite file (data/notes.db, 600) next to the project list and the MCP log.
+// - Only rows of this table are ever written; project Markdown, NAS files and Karakeep items are not touched.
+// - Every save names the version it was based on, so an older save can't overwrite a newer one.
+// - For MCP a note is a document with an id ("n…"), a revision (sha256 of the body) and body lines.
+//   Notes whose text looks like a key or token are left out of MCP, like project files.
+// - When Claude reads a note revision, the body of that revision is kept here (not in the read log),
+//   so the web can later show exactly the lines Claude received even after the note was edited.
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, sameContent, type Note, type NoteContent, type NoteSummary, type SnapshotLines } from "../shared/notes.ts";
+import { checkRange, PROJECT_NAME_RE, REVISION_RE, sliceLines, splitLines, type LinesResponse } from "../shared/projects.ts";
+import { ProjectError, secretLike } from "./projects.ts";
+
+/** revisions of one note kept for "what Claude read" (oldest dropped first) */
+const KEEP_READS = 50;
+
+export const noteRevision = (body: string) => createHash("sha256").update(body, "utf8").digest("hex").slice(0, 16);
+
+interface Row {
+  id: string;
+  title: string;
+  body: string;
+  project: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  revision: string;
+}
+const toNote = (r: Row): Note => ({
+  id: r.id,
+  title: r.title,
+  body: r.body,
+  project: r.project ?? null,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  version: Number(r.version),
+  revision: r.revision,
+  mcp: !secretLike(r.title + "\n" + r.body),
+});
+const fold = (s: string) => s.normalize("NFC").toLowerCase();
+function snippet(line: string, at: number): string {
+  if (line.length <= 160) return line;
+  const s = Math.max(0, Math.min(at - 40, line.length - 160));
+  return (s > 0 ? "…" : "") + line.slice(s, s + 160) + (s + 160 < line.length ? "…" : "");
+}
+
+/** Check what a client sends as note content. Throws a 400 with a Korean message. */
+export function checkContent(x: any, partial = false): Partial<NoteContent> {
+  if (!x || typeof x !== "object" || Array.isArray(x)) throw new ProjectError(400, "요청 형식이 잘못됐어요");
+  const out: Partial<NoteContent> = {};
+  if (x.title !== undefined || !partial) {
+    const t = x.title ?? "";
+    if (typeof t !== "string" || t.length > NOTE_TITLE_MAX || /[\x00-\x08\x0b-\x1f\x7f]/.test(t)) throw new ProjectError(400, `제목은 ${NOTE_TITLE_MAX}자까지, 한 줄로 써 주세요`);
+    out.title = t.replace(/[\r\n\t]+/g, " ");
+  }
+  if (x.body !== undefined || !partial) {
+    const b = x.body ?? "";
+    if (typeof b !== "string" || b.includes("\0")) throw new ProjectError(400, "본문 형식이 잘못됐어요");
+    if (Buffer.byteLength(b, "utf8") > NOTE_BODY_MAX_BYTES) throw new ProjectError(413, "본문이 1 MB를 넘어요. 나눠서 써 주세요");
+    out.body = b;
+  }
+  if (x.project !== undefined || !partial) {
+    const p = x.project ?? null;
+    if (p !== null && (typeof p !== "string" || !PROJECT_NAME_RE.test(p))) throw new ProjectError(400, "프로젝트 이름이 잘못됐어요");
+    out.project = p;
+  }
+  return out;
+}
+
+export class NoteStore {
+  db: DatabaseSync;
+  constructor(file: string) {
+    if (file !== ":memory:") {
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+      const fresh = !existsSync(file);
+      this.db = new DatabaseSync(file);
+      if (fresh) chmodSync(file, 0o600);
+    } else this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 3000;
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS notes (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, project TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL, revision TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS notes_updated ON notes(updated_at);
+      CREATE TABLE IF NOT EXISTS note_reads (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE, revision TEXT NOT NULL,
+        body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (note_id, revision));
+    `);
+  }
+  /** The MCP server opens the notes only if the web app has made the file (it never creates it). */
+  static openIfExists(file: string): NoteStore | null {
+    return existsSync(file) ? new NoteStore(file) : null;
+  }
+  close() {
+    this.db.close();
+  }
+
+  // ---- web: write and list
+
+  create(c: Partial<NoteContent> = {}, now = new Date()): Note {
+    const v = { title: "", body: "", project: null, ...checkContent(c, true) } as NoteContent;
+    const id = "n" + randomBytes(10).toString("hex");
+    const at = now.toISOString();
+    this.db
+      .prepare("INSERT INTO notes (id, title, body, project, created_at, updated_at, version, revision) VALUES (?,?,?,?,?,?,1,?)")
+      .run(id, v.title, v.body, v.project, at, at, noteRevision(v.body));
+    return this.get(id)!;
+  }
+
+  get(id: unknown): Note | null {
+    if (!isNoteId(id)) return null;
+    const r = this.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as Row | undefined;
+    return r ? toNote(r) : null;
+  }
+
+  /**
+   * Save the whole content of a note, based on `baseVersion`.
+   * - same content as now → ok without a new version (a retried save whose answer got lost)
+   * - baseVersion is not the current version → conflict, nothing written
+   */
+  update(id: unknown, c: NoteContent, baseVersion: unknown, now = new Date()): { ok: true; note: Note } | { ok: false; current: Note | null } {
+    const cur = this.get(id);
+    if (!cur) return { ok: false, current: null };
+    const v = checkContent(c) as NoteContent;
+    if (sameContent(cur, v)) return { ok: true, note: cur };
+    if (!Number.isSafeInteger(baseVersion) || baseVersion !== cur.version) return { ok: false, current: cur };
+    const r = this.db
+      .prepare("UPDATE notes SET title = ?, body = ?, project = ?, updated_at = ?, version = version + 1, revision = ? WHERE id = ? AND version = ?")
+      .run(v.title, v.body, v.project, now.toISOString(), noteRevision(v.body), cur.id, cur.version);
+    if (Number(r.changes) !== 1) return { ok: false, current: this.get(id) };
+    return { ok: true, note: this.get(id)! };
+  }
+
+  remove(id: unknown): boolean {
+    if (!isNoteId(id)) return false;
+    return Number(this.db.prepare("DELETE FROM notes WHERE id = ?").run(id).changes) === 1;
+  }
+
+  private rows(project?: string | null): Row[] {
+    return (
+      project
+        ? this.db.prepare("SELECT * FROM notes WHERE project = ? ORDER BY updated_at DESC, id").all(project)
+        : this.db.prepare("SELECT * FROM notes ORDER BY updated_at DESC, id").all()
+    ) as unknown as Row[];
+  }
+
+  /** Recent notes, or notes whose title or body hold every word of `q` (title hits first). */
+  list(opts: { q?: string; project?: string | null; limit?: number } = {}): NoteSummary[] {
+    const terms = [...new Set(fold(opts.q || "").split(/\s+/).filter(Boolean))].slice(0, 8);
+    const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+    const out: (NoteSummary & { score: number })[] = [];
+    for (const r of this.rows(opts.project)) {
+      const lines = splitLines(r.body);
+      const title = fold(r.title);
+      let score = 0;
+      let snip: NoteSummary["snippet"] = null;
+      if (terms.length) {
+        const lower = lines.map(fold);
+        let all = true;
+        for (const t of terms) {
+          const inTitle = title.includes(t);
+          const at = lower.findIndex((l) => l.includes(t));
+          if (!inTitle && at < 0) {
+            all = false;
+            break;
+          }
+          score += inTitle ? 10 : 1;
+          if (at >= 0 && (!snip || at + 1 < snip.line)) snip = { line: at + 1, text: snippet(lines[at], lower[at].indexOf(t)) };
+        }
+        if (!all) continue;
+      }
+      if (!snip) {
+        const i = lines.findIndex((l) => l.trim());
+        if (i >= 0) snip = { line: i + 1, text: snippet(lines[i], 0) };
+      }
+      const n = toNote(r);
+      out.push({ id: n.id, title: n.title, project: n.project, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp, score });
+    }
+    if (terms.length) out.sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
+    return out.slice(0, limit).map(({ score: _s, ...x }) => x);
+  }
+
+  // ---- MCP: search and read (notes that pass the secret filter only)
+
+  private readable(id: unknown): Note {
+    if (!isNoteId(id)) throw new ProjectError(400, "invalid docId");
+    const n = this.get(id);
+    if (!n) throw new ProjectError(404, "unknown docId: the note does not exist (any more). Search again.");
+    if (!n.mcp) throw new ProjectError(409, "the document can't be served (secretLike)");
+    return n;
+  }
+
+  /** Same scoring as project Markdown search (title counts like a path), with the score for merging. */
+  search(query: string, opts: { project?: string } = {}) {
+    const terms = [...new Set(fold(query).split(/\s+/).filter(Boolean))].slice(0, 8);
+    if (!terms.length) return [];
+    const hits = [];
+    for (const r of this.rows(opts.project)) {
+      const n = toNote(r);
+      if (!n.mcp) continue;
+      const lines = splitLines(n.body);
+      const lower = lines.map(fold);
+      const title = fold(n.title);
+      let score = 0;
+      const matched = new Set<string>();
+      const matches: { line: number; text: string }[] = [];
+      for (const t of terms)
+        if (title.includes(t)) {
+          score += 3;
+          matched.add(t);
+        }
+      for (let i = 0; i < lower.length; i++) {
+        const ts = terms.filter((t) => lower[i].includes(t));
+        if (!ts.length) continue;
+        ts.forEach((t) => matched.add(t));
+        score += ts.length;
+        if (matches.length < 5) matches.push({ line: i + 1, text: snippet(lines[i], lower[i].indexOf(ts[0])) });
+      }
+      if (!matched.size) continue;
+      score += matched.size * 10;
+      const first = matches[0]?.line ?? 1;
+      const from = Math.max(1, first - 5);
+      hits.push({
+        kind: "note" as const,
+        docId: n.id,
+        project: n.project,
+        title: n.title.trim() || "(untitled note)",
+        revision: n.revision,
+        lineCount: lines.length,
+        updatedAt: n.updatedAt,
+        matchedTerms: terms.filter((t) => matched.has(t)),
+        matches,
+        suggestedRange: { from, to: Math.max(1, Math.min(lines.length, from + 39)) },
+        score,
+      });
+    }
+    return hits;
+  }
+
+  /** Lines of the note body now. With `revision`, an edited note answers `stale` instead of lines. */
+  lines(
+    docId: unknown,
+    from: unknown,
+    to: unknown,
+    revision?: unknown,
+  ):
+    | ({ status: "ok"; kind: "note"; title: string } & Omit<LinesResponse, "project" | "path"> & { project: string | null })
+    | { status: "stale"; kind: "note"; docId: string; project: string | null; title: string; requestedRevision: string; currentRevision: string } {
+    if (revision !== undefined && (typeof revision !== "string" || !REVISION_RE.test(revision))) throw new ProjectError(400, "invalid revision");
+    const n = this.readable(docId);
+    const title = n.title.trim() || "(untitled note)";
+    if (revision !== undefined && revision !== n.revision)
+      return { status: "stale", kind: "note", docId: n.id, project: n.project, title, requestedRevision: revision as string, currentRevision: n.revision };
+    const lines = splitLines(n.body);
+    const r = checkRange(from, to, lines.length);
+    if (typeof r === "string") throw new ProjectError(400, r === "the document is empty" ? "the note is empty" : r);
+    const s = sliceLines(lines, r);
+    return {
+      status: "ok",
+      kind: "note",
+      docId: n.id,
+      project: n.project,
+      title,
+      revision: n.revision,
+      lineCount: lines.length,
+      from: r.from,
+      to: s.to,
+      clamped: r.clamped,
+      nextFrom: s.nextFrom ?? (r.clamped && r.to < lines.length && s.to === r.to ? r.to + 1 : null),
+      lines: s.lines,
+    };
+  }
+
+  /** Keep the body of a revision Claude has just read (only if it is still the note's body). */
+  keepRead(id: string, revision: string, now = new Date()) {
+    const n = this.get(id);
+    if (!n || n.revision !== revision) return;
+    this.db.prepare("INSERT OR IGNORE INTO note_reads (note_id, revision, body, at) VALUES (?,?,?,?)").run(id, revision, n.body, now.toISOString());
+    this.db
+      .prepare("DELETE FROM note_reads WHERE note_id = ? AND revision NOT IN (SELECT revision FROM note_reads WHERE note_id = ? ORDER BY at DESC LIMIT ?)")
+      .run(id, id, KEEP_READS);
+  }
+
+  hasRead(id: string, revision: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM note_reads WHERE note_id = ? AND revision = ?").get(id, revision);
+  }
+
+  /** Lines of the body Claude read at `revision`, exactly as it was then. */
+  readLines(id: unknown, revision: unknown, from: unknown, to: unknown): SnapshotLines {
+    if (!isNoteId(id)) throw new ProjectError(400, "메모 id가 잘못됐어요");
+    if (typeof revision !== "string" || !REVISION_RE.test(revision)) throw new ProjectError(400, "리비전이 잘못됐어요");
+    const r0 = this.db.prepare("SELECT body, at FROM note_reads WHERE note_id = ? AND revision = ?").get(id, revision) as { body: string; at: string } | undefined;
+    if (!r0) throw new ProjectError(404, "그 리비전의 보관본이 없어요");
+    const lines = splitLines(r0.body);
+    const r = checkRange(from, to, lines.length);
+    if (typeof r === "string") throw new ProjectError(400, r);
+    const s = sliceLines(lines, r);
+    return { docId: id, revision, at: r0.at, lineCount: lines.length, from: r.from, to: s.to, clamped: r.clamped, nextFrom: s.nextFrom, lines: s.lines };
+  }
+
+  /** Current revision and title of each note id (missing when deleted or not served to MCP). */
+  revisions(ids: string[]): Map<string, { title: string; revision: string; project: string | null }> {
+    const out = new Map<string, { title: string; revision: string; project: string | null }>();
+    for (const id of ids) {
+      const n = this.get(id);
+      if (n && n.mcp) out.set(id, { title: n.title.trim() || "제목 없음", revision: n.revision, project: n.project });
+    }
+    return out;
+  }
+}

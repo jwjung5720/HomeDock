@@ -1,10 +1,11 @@
 import { BookOpen, History, ListTodo, ListTree, Loader2, RefreshCw, Terminal, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { SnapshotLines } from "../../shared/notes.ts";
 import { LOG_STATE_TEXT, logState, type DocCard, type LinesResponse, type LogView, type ProjectDocs, type ProjectsResponse } from "../../shared/projects.ts";
-import { projectsApi } from "../api.ts";
+import { notesApi, projectsApi } from "../api.ts";
 
-const short = (rev: string | null) => (rev ? rev.slice(0, 8) : "—");
-const time = (iso: string) => {
+export const short = (rev: string | null) => (rev ? rev.slice(0, 8) : "—");
+export const time = (iso: string) => {
   const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 };
@@ -21,7 +22,7 @@ const EXCLUDED: Record<string, string> = {
 };
 
 /** what to show in the line viewer: current lines, optionally next to one logged MCP read */
-type View = { docId: string; from: number; to: number; title: string; entry: LogView | null };
+export type View = { docId: string; from: number; to: number; title: string; entry: LogView | null };
 
 export default function Projects() {
   const [ps, setPs] = useState<ProjectsResponse | null>(null);
@@ -145,7 +146,7 @@ export default function Projects() {
   );
 }
 
-function LogRow({ e, onOpen }: { e: LogView; onOpen: () => void }) {
+export function LogRow({ e, onOpen }: { e: LogView; onOpen: () => void }) {
   const st = logState(e);
   const tone = st === "same" ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad";
   return (
@@ -239,12 +240,31 @@ function Card({ d, open }: { d: DocCard; open: (from: number, to: number, title:
   );
 }
 
-/** Current lines of a file. Next to a logged read, they are only called "what Claude read" when the revision still matches. */
-function Lines({ v, onClose }: { v: View; onClose: () => void }) {
+/**
+ * Current lines of a file or note. Next to a logged read, they are only called "what Claude read" when the revision still matches.
+ * For a note, ReFind keeps the body of each revision Claude read, so a changed note also shows the exact lines read then.
+ */
+export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
   const [r, setR] = useState<LinesResponse | null>(null);
   const [err, setErr] = useState("");
+  const [then, setThen] = useState<SnapshotLines | null>(null);
   useEffect(() => {
-    projectsApi.lines(v.docId, v.from, v.to).then(setR, (e) => setErr(e.message));
+    let live = true;
+    setR(null);
+    setErr("");
+    setThen(null);
+    projectsApi.lines(v.docId, v.from, v.to).then(
+      (x) => live && setR(x),
+      (e) => live && setErr(e.message),
+    );
+    if (v.entry && v.entry.kind === "note" && v.entry.status === "ok")
+      notesApi.snapshot(v.docId, v.entry.revision, v.entry.from, v.entry.to).then(
+        (x) => live && setThen(x),
+        () => {},
+      );
+    return () => {
+      live = false;
+    };
   }, [v]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -254,6 +274,9 @@ function Lines({ v, onClose }: { v: View; onClose: () => void }) {
   // decide with the revision actually served now, not the one the log list saw a moment ago
   const st = v.entry ? logState({ ...v.entry, currentRevision: r ? r.revision : v.entry.currentRevision }) : null;
   const read = st ? LOG_STATE_TEXT[st].linesAreRead : false;
+  // a changed note whose read body ReFind kept: show what Claude received, then today's lines
+  const kept = st === "changed" && then && then.revision === v.entry?.revision ? then : null;
+  const banner = kept ? "조회한 뒤 메모가 바뀌었어요. 위는 Claude가 읽은 당시 줄(ReFind 보관본), 아래는 지금 메모의 같은 줄 번호예요." : st ? LOG_STATE_TEXT[st].banner : "";
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3" onClick={onClose}>
       <div role="dialog" aria-label="원문 줄" className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border border-border bg-background shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -269,7 +292,7 @@ function Lines({ v, onClose }: { v: View; onClose: () => void }) {
           <div className={`flex gap-2 border-b px-4 py-2.5 text-sm ${read ? "border-ok/30 bg-ok/5" : "border-bad/30 bg-bad/5 text-bad"}`} data-state={st}>
             {!read && <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />}
             <div>
-              <p>{LOG_STATE_TEXT[st].banner}</p>
+              <p>{banner}</p>
               <p className="mt-0.5 font-mono text-[11px] opacity-80">
                 조회 {time(v.entry.at)} · {v.entry.from}–{v.entry.to}줄 · 조회 리비전 {short(v.entry.revision)}
                 {r && ` · 지금 리비전 ${short(r.revision)}`}
@@ -277,7 +300,15 @@ function Lines({ v, onClose }: { v: View; onClose: () => void }) {
             </div>
           </div>
         )}
-        {err && <p className="m-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
+        {kept && (
+          <div className="flex max-h-[42vh] min-h-0 shrink-0 flex-col" data-block="read">
+            <div className="px-4 pt-3 text-xs font-medium text-muted-foreground">
+              Claude가 읽은 당시 줄 · {kept.from}–{kept.to}줄 · rev {short(kept.revision)} · 보관본
+            </div>
+            <LineBox lines={kept.lines} read />
+          </div>
+        )}
+        {err && <p className="m-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{kept ? `지금 메모에서 같은 줄을 읽지 못했어요: ${err}` : err}</p>}
         {!r && !err && (
           <div className="grid place-items-center py-16 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -285,27 +316,33 @@ function Lines({ v, onClose }: { v: View; onClose: () => void }) {
         )}
         {r && (
           <>
-            <div className="px-4 pt-3 text-xs font-medium text-muted-foreground">
-              {read ? "Claude가 읽은 줄" : "지금 파일의 줄"} · {r.from}–{r.to}줄 / {r.lineCount}줄 · rev {short(r.revision)}
+            <div className="px-4 pt-3 text-xs font-medium text-muted-foreground" data-block="now">
+              {read ? "Claude가 읽은 줄" : v.entry?.kind === "note" || v.docId.startsWith("n") ? "지금 메모의 줄" : "지금 파일의 줄"} · {r.from}–{r.to}줄 / {r.lineCount}줄 · rev {short(r.revision)}
               {r.clamped && " · 한 번에 200줄까지"}
             </div>
-            <pre
-              className={`scroll-thin m-4 mt-2 flex-1 overflow-auto rounded-md border p-3 font-mono text-[12.5px] leading-5 ${read ? "border-border bg-muted/40" : "border-dashed border-bad/40 bg-background text-foreground/70"}`}
-            >
-              {r.lines.map((l) => (
-                <div key={l.n} className="flex gap-3">
-                  <span className="w-10 shrink-0 select-none text-right text-muted-foreground">{l.n}</span>
-                  <span className="whitespace-pre-wrap break-all">
-                    {l.text}
-                    {l.cut && <span className="text-muted-foreground"> …(긴 줄 잘림)</span>}
-                  </span>
-                </div>
-              ))}
-            </pre>
+            <LineBox lines={r.lines} read={read} />
           </>
         )}
       </div>
     </div>
+  );
+}
+
+function LineBox({ lines, read }: { lines: { n: number; text: string; cut?: true }[]; read: boolean }) {
+  return (
+    <pre
+      className={`scroll-thin m-4 mt-2 flex-1 overflow-auto rounded-md border p-3 font-mono text-[12.5px] leading-5 ${read ? "border-border bg-muted/40" : "border-dashed border-bad/40 bg-background text-foreground/70"}`}
+    >
+      {lines.map((l) => (
+        <div key={l.n} className="flex gap-3">
+          <span className="w-10 shrink-0 select-none text-right text-muted-foreground">{l.n}</span>
+          <span className="whitespace-pre-wrap break-all">
+            {l.text}
+            {l.cut && <span className="text-muted-foreground"> …(긴 줄 잘림)</span>}
+          </span>
+        </div>
+      ))}
+    </pre>
   );
 }
 

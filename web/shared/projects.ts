@@ -239,7 +239,9 @@ export interface LogEntry {
   status: "ok" | "stale";
 }
 export interface LogView extends LogEntry {
-  /** current file, or null when the document is no longer in the project */
+  /** set for notes written in ReFind ("n…" ids); absent for project files */
+  kind?: "note";
+  /** current file (for a note "메모 · title"), or null when the document is no longer in the project / the note was deleted */
   path: string | null;
   currentRevision: string | null;
 }

@@ -69,6 +69,16 @@ Karakeep(수정 없음, v0.34.1)을 저장·글자 읽기·검색 엔진으로 �
 
 **범위 밖(첫 버전)** · LLM/임베딩, 3D·캘린더 연동, 문서 전체 diff, 원격·공개 MCP, 웹에서 폴더 등록.
 
+## 메모 (2026-11-25)
+
+홈의 ‘메모’ 칸, 상단 ‘새 메모’(태블릿 폭 이상), 메뉴 ‘메모’에서 바로 쓴다. 제목·Markdown 본문·선택 프로젝트(등록한 프로젝트만)·최근 수정 시각. 주소 `#view=notes&note=<id>`로 새로고침해도 같은 메모가 열린다.
+
+- **저장** · `server/data/notes.db`(SQLite, 600, `REFIND_NOTES_DB`로 변경 가능). 쓰기 API는 이 파일의 `notes` 행만 바꾼다. 프로젝트 Markdown·NAS·Karakeep은 그대로다. 쓰기는 JSON 본문만 받고 `Sec-Fetch-Site`가 다른 사이트면 거부한다.
+- **자동 저장** · 입력이 멈추고 0.7초 뒤 저장. 메모마다 요청은 하나만 보내고, 그사이 친 글은 응답 뒤 이어서 보낸다. 저장은 기반 `version`을 함께 보내며 다른 탭·기기가 먼저 저장했으면 409로 멈추고 어느 쪽을 남길지 묻는다. 실패하면 2·5·15·30초 간격으로 다시 시도하고 ‘다시 시도’ 버튼도 있다. 아직 저장되지 않은 글은 탭별 `sessionStorage`에 두었다가 새로고침 때 되살린다.
+- **근거** · 원문 화면에서 위치를 고르면(문장 찾기·저장 구절·근거 링크) ‘메모에 붙이기’가 보인다. 인용문과 `#open=<id>&at=<시작>-<끝>&rev=<리비전>&quote=<인용문>` 링크를 본문 끝에 붙인다. 메모의 ‘근거’ 목록에서 열면 지금 원문과 대조한다. 같은 리비전이면 그 위치, 바뀌었으면 인용문을 다시 찾아 새 쪽·줄을 칠하고 바뀌었다고 알린다. 인용문이 없어졌으면 아무 곳도 칠하지 않고 인용했던 문장을 보여준다. 링크는 해석만 하고 요청하지 않으며, 다른 주소의 URL은 근거로 받지 않는다.
+- **MCP** · `search_docs`·`read_lines`가 메모도 다룬다(`kind: "note"`, id `n…`, 줄 = 본문). 프로젝트 Markdown의 응답 형식은 그대로다. 메모가 바뀌면 `stale`이 된다. 키·토큰처럼 보이는 내용이 있는 메모는 MCP에서 빠진다. 조회 로그에는 다른 문서와 같은 칸만 남고(프로젝트 없는 메모는 프로젝트 `""`), Claude가 읽은 리비전의 본문은 `notes.db`의 `note_reads`에 메모별 최근 50개까지 보관한다. 그래서 메모와 ‘프로젝트 문서’의 조회 기록에서 ‘Claude가 읽은 당시 줄(보관본)’과 ‘지금 메모의 줄’을 나눠 보여준다. 메모를 지우면 보관본도 지운다.
+- **API** · `GET/POST /api/notes` · `GET/PUT/DELETE /api/notes/:id` · `GET /api/notes/:id/reads` · `GET /api/notes/:id/snapshot?rev&from&to`
+
 ## NAS 폴더 (읽기 전용, 제자리 참조)
 
 원본은 옮기거나 고치거나 지우지 않는다. 글자(PDF는 pdftotext, 이미지는 tesseract.js OCR, 텍스트는 UTF-8/EUC-KR)만 뽑아 Karakeep에 텍스트로 넣고, 원본은 열 때 NAS에서 직접 읽는다.
@@ -92,6 +102,8 @@ Karakeep(수정 없음, v0.34.1)을 저장·글자 읽기·검색 엔진으로 �
 - `shared/locate.ts` 문장의 정확한 위치와 저장 구절 다시 찾기(옮겨짐·바뀜·여러 곳·사라짐) · `shared/diff.ts` 저장/지금 단어 비교 · `shared/match.ts` 검색어 강조 대목 · `shared/types.ts` 서버·화면 공용 타입
 - `server/projects.ts` 프로젝트 등록 검사·Markdown 스캔·줄 읽기·검색 · `server/projectsapi.ts` 웹 API · `server/project-cli.ts` 등록 명령 · `server/paths.ts` 데이터 위치
 - `server/mcp.ts` stdio MCP 진입점 · `server/mcpcore.ts` 프로토콜과 두 도구 · `server/mcplog.ts` 조회 로그 · `shared/projects.ts` 줄 범위·요약·로그 표시 규칙
+- `server/notes.ts` 메모 저장(버전·리비전·MCP용 검색/줄·읽은 본문 보관) · `server/notesapi.ts` 메모 API · `shared/notes.ts` 메모 타입 · `shared/evidence.ts` 근거 링크 만들기·찾기·지금 원문과 대조
+- `src/noteSync.ts` 자동 저장 큐(한 번에 한 요청, 버전 충돌, 재시도, 탭별 임시 보관) · `src/notesClient.ts` 화면 연결 · `src/components/Notes.tsx` 메모 화면·홈 칸·검색 결과 · `src/components/AttachNote.tsx` 메모에 붙이기
 - `src/` React 화면. 디자인 기준은 `../ReFind_Claude_Handoff/ReFind/design/refind-app_2026-11-19.html`.
 - `tests/` vitest
 

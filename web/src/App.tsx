@@ -1,8 +1,13 @@
-import { BookOpen, CalendarDays, FolderTree, HardDrive, Library, Loader2, Menu, Plus, Search, Sparkles, X } from "lucide-react";
+import { BookOpen, CalendarDays, FolderTree, HardDrive, Library, Loader2, Menu, NotebookPen, Plus, Search, Sparkles, SquarePen, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
-import { api, askApi, locateApi, nasApi } from "./api.ts";
-import { locate } from "../shared/locate.ts";
+import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
+import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
+import { NOTE_ID_RE } from "../shared/notes.ts";
+import { syncs } from "./notesClient.ts";
+import Notes, { focusNewNote, NoteHits, NotesStrip } from "./components/Notes.tsx";
+import { rememberNote } from "./components/AttachNote.tsx";
+import type { ViewerNotice } from "./components/Detail.tsx";
 import AskHeader from "./components/AskHeader.tsx";
 import Folders from "./components/Folders.tsx";
 import Projects from "./components/Projects.tsx";
@@ -21,10 +26,14 @@ function readHash() {
   const k = h.get("kind");
   const day = h.get("day");
   const q = h.get("q") || "";
+  const v = h.get("view");
+  const note = h.get("note");
   return {
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
-    at: /^\d+-\d+$/.test(h.get("at") || "") ? { start: +h.get("at")!.split("-")[0], end: +h.get("at")!.split("-")[1], rev: h.get("rev") || "" } : null,
-    view: (h.get("view") === "folders" ? "folders" : h.get("view") === "projects" ? "projects" : h.get("view") === "all" || q || k ? "all" : "home") as View,
+    // a place in a document (sentence search, evidence link): checked against today's text before anything is painted
+    ref: parseEvidenceHash(location.hash),
+    view: (v === "folders" ? "folders" : v === "projects" ? "projects" : v === "notes" ? "notes" : v === "all" || q || k ? "all" : "home") as View,
+    note: note && NOTE_ID_RE.test(note) ? note : null,
     loc: h.get("root") ? { root: h.get("root")!, dir: h.get("dir") || "" } : null,
     day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : isoDay(new Date()),
     q,
@@ -32,12 +41,13 @@ function readHash() {
     open: h.get("open"),
   };
 }
-type View = "home" | "all" | "folders" | "projects";
+type View = "home" | "all" | "folders" | "projects" | "notes";
 type Mode = "word" | "sentence";
-function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null }) {
+function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
+  if (s.view === "notes" && s.note) h.set("note", s.note);
   if (s.view === "folders" && s.loc) {
     h.set("root", s.loc.root);
     if (s.loc.dir) h.set("dir", s.loc.dir);
@@ -49,8 +59,10 @@ function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; o
   if (s.open && s.place) {
     h.set("at", `${s.place.hit.start}-${s.place.hit.end}`);
     h.set("rev", s.place.revision);
+    // the words too, so a reload after the document changed can still find (or honestly not find) them
+    if (s.place.hit.quote.length <= QUOTE_MAX) h.set("quote", s.place.hit.quote);
   }
-  const next = h.toString();
+  const next = h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
   if (location.hash.slice(1) !== next) history.replaceState(null, "", next ? "#" + next : location.pathname);
 }
 
@@ -87,23 +99,68 @@ export default function App() {
   const closeDetail = useCallback(() => {
     setOpen(null);
     setPlace(null);
+    setNotice(null);
   }, []);
 
-  useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place }), [view, day, q, kind, open, loc, mode, place]);
-  // reload with #open=…&at=start-end&rev=… → rebuild the chosen place, only if the document is unchanged
-  const [restoring, setRestoring] = useState(!!(init.open && init.at));
+  const [noteId, setNoteIdRaw] = useState<string | null>(init.note);
+  const [creating, setCreating] = useState(false);
+  // what the viewer says about a place opened from a note or an address; shown only while that place is open
+  const [notice, setNotice] = useState<(ViewerNotice & { itemId: string; place: Place | null }) | null>(null);
+  useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId }), [view, day, q, kind, open, loc, mode, place, noteId]);
+
+  /** Open a place (note evidence or an address) after checking it against the document as it is now. */
+  const openRef = useCallback(async (r: EvidenceRef, from: "note" | "link") => {
+    const label = from === "note" ? "메모의 근거 링크" : "주소의 위치";
+    let t: { text: string | null; revision: string };
+    try {
+      t = await locateApi.text(r.itemId);
+    } catch (e) {
+      setPlace(null);
+      setNotice({ itemId: r.itemId, place: null, tone: "warn", label, text: `원문을 읽지 못해 위치를 확인하지 못했어요 (${(e as Error).message}).`, quote: r.quote });
+      setOpen(r.itemId);
+      return;
+    }
+    const c = checkEvidence(t.text, t.revision, r);
+    const p = "hit" in c ? { itemId: r.itemId, revision: t.revision, hit: c.hit } : null;
+    const n = evidenceNotice(c, r, from);
+    setPlace(p);
+    setNotice(n ? { ...n, label, itemId: r.itemId, place: p } : null);
+    setOpen(r.itemId);
+  }, []);
+  // reload with #open=…&at=start-end&rev=…(&quote=…) → rebuild the place only where today's text still holds it
+  const [restoring, setRestoring] = useState(!!(init.open && init.ref));
   useEffect(() => {
-    if (!init.open || !init.at) return;
-    const at = init.at;
-    locateApi
-      .text(init.open)
-      .then((r) => {
-        if (!r.text || r.revision !== at.rev) return;
-        const hit = locate(r.text, r.text.slice(at.start, at.end), 1000).hits.find((x) => x.start === at.start);
-        if (hit) setPlace({ itemId: init.open!, revision: r.revision, hit });
-      })
-      .finally(() => setRestoring(false));
-  }, [init]);
+    if (!init.open || !init.ref) return;
+    openRef(init.ref, "link").finally(() => setRestoring(false));
+  }, [init, openRef]);
+  const setNoteId = useCallback((id: string | null) => {
+    setNoteIdRaw(id);
+    if (id) rememberNote(id);
+  }, []);
+  const openNote = useCallback(
+    (id: string) => {
+      setOpen(null);
+      setPlace(null);
+      setNoteId(id);
+      setView("notes");
+      setDrawer(false);
+    },
+    [setNoteId],
+  );
+  const newNote = useCallback(async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const n = await notesApi.create({});
+      syncs.get(n.id).seed(n);
+      focusNewNote(n.id);
+      openNote(n.id);
+    } catch (e) {
+      alert(`새 메모를 만들지 못했어요: ${(e as Error).message}`);
+    } finally {
+      setCreating(false);
+    }
+  }, [creating, openNote]);
   // NAS status: often while indexing, rarely otherwise
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
@@ -238,6 +295,10 @@ export default function App() {
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-3"}`}>
           {navBtn(view === "home", "홈", CalendarDays, goHome)}
+          {navBtn(view === "notes", "메모", NotebookPen, () => {
+            setView("notes");
+            setDrawer(false);
+          })}
           {navBtn(view === "all" && !kind && !q, "모든 자료", Library, () => {
             setQ("");
             setInput("");
@@ -348,15 +409,27 @@ export default function App() {
             ))}
           </div>
           <span className="flex-1 max-sm:hidden" />
+          <button
+            onClick={() => void newNote()}
+            disabled={creating}
+            title="새 메모"
+            aria-label="새 메모"
+            className="hidden h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium hover:bg-accent disabled:opacity-50 sm:inline-flex"
+          >
+            <SquarePen className="h-4 w-4" />
+            <span className="hidden lg:inline">새 메모</span>
+          </button>
           <button onClick={() => setAdding(true)} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">
             <Plus className="h-4 w-4" />
             <span className="hidden sm:inline">넣기</span>
           </button>
         </header>
 
-        <main className={`scroll-thin min-h-0 flex-1 bg-page ${view === "folders" ? "overflow-hidden" : "overflow-auto"}`}>
+        <main className={`scroll-thin min-h-0 flex-1 bg-page ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={setOpen} />
+          ) : view === "notes" ? (
+            <Notes noteId={noteId} setNoteId={setNoteId} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
@@ -370,7 +443,16 @@ export default function App() {
               }}
             />
           ) : view === "home" ? (
-            <Home day={day} setDay={setDay} onOpen={setOpen} onAll={() => pick(null)} mapFocus={mapFocus} selected={open} onCompare={(a, b) => setCompare({ a, b })} />
+            <Home
+              day={day}
+              setDay={setDay}
+              onOpen={setOpen}
+              onAll={() => pick(null)}
+              mapFocus={mapFocus}
+              selected={open}
+              onCompare={(a, b) => setCompare({ a, b })}
+              top={<NotesStrip onNew={() => void newNote()} onOpen={openNote} onAll={() => setView("notes")} creating={creating} />}
+            />
           ) : (
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -383,6 +465,7 @@ export default function App() {
               )}
             </div>
             {q && asked && <AskHeader r={asked} onOpen={setOpen} />}
+            {q && <NoteHits q={q} onOpen={openNote} />}
             {err && <p className="mt-6 rounded-lg border border-bad/40 bg-bad/5 p-4 text-sm text-bad">{err}</p>}
             {!items && (
               <div className="grid place-items-center py-24 text-muted-foreground">
@@ -424,6 +507,8 @@ export default function App() {
           id={open}
           q={hl}
           place={place}
+          notice={notice && notice.itemId === open && notice.place === place ? notice : null}
+          onOpenNote={openNote}
           onClose={closeDetail}
           onMap={(id) => {
             closeDetail();

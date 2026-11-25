@@ -11,6 +11,7 @@ import { LOG_STATE_TEXT, logState, type LogView } from "../shared/projects.ts";
 import { AccessLog } from "../server/mcplog.ts";
 import { addProject, DocIndex } from "../server/projects.ts";
 import { projectRoutes } from "../server/projectsapi.ts";
+import { NoteStore } from "../server/notes.ts";
 
 const KEYWORD = "해파리무늬배포절차"; // appears in a document and in the query, must never reach the log
 const SECRET_LINE = "본문표식-줄내용-로그금지";
@@ -247,6 +248,47 @@ describe("stdio MCP server + web read log", () => {
   it("left the project files and permissions as they were", () => {
     const st = statSync(readme);
     expect({ sha: sha(readme), mode: st.mode, mtimeMs: st.mtimeMs }).toEqual(readmeBefore);
+  });
+
+  it("finds and reads notes written in ReFind over stdio, without logging their text", async () => {
+    const NOTE_KEY = "메모전용키워드큐설계";
+    // before any note exists the server has no notes file and simply finds none
+    expect((await client.call("search_docs", { query: NOTE_KEY })).body.results).toEqual([]);
+    expect(existsSync(join(dataDir, "notes.db"))).toBe(false);
+    const store = new NoteStore(join(dataDir, "notes.db")); // what the web app does on its first note
+    const n = store.create({ title: "큐 설계 메모", body: `# 큐\n\n둘째 줄\n${NOTE_KEY} 셋째 줄 본문\n`, project: "synth" });
+    const s = await client.call("search_docs", { query: NOTE_KEY });
+    expect(s.body.results).toEqual([expect.objectContaining({ kind: "note", docId: n.id, project: "synth", title: "큐 설계 메모", revision: n.revision, matches: [{ line: 4, text: `${NOTE_KEY} 셋째 줄 본문` }] })]);
+    const r = await client.call("read_lines", { docId: n.id, revision: n.revision, from: 3, to: 4 });
+    expect(r.body).toMatchObject({ status: "ok", kind: "note", revision: n.revision, from: 3, to: 4 });
+    expect(r.body.lines.map((l: any) => l.text)).toEqual(["둘째 줄", `${NOTE_KEY} 셋째 줄 본문`]);
+    store.update(n.id, { title: n.title, body: "앞줄\n" + n.body, project: "synth" }, n.version);
+    const st = await client.call("read_lines", { docId: n.id, revision: n.revision, from: 3, to: 4 });
+    expect(st).toMatchObject({ isError: true, body: { status: "stale", kind: "note", requestedRevision: n.revision } });
+    expect(st.body.lines).toBeUndefined();
+    // project Markdown answers are unchanged
+    const g = await client.call("search_docs", { query: KEYWORD });
+    expect(g.body.results.map((x: any) => x.path)).toEqual(["docs/guide.md"]);
+    // the web log (with notes) shows the note reads; the log file holds no note text, title or query
+    const routes = projectRoutes(new DocIndex(join(dataDir, "projects.json"), { dataDir }), new AccessLog(join(dataDir, "mcp-log.db")), store);
+    const s2 = createServer((req, res) => void routes(req, res, new URL(req.url || "/", "http://x")));
+    await new Promise<void>((ok) => s2.listen(0, "127.0.0.1", ok));
+    const log = (await fetch(`http://127.0.0.1:${(s2.address() as any).port}/api/mcp/log?project=synth`).then((x) => x.json())) as LogView[];
+    await new Promise((ok) => s2.close(ok));
+    const mine = log.filter((e) => e.docId === n.id);
+    expect(mine.map((e) => [e.kind, logState(e), e.from, e.to])).toEqual([
+      ["note", "stale", 3, 4],
+      ["note", "changed", 3, 4],
+    ]);
+    expect(store.hasRead(n.id, n.revision)).toBe(true); // the exact body Claude got is kept with the note
+    for (const f of ["mcp-log.db", "mcp-log.db-wal"]) {
+      const p = join(dataDir, f);
+      if (!existsSync(p)) continue;
+      const bytes = readFileSync(p).toString("utf8");
+      expect(bytes).not.toContain(NOTE_KEY);
+      expect(bytes).not.toContain("큐 설계");
+    }
+    store.close();
   });
 
   it("an empty private config asks for registration", async () => {

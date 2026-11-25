@@ -415,9 +415,16 @@ export class DocIndex {
 
   /** Plain substring search over paths and lines (NFC, case-insensitive). No embeddings, no LLM. */
   async search(query: string, opts: { project?: string; limit?: number } = {}) {
+    const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+    const hits = await this.searchScored(query, opts);
+    hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+    return hits.slice(0, limit).map(({ score: _s, ...h }) => h);
+  }
+
+  /** All matching documents with their score (MCP merges these with matching notes). */
+  async searchScored(query: string, opts: { project?: string } = {}) {
     const terms = [...new Set(query.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8);
     if (!terms.length) return [];
-    const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
     const { files } = await this.load(opts.project);
     const hits = [];
     for (const { f, doc } of files) {
@@ -457,8 +464,7 @@ export class DocIndex {
         score,
       });
     }
-    hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-    return hits.slice(0, limit).map(({ score: _s, ...h }) => h);
+    return hits;
   }
 }
 

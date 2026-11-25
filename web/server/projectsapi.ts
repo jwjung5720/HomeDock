@@ -3,9 +3,12 @@
 //   GET /api/projects/:name/docs         document cards (first description, headings, open to-dos)
 //   GET /api/docs/:docId/lines?from&to   current lines of a document (same limits as MCP)
 //   GET /api/mcp/log?limit&project       MCP reads, each with the document's current revision
+//   (note ids "n…" work in /api/docs/:docId/lines and appear in /api/mcp/log, see notesapi.ts for the rest)
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { PROJECT_NAME_RE, type LinesResponse, type LogView, type ProjectDocs, type ProjectsResponse } from "../shared/projects.ts";
+import { isNoteId } from "../shared/notes.ts";
+import { PROJECT_NAME_RE, type LinesResponse, type LogEntry, type LogView, type ProjectDocs, type ProjectsResponse } from "../shared/projects.ts";
 import type { AccessLog } from "./mcplog.ts";
+import type { NoteStore } from "./notes.ts";
 import { ProjectError, type DocIndex } from "./projects.ts";
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
@@ -15,7 +18,23 @@ const json = (res: ServerResponse, code: number, body: unknown) => {
 /** strict whole number from a query string ("12", not "12abc" or "1e3") */
 const num = (s: string | null) => (s !== null && /^\d{1,9}$/.test(s) ? Number(s) : NaN);
 
-export function projectRoutes(index: DocIndex, log: AccessLog) {
+export const notePath = (title: string) => `메모 · ${title}`;
+
+/** Each logged read next to the document's current revision (files and notes). */
+export async function logViews(entries: LogEntry[], index: DocIndex, notes: NoteStore | null): Promise<LogView[]> {
+  const ids = [...new Set(entries.map((e) => e.docId))];
+  const files = await index.revisions(ids.filter((id) => !isNoteId(id)));
+  const ns = notes ? notes.revisions(ids.filter(isNoteId)) : new Map();
+  return entries.map((e): LogView => {
+    if (isNoteId(e.docId)) {
+      const n = ns.get(e.docId);
+      return { ...e, kind: "note", path: n ? notePath(n.title) : null, currentRevision: n?.revision ?? null };
+    }
+    return { ...e, path: files.get(e.docId)?.path ?? null, currentRevision: files.get(e.docId)?.revision ?? null };
+  });
+}
+
+export function projectRoutes(index: DocIndex, log: AccessLog, notes: NoteStore | null = null) {
   async function route(req: IncomingMessage, res: ServerResponse, u: URL): Promise<unknown> {
     const p = u.pathname;
     if (req.method !== "GET") return undefined;
@@ -41,6 +60,13 @@ export function projectRoutes(index: DocIndex, log: AccessLog) {
       return { project: name, ...r } satisfies ProjectDocs;
     }
     m = p.match(/^\/api\/docs\/([^/]+)\/lines$/);
+    if (m && isNoteId(m[1])) {
+      if (!notes) throw new ProjectError(404, "없는 메모예요");
+      const r = notes.lines(m[1], num(u.searchParams.get("from")), num(u.searchParams.get("to")));
+      if (r.status !== "ok") throw new ProjectError(500, "unexpected");
+      const { status: _s, kind: _k, title, project, ...rest } = r;
+      return { ...rest, project: project ?? "", path: notePath(title) } satisfies LinesResponse;
+    }
     if (m) {
       const r = await index.lines(m[1], num(u.searchParams.get("from")), num(u.searchParams.get("to")));
       if (r.status !== "ok") throw new ProjectError(500, "unexpected");
@@ -52,8 +78,7 @@ export function projectRoutes(index: DocIndex, log: AccessLog) {
       const project = u.searchParams.get("project") || undefined;
       if (project !== undefined && !PROJECT_NAME_RE.test(project)) throw new ProjectError(400, "프로젝트 이름이 잘못됐어요");
       const entries = log.list({ limit: Number.isNaN(limit) ? 100 : limit, project });
-      const now = await index.revisions([...new Set(entries.map((e) => e.docId))]);
-      return entries.map((e): LogView => ({ ...e, path: now.get(e.docId)?.path ?? null, currentRevision: now.get(e.docId)?.revision ?? null }));
+      return logViews(entries, index, notes);
     }
     return undefined;
   }

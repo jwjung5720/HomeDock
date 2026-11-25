@@ -21,7 +21,7 @@ const ago = (iso: string, ref: Date) => {
   return h < 24 ? "같은 날" : `${Math.floor(h / 24)}일 전`;
 };
 
-export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, onCompare }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; onAll: () => void; mapFocus: string | null; selected: string | null; onCompare: (a: string, b: string) => void }) {
+export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, onCompare, top }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; onAll: () => void; mapFocus: string | null; selected: string | null; onCompare: (a: string, b: string) => void; top?: React.ReactNode }) {
   const [map, setMap] = useState<MapData | null>(null);
   const [dayDocs, setDayDocs] = useState<Record<string, DayItem[]>>({});
   const [peek, setPeek] = useState<{ id: string; why?: string } | null>(null);
@@ -126,6 +126,7 @@ export default function Home({ day, setDay, onOpen, onAll, mapFocus, selected, o
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
+      {top}
       {err && <p className="mb-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">

@@ -7,6 +7,7 @@ import type { Place } from "./Sentence.tsx";
 import { api, locateApi, similarApi, todosApi } from "../api.ts";
 import { isoDay } from "./Home.tsx";
 import { MarkList } from "./Marks.tsx";
+import AttachNote from "./AttachNote.tsx";
 import { fmtDate, KIND, Segs, Source } from "./ui.tsx";
 
 const SOURCE_LABEL = { ocr: "이미지에서 읽은 글자 (OCR)", pdf: "PDF에서 뽑은 글자", page: "페이지 본문", note: "본문" } as const;
@@ -14,7 +15,35 @@ const SOURCE_LABEL = { ocr: "이미지에서 읽은 글자 (OCR)", pdf: "PDF에�
 const PAGE = /-{6,}Page \((\d+)\) Break-{6,}/g;
 const show = (t: string) => t.replace(PAGE, (_m, n) => `\n— ${+n + 1}쪽 끝 —\n`).replace(/\r\n?/g, "\n");
 
-export default function Detail({ id, q, place, onClose, onMap, onCompare }: { id: string; q: string; place?: Place | null; onClose: () => void; onMap?: (id: string) => void; onCompare?: (a: string, b: string) => void }) {
+/** How an evidence link from a note matched today's original (shown above everything else). */
+export interface ViewerNotice {
+  tone: "ok" | "warn";
+  /** "메모의 근거 링크" or "주소의 위치" */
+  label: string;
+  text: string;
+  /** the words the note quoted, shown when they could not be highlighted as they were */
+  quote?: string | null;
+}
+
+export default function Detail({
+  id,
+  q,
+  place,
+  notice,
+  onClose,
+  onMap,
+  onCompare,
+  onOpenNote,
+}: {
+  id: string;
+  q: string;
+  place?: Place | null;
+  notice?: ViewerNotice | null;
+  onClose: () => void;
+  onMap?: (id: string) => void;
+  onCompare?: (a: string, b: string) => void;
+  onOpenNote?: (noteId: string) => void;
+}) {
   const [d, setD] = useState<ItemDetail | null>(null);
   // exact range to highlight (from "문장으로 찾기" or a saved place), in the ORIGINAL text
   const [active, setActive] = useState<{ start: number; end: number; quote: string; line?: number; page?: number | null } | null>(
@@ -125,6 +154,12 @@ export default function Detail({ id, q, place, onClose, onMap, onCompare }: { id
           </a>
         )}
       </div>
+      {notice?.tone === "warn" && (
+        <p className="flex shrink-0 items-start gap-2 border-b border-hl/60 bg-hl/15 px-4 py-2 text-xs leading-relaxed lg:hidden" data-notice-strip>
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {notice.text}
+        </p>
+      )}
       {err && <p className="p-8 text-center text-sm text-bad">{err}</p>}
       {!d && !err && (
         <div className="grid flex-1 place-items-center text-muted-foreground">
@@ -180,6 +215,23 @@ export default function Detail({ id, q, place, onClose, onMap, onCompare }: { id
                   )}
                 </div>
               </div>
+              {notice && (
+                <div role="status" data-notice={notice.tone} className={`rounded-lg border p-3 text-xs leading-relaxed ${notice.tone === "ok" ? "border-ok/40 bg-ok/5" : "border-hl/70 bg-hl/10"}`}>
+                  <p className="flex items-start gap-2">
+                    {notice.tone === "warn" && <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                    <span>
+                      <b className="font-semibold">{notice.label}</b> · {notice.text}
+                    </span>
+                  </p>
+                  {notice.quote && (
+                    <p className="mt-2 whitespace-pre-line border-l-2 border-border pl-2 text-muted-foreground">
+                      <span className="font-medium text-foreground">인용했던 문장</span>
+                      {"\n"}
+                      {notice.quote}
+                    </p>
+                  )}
+                </div>
+              )}
               {stale && (
                 <p className="flex items-start gap-2 rounded-lg border border-hl/60 bg-hl/10 p-3 text-xs">
                   <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -195,6 +247,15 @@ export default function Detail({ id, q, place, onClose, onMap, onCompare }: { id
                   <p className="whitespace-pre-line text-sm leading-relaxed">
                     <mark>{active.quote.replace(/\r/g, "")}</mark>
                   </p>
+                  {raw?.text && raw.text.slice(active.start, active.end) && (
+                    <AttachNote
+                      itemId={d.id}
+                      title={d.title}
+                      revision={raw.revision}
+                      hit={{ start: active.start, end: active.end, quote: raw.text.slice(active.start, active.end), page: active.page ?? null, line: active.line }}
+                      onOpenNote={onOpenNote}
+                    />
+                  )}
                 </div>
               )}
               {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
