@@ -12,7 +12,9 @@
     "check": "tsc -b",
     "test": "vitest run",
     "build": "tsc -b && vite build && tsc -p tsconfig.server.json",
-    "start": "NODE_ENV=production node --disable-warning=ExperimentalWarning build/server/index.js"
+    "start": "NODE_ENV=production node --disable-warning=ExperimentalWarning build/server/index.js",
+    "mcp": "node --disable-warning=ExperimentalWarning build/server/mcp.js",
+    "project": "tsc -p tsconfig.server.json && node --disable-warning=ExperimentalWarning build/server/project-cli.js"
   },
   "dependencies": {
     "lucide-react": "0.468.0",

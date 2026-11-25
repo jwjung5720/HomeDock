@@ -1,3 +1,4 @@
+import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
 import type { DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
 async function j<T>(r: Response): Promise<T> {
@@ -62,6 +63,13 @@ export const locateApi = {
   changes: () => fetch("/api/marks/changes").then((r) => j<MarkChange[]>(r)),
   accept: (id: number, at: { start: number; end: number; revision: string }) => send("POST", `/api/marks/${id}/accept`, at).then((r) => j<SavedMark>(r)),
   forget: (id: number) => send("DELETE", `/api/marks/${id}`).then((r) => j<{ ok: true }>(r)),
+};
+
+export const projectsApi = {
+  list: () => fetch("/api/projects").then((r) => j<ProjectsResponse>(r)),
+  docs: (name: string) => fetch(`/api/projects/${encodeURIComponent(name)}/docs`).then((r) => j<ProjectDocs>(r)),
+  lines: (docId: string, from: number, to: number) => fetch(`/api/docs/${encodeURIComponent(docId)}/lines?from=${from}&to=${to}`).then((r) => j<LinesResponse>(r)),
+  log: (project?: string) => fetch("/api/mcp/log?limit=100" + (project ? "&project=" + encodeURIComponent(project) : "")).then((r) => j<LogView[]>(r)),
 };
 
 export const mapApi = () => fetch("/api/map").then((r) => j<MapData>(r));

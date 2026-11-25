@@ -1,10 +1,11 @@
-import { CalendarDays, FolderTree, HardDrive, Library, Loader2, Menu, Plus, Search, Sparkles, X } from "lucide-react";
+import { BookOpen, CalendarDays, FolderTree, HardDrive, Library, Loader2, Menu, Plus, Search, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi } from "./api.ts";
 import { locate } from "../shared/locate.ts";
 import AskHeader from "./components/AskHeader.tsx";
 import Folders from "./components/Folders.tsx";
+import Projects from "./components/Projects.tsx";
 import Sentence, { type Place } from "./components/Sentence.tsx";
 import AddDialog from "./components/AddDialog.tsx";
 import Detail from "./components/Detail.tsx";
@@ -23,7 +24,7 @@ function readHash() {
   return {
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
     at: /^\d+-\d+$/.test(h.get("at") || "") ? { start: +h.get("at")!.split("-")[0], end: +h.get("at")!.split("-")[1], rev: h.get("rev") || "" } : null,
-    view: (h.get("view") === "folders" ? "folders" : h.get("view") === "all" || q || k ? "all" : "home") as View,
+    view: (h.get("view") === "folders" ? "folders" : h.get("view") === "projects" ? "projects" : h.get("view") === "all" || q || k ? "all" : "home") as View,
     loc: h.get("root") ? { root: h.get("root")!, dir: h.get("dir") || "" } : null,
     day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : isoDay(new Date()),
     q,
@@ -31,7 +32,7 @@ function readHash() {
     open: h.get("open"),
   };
 }
-type View = "home" | "all" | "folders";
+type View = "home" | "all" | "folders" | "projects";
 type Mode = "word" | "sentence";
 function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null }) {
   const h = new URLSearchParams();
@@ -246,6 +247,10 @@ export default function App() {
             setView("folders");
             setDrawer(false);
           })}
+          {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => {
+            setView("projects");
+            setDrawer(false);
+          })}
           {isRail ? <div className="my-2 h-px w-6 bg-border" /> : <div className="mt-6 px-3 pb-1 text-xs font-medium text-muted-foreground">종류</div>}
           {(["image", "pdf", "text", "link"] as Kind[]).map((k) => navBtn(view === "all" && kind === k, KIND[k].label, KIND[k].Icon, () => pick(k), <span className="text-xs tabular-nums">{counts[k] || 0}</span>))}
           {!isRail && (
@@ -352,6 +357,8 @@ export default function App() {
         <main className={`scroll-thin min-h-0 flex-1 bg-page ${view === "folders" ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={setOpen} />
+          ) : view === "projects" ? (
+            <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
             <Sentence
               q={q}

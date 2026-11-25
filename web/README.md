@@ -43,6 +43,32 @@ Karakeep(수정 없음, v0.34.1)을 저장·글자 읽기·검색 엔진으로 �
   - "원문에서 보기"로 그 문단을 원문에서 칠해 연다.
 - **폴더**: NAS 폴더를 그대로 탐색. 파일마다 색인 상태(완료·대기·실패·미지원·사라짐)를 보여준다.
 
+## 프로젝트 문서와 Claude Code MCP (첫 버전, 2026-11-25)
+
+등록한 프로젝트 폴더의 Markdown을 웹에서 카드로 요약하고, Claude Code가 로컬 stdio MCP로 검색한 뒤 필요한 줄만 읽는다. 웹에는 Claude가 실제로 읽은 문서·리비전·줄 범위가 나타난다. Karakeep·NAS 기능과는 독립이며 MCP 서버는 Karakeep 키나 `.env.local`을 읽지 않는다.
+
+1. **폴더 등록** (웹에서는 등록할 수 없다): `npm run project -- add <이름> <폴더 절대 경로>` · `npm run project -- list` · `npm run project -- remove <이름>`(목록에서만 빠지고 파일은 그대로)
+   - 목록은 `server/data/projects.json`(권한 600, git 제외)에 저장된다. 비어 있으면 웹 "프로젝트 문서" 화면이 등록 방법을 보여준다.
+   - 거부: 상대 경로, 심볼릭 링크(경로 중간 포함), `/`, 홈 폴더 자체와 그 위 폴더, `/etc`·`/var`·`/usr` 같은 시스템 폴더, 숨김 폴더 안, 설정·자격 증명·개인 자료로 보이는 이름의 폴더, ReFind 데이터 폴더와 겹치는 폴더.
+2. **Claude Code 연결**: `npm run build` 후 연결을 사용할 프로젝트 폴더에서 `claude mcp add --scope local --transport stdio refind-docs -- node /path/to/HomeDock/web/build/server/mcp.js` (또는 `.mcp.json`에 같은 `command`/`args`). MCP 서버는 실행 디렉터리에 관계없이 설치 위치를 기준으로 `server/data`를 찾는다. 다른 위치를 쓰려면 `REFIND_DATA_DIR`, `REFIND_PROJECTS_FILE`, `REFIND_MCP_LOG` 환경 변수를 준다.
+3. **웹**: 왼쪽 메뉴 "프로젝트 문서". 문서 카드(제목, 첫 설명 문단, 목차 h1–h3, 열린 TODO와 완료 수)와 오른쪽 "Claude가 읽은 줄" 기록(4초마다 갱신). 카드의 줄 번호나 기록을 누르면 원문 줄이 열린다.
+
+**읽는 파일** · `.md`/`.markdown` 일반 파일만, 1 MB 이하, UTF-8만, 프로젝트당 2,000개, 깊이 12까지. 숨김 항목, 심볼릭 링크, `node_modules`, 이름에 credential·secret·password·token·api key·private·personal·env·config·settings·개인·비밀·비번·자격 증명·설정·일기·diary가 들어간 파일/폴더, 개인 키·AWS/GitHub/Slack/Google/OpenAI·Anthropic 형식 토큰처럼 보이는 내용이 있는 파일, 제어 문자나 UTF-8이 아닌 이름은 뺀다. 뺀 개수만 이유별로 보여주고 이름은 보여주지 않는다. 이름 규칙은 보수적이라 `design-tokens.md` 같은 문서도 빠진다.
+
+**MCP 도구 2개** (JSON-RPC 2.0, stdio 줄 단위. Node 내장 기능으로 프로토콜 `2025-06-18`/`2025-03-26`/`2024-11-05`의 initialize·ping·tools/list·tools/call을 지원한다.)
+- `search_docs {query, project?, limit?}` · 경로와 줄에서 낱말을 찾는다(NFC, 대소문자 무시, 낱말 부분 일치). 문서마다 `docId`, `revision`, 경로, 제목, 줄 수, 일치한 줄 최대 5개와 줄 번호, 추천 범위를 돌려준다. LLM·임베딩 없음.
+- `read_lines {docId, revision, from, to}` · 1부터 시작하는 포함 범위, 한 번에 200줄·4만 자까지(넘으면 `clamped`/`nextFrom`). 2,000자 넘는 줄은 잘라서 `cut` 표시. 줄 끝 문자만 빼고 원문 그대로다. 검색 후 파일이 바뀌어 `revision`이 다르면 줄 없이 `status: "stale"`과 새 리비전을 돌려주고 다시 검색하게 한다.
+- `docId`는 경로가 아니라 `sha256(프로젝트\0경로)` 앞 20자리라서 경로를 넘겨 다른 파일을 여는 방법이 없다. `revision`은 파일 바이트 sha256 앞 16자리.
+- 파일은 `O_RDONLY|O_NOFOLLOW`(가능하면 `O_NOATIME`)로만 열고, 연 뒤에도 등록 폴더 안 일반 파일인지 다시 확인한다. 내용·권한·수정 시각을 바꾸지 않는다.
+
+**조회 로그** · `server/data/mcp-log.db`(SQLite, 권한 600, 최근 약 5,000건). `read_lines` 한 번에 한 줄: 시각, 프로젝트 이름, 문서 ID, 리비전, stale일 때 그 순간의 리비전, 줄 범위, ok/stale. 본문·검색어·프롬프트·경로 칸은 없고, 그 밖의 값은 저장을 거부한다. 웹은 각 기록 옆에 문서의 지금 리비전을 붙인다.
+- 리비전 같음 → "Claude가 읽은 줄"로 보여준다.
+- 리비전 바뀜·stale·문서 없음 → 경고 띠와 점선 테두리로 "지금 파일의 줄"이라고 표시하고, 당시 읽은 줄이라고 보여주지 않는다(이전 판 본문은 보관하지 않는다).
+
+**API** (읽기 전용) · `GET /api/projects` · `GET /api/projects/:name/docs` · `GET /api/docs/:docId/lines?from&to` · `GET /api/mcp/log?limit&project`
+
+**범위 밖(첫 버전)** · LLM/임베딩, 3D·캘린더 연동, 문서 전체 diff, 원격·공개 MCP, 웹에서 폴더 등록.
+
 ## NAS 폴더 (읽기 전용, 제자리 참조)
 
 원본은 옮기거나 고치거나 지우지 않는다. 글자(PDF는 pdftotext, 이미지는 tesseract.js OCR, 텍스트는 UTF-8/EUC-KR)만 뽑아 Karakeep에 텍스트로 넣고, 원본은 열 때 NAS에서 직접 읽는다.
@@ -64,6 +90,8 @@ Karakeep(수정 없음, v0.34.1)을 저장·글자 읽기·검색 엔진으로 �
 - `server/dates.ts`, `server/scan.ts` 파일 속 날짜 → 할 일 제안 · `server/dayitems.ts` 날짜별 필요한 자료
 - `server/mapdata.ts` 3D 지도 데이터(무리, 같은 파일, 비슷한 글) · `server/similar.ts` 비슷한 글 근거(문단 나누기, 문단 쌍, 공통 표현 비율)
 - `shared/locate.ts` 문장의 정확한 위치와 저장 구절 다시 찾기(옮겨짐·바뀜·여러 곳·사라짐) · `shared/diff.ts` 저장/지금 단어 비교 · `shared/match.ts` 검색어 강조 대목 · `shared/types.ts` 서버·화면 공용 타입
+- `server/projects.ts` 프로젝트 등록 검사·Markdown 스캔·줄 읽기·검색 · `server/projectsapi.ts` 웹 API · `server/project-cli.ts` 등록 명령 · `server/paths.ts` 데이터 위치
+- `server/mcp.ts` stdio MCP 진입점 · `server/mcpcore.ts` 프로토콜과 두 도구 · `server/mcplog.ts` 조회 로그 · `shared/projects.ts` 줄 범위·요약·로그 표시 규칙
 - `src/` React 화면. 디자인 기준은 `../ReFind_Claude_Handoff/ReFind/design/refind-app_2026-11-19.html`.
 - `tests/` vitest
 
