@@ -598,13 +598,15 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       hotId = null;
       paint();
     });
-    // Preserve page scrolling for the wheel and pinch-to-zoom for touch.
-    canvas.addEventListener("wheel", (event) => {
-      event.stopImmediatePropagation();
-      if (!event.ctrlKey && !event.metaKey) return;
+    // The wheel zooms the map (smoothly for trackpads, which send many small steps); pinch-to-zoom stays for touch.
+    // listened on the whole map area, so the wheel also works over the floating name labels
+    const onWheel = (event: WheelEvent) => {
+      event.stopPropagation();
       event.preventDefault();
-      zoom(event.deltaY > 0 ? 1.12 : 0.89);
-    }, { capture: true, passive: false });
+      const px = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+      zoom(Math.exp(THREE.MathUtils.clamp(px, -240, 240) * 0.0012));
+    };
+    host.addEventListener("wheel", onWheel, { capture: true, passive: false });
     canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); setContextLost(true); });
     canvas.addEventListener("webglcontextrestored", () => { setContextLost(false); dirty = true; });
 
@@ -632,6 +634,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
+      host.removeEventListener("wheel", onWheel, { capture: true });
       observer.disconnect();
       controls.dispose();
       pointGeo.dispose();
@@ -848,7 +851,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           </aside>
         )}
       </div>
-      <p id="map-keys" className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 우클릭으로 뒤로 · Ctrl/⌘ + 휠로 확대 · 키보드: Esc 선택 해제, + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
+      <p id="map-keys" className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 휠로 확대·축소 · 우클릭으로 뒤로 · 키보드: Esc 선택 해제, + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
     </section>
   );
 }
