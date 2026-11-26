@@ -122,3 +122,29 @@ describe("answer guardrails", () => {
     }
   });
 });
+
+describe("ask: the model reads around the excerpt, not only the excerpt", () => {
+  const full =
+    "마케팅원론 3주차\n사례 3. 누리 아웃도어\n누리 아웃도어는 새 옷 대신 수선 서비스를 광고했다. 매장마다 수선 접수대를 두고, 구매 시기와 상관없이 자사 제품이면 무상으로 고쳐 주었다." +
+    "\n----------------Page (0) Break----------------\n" +
+    "캠페인 기간 동안 수선 접수 건수는 판매 문의를 넘어섰고, 재방문 고객 비율은 1.8배로 늘었다.";
+  it("sends the sentence that holds the answer even when the shown excerpt stops before it", async () => {
+    const chat = vi.fn(async (_m: unknown) => "1.8배로 늘었어요 [1].");
+    const ai = { name: "gemini", onDemand: true, chat };
+    const it1 = item("pdf1", "pdf", full.slice(0, 90), "아웃도어"); // the excerpt only covers the start
+    expect(it1.passage!.segs.map((s) => s.t).join("")).not.toContain("1.8배");
+    const r = await ask("누리 아웃도어 재방문 얼마나 늘었어", { search: async () => [it1], textOf: async () => full, ai, now, generate: true });
+    const sent = JSON.stringify(chat.mock.calls[0][0]);
+    expect(sent).toContain("재방문 고객 비율은 1.8배");
+    expect(sent).toContain("(2쪽)"); // page marker becomes a readable page label
+    expect(sent).not.toContain("Break");
+    expect(r.evidence[0].quote).not.toContain("1.8배"); // what the screen shows is unchanged
+    expect(r.answer).toMatchObject({ cites: [1] });
+  });
+  it("falls back to the excerpt when the full text can't be read", async () => {
+    const chat = vi.fn(async (_m: unknown) => "모아요 [1].");
+    const ai = { name: "gemini", onDemand: true, chat };
+    await ask("컵홀더", { search: async (q) => [item("memo", "text", "컵홀더를 모아요", q)], textOf: async () => null, ai, now, generate: true });
+    expect(JSON.stringify(chat.mock.calls[0][0])).toContain("컵홀더를 모아요");
+  });
+});

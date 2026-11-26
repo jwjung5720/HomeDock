@@ -59,6 +59,7 @@ function pageOf(text: string, index: number): number | null {
 }
 
 const oneLine = (s: string) => s.replace(PAGE, " ").replace(/\s+/g, " ");
+const MARK = 48; // longer than one page marker with its newlines
 
 /** Line lookup for one text: 1-based line of any original index. */
 function lineIndex(text: string) {
@@ -92,9 +93,10 @@ export function hitAt(text: string, start: number, end: number, ctx = 40, lineOf
     end,
     line: lineOf(start),
     lineEnd: lineOf(Math.max(start, end - 1)),
-    prefix: oneLine(text.slice(Math.max(0, start - ctx), start)).trimStart(),
+    // read a wider window first so a page marker is never cut in half (and then shown as "----Page (3) Break")
+    prefix: oneLine(text.slice(Math.max(0, start - ctx - MARK), start)).slice(-ctx).trimStart(),
     quote: text.slice(start, end),
-    suffix: oneLine(text.slice(end, end + ctx)).trimEnd(),
+    suffix: oneLine(text.slice(end, end + ctx + MARK)).slice(0, ctx).trimEnd(),
     page: pageOf(text, start),
   };
 }

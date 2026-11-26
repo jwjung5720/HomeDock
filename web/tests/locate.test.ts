@@ -106,3 +106,16 @@ describe("resolveMark: finding a saved place again", () => {
     expect(resolveMark("전부 바뀐 글", "r4", mark).status).toBe("gone");
   });
 });
+
+describe("locate: context around PDF page breaks", () => {
+  const brk = (i: number) => `\n----------------Page (${i}) Break----------------\n`;
+  it("a page marker cut by the context window never shows up in the context", () => {
+    // the 40-char window starts inside the marker that ends page 34
+    const text = "앞쪽 본문입니다." + brk(33) + "35장 이 쪽에는 해파리무늬 패키지 사례가 나온다. 뒤" + brk(34) + "36장";
+    for (const h of locate(text, "해파리무늬 패키지").hits.concat(locate(text, "사례가 나온다.").hits)) {
+      expect(h.prefix + h.suffix).not.toMatch(/Page|Break|---/);
+      expect(h.page).toBe(35);
+    }
+    expect(locate(text, "해파리무늬 패키지").hits[0].prefix).toContain("35장 이 쪽에는");
+  });
+});

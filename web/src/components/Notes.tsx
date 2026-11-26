@@ -199,6 +199,7 @@ export default function Notes({
 function NoteRow({ n, on, onPick, q }: { n: NoteSummary; on: boolean; onPick: () => void; q: string }) {
   const title = useLiveTitle(n.id, n.title);
   const now = useNow();
+  const firstLine = !title.trim() && !q ? n.snippet?.text.trim() || "" : "";
   return (
     <li>
       <button
@@ -206,8 +207,9 @@ function NoteRow({ n, on, onPick, q }: { n: NoteSummary; on: boolean; onPick: ()
         aria-current={on ? "true" : undefined}
         className={`block w-full px-4 py-3.5 text-left ${on ? "bg-accent" : "hover:bg-accent/60"} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground`}
       >
-        <div className={`truncate text-[15px] font-medium ${title.trim() ? "" : "text-muted-foreground"}`}>{noteTitle(title)}</div>
-        {n.snippet && (
+        {/* untitled: the first line is the name (as on the home list); while searching, the matching line stays below */}
+        <div className={`truncate text-[15px] font-medium ${title.trim() || firstLine ? "" : "text-muted-foreground"}`}>{title.trim() ? title : firstLine || noteTitle(title)}</div>
+        {n.snippet && !firstLine && (
           <div className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
             {q && <span className="mr-1 font-mono text-[11px]">{n.snippet.line}줄</span>}
             {n.snippet.text}

@@ -2,6 +2,7 @@
 // Retrieval always runs; the answer sentence needs an AI and is grounded only in the evidence.
 import type { Answer, AskResult, Evidence, Item, Kind, QueryPlan } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
+import { sentenceRegex } from "../shared/locate.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -170,6 +171,33 @@ export function checkAnswer(raw: string, ev: Evidence[]): Answer | null {
   return { text: cleaned, cites };
 }
 
+const PAGE_MARK = /-{6,}Page \((\d+)\) Break-{6,}/g;
+
+/** The text around an evidence excerpt (about 600 chars before, 1,200 after), read from the full document.
+ *  Falls back to the excerpt itself when the full text can't be read or the excerpt isn't found in it. */
+export async function widen(e: Evidence, textOf?: (id: string) => Promise<string | null>, before = 600, after = 1200): Promise<string> {
+  const full = textOf ? await textOf(e.item.id).catch(() => null) : null;
+  const segs = e.item.passage?.segs || [];
+  const hit = segs.findIndex((x) => x.hit);
+  if (!full || hit < 0) return e.quote;
+  // anchor on the highlighted words plus a little of what follows, so the right occurrence is found
+  const anchors = [segs[hit].t + (segs[hit + 1] && !segs[hit + 1].hit ? segs[hit + 1].t.replace(/…$/, "").slice(0, 20) : ""), segs[hit].t];
+  let at = -1;
+  for (const a of anchors) {
+    const re = a.trim() ? sentenceRegex(a.trim()) : null;
+    const m = re ? re.exec(full) : null;
+    if (m) {
+      at = m.index;
+      break;
+    }
+  }
+  if (at < 0) return e.quote;
+  const from = Math.max(0, at - before);
+  const to = Math.min(full.length, at + after);
+  const body = full.slice(from, to).replace(PAGE_MARK, (_, n) => `\n(${Number(n) + 2}쪽)\n`).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return (from > 0 ? "…" : "") + body + (to < full.length ? "…" : "");
+}
+
 export async function ask(
   question: string,
   deps: { search: (q: string) => Promise<Item[]>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date; generate?: boolean },
@@ -181,7 +209,9 @@ export async function ask(
   if (!sources.length) return { plan: p, evidence, answer: null, ai: "on" };
   if (deps.ai.onDemand && !deps.generate) return { plan: p, evidence, answer: null, ai: "ready" };
   try {
-    const raw = await deps.ai.chat(prompt(question, sources));
+    // the on-screen excerpt is ~150 chars and often stops before the answer: the model reads a wider window
+    const wide = await Promise.all(sources.map(async (e) => ({ ...e, quote: await widen(e, deps.textOf) })));
+    const raw = await deps.ai.chat(prompt(question, wide));
     return { plan: p, evidence, answer: checkAnswer(raw, sources), ai: "on" };
   } catch (e) {
     return { plan: p, evidence, answer: null, ai: "error", aiError: String((e as Error).message).slice(0, 200) };

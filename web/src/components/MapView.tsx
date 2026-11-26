@@ -5,6 +5,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { KIND } from "./ui.tsx";
+import { titleKey } from "../../shared/distinguish.ts";
 
 const COLORS = ["#6edcbc", "#84acff", "#ffae83", "#bb9cff", "#f2cf7b", "#68cce8", "#f28cc1", "#a5d57a"];
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -112,6 +113,17 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     link,
     node: byId.get(link.a === id ? link.b : link.a),
   })).filter((entry): entry is { link: MapLink; node: MapNode } => !!entry.node);
+  // names that occur more than once among the selected document and its connections
+  const alike = new Set<string>();
+  {
+    const seen = new Set<string>();
+    for (const n of [active, ...related.map((r) => r.node)]) {
+      const k = n ? titleKey(n.title) : "";
+      if (!k) continue;
+      if (seen.has(k)) alike.add(k);
+      seen.add(k);
+    }
+  }
 
   const changeQuery = (value: string) => {
     currentQuery.current = value;
@@ -631,7 +643,11 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
                 <div className="mt-1 divide-y divide-border">
                   {related.map(({ link, node }) => (
                     <div key={node.id} className="flex items-center gap-2 py-1">
-                      <button onClick={() => jump(node.id)} className="min-h-10 min-w-0 flex-1 truncate rounded-md text-left text-sm hover:text-primary" title={node.title}>{node.title}</button>
+                      <button onClick={() => jump(node.id)} className="min-h-10 min-w-0 flex-1 rounded-md text-left text-sm hover:text-primary" title={node.title}>
+                        <span className="block truncate">{node.title}</span>
+                        {/* copies with the same name (NAS and this PC, say) are told apart by where they live */}
+                        {alike.has(titleKey(node.title)) && <span className="block truncate text-[11px] text-muted-foreground">{node.where.label}</span>}
+                      </button>
                       <button onClick={() => onCompare(active.id, node.id)} className="min-h-9 shrink-0 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent" aria-label={node.title + " 연결 근거 보기"}>{link.type === "same" ? "같은 파일" : "근거 보기"}</button>
                     </div>
                   ))}

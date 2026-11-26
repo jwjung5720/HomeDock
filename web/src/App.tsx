@@ -142,6 +142,45 @@ export default function App() {
   // what the viewer says about a place opened from a note or an address; shown only while that place is open
   const [notice, setNotice] = useState<(ViewerNotice & { itemId: string; place: Place | null }) | null>(null);
   useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId }), [view, day, q, kind, open, loc, mode, place, noteId]);
+  // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
+  // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
+  const viewerEntry = useRef(false);
+  const ownBack = useRef(false); // the next popstate is our own history.back()
+  const hashNow = useRef(() => {});
+  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId });
+  const popRef = useRef(() => {});
+  popRef.current = () => {
+    if (compare) {
+      // the comparison sits on top of the original: Back closes only that, and the original keeps its entry
+      setCompare(null);
+      history.pushState(history.state, "", location.href);
+      return;
+    }
+    viewerEntry.current = false;
+    back(); // like "돌아가기": focus goes back to the result that opened it
+  };
+  useEffect(() => {
+    if (open && !viewerEntry.current) {
+      history.pushState(history.state, "", location.href);
+      viewerEntry.current = true;
+    } else if (!open && viewerEntry.current) {
+      viewerEntry.current = false;
+      ownBack.current = true;
+      history.back();
+    }
+  }, [open]);
+  useEffect(() => {
+    const pop = () => {
+      if (ownBack.current) {
+        ownBack.current = false;
+        hashNow.current(); // the entry we landed on may still name the closed original
+        return;
+      }
+      if (viewerEntry.current) popRef.current();
+    };
+    addEventListener("popstate", pop);
+    return () => removeEventListener("popstate", pop);
+  }, []);
 
   /** Open a place (note evidence or an address) after checking it against the document as it is now. */
   const openRef = useCallback(async (r: EvidenceRef, from: "note" | "link") => {
