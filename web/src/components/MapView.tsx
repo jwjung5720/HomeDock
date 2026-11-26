@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Focus, Minus, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Focus, Minus, Plus, Search, Shapes, Spline, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -10,10 +10,11 @@ import { titleKey } from "../../shared/distinguish.ts";
 type NodeKind = MapNode["kind"];
 // colour = what kind of thing it is (where it lives is already shown by the group it sits in)
 const KIND_COLOR: Record<"light" | "dark", Record<NodeKind, string>> = {
-  light: { pdf: "#c4443f", image: "#d9730d", text: "#448361", link: "#9065b0", file: "#8a8884", note: "#1b74cb" },
-  dark: { pdf: "#e06c66", image: "#e89a4f", text: "#6aa786", link: "#b08fd0", file: "#a5a3a0", note: "#529cca" },
+  light: { pdf: "#c4443f", image: "#d9730d", text: "#448361", link: "#9065b0", file: "#8a8884", note: "#c14c8a" },
+  dark: { pdf: "#e06c66", image: "#e89a4f", text: "#6aa786", link: "#b08fd0", file: "#a5a3a0", note: "#de86b8" },
 };
-const kindName = (k: NodeKind) => (k === "note" ? "메모" : KIND[k].label);
+// on the map "메모" is a ReFind memo, so the text-file kind is just "텍스트" here
+const kindName = (k: NodeKind) => (k === "note" ? "메모" : k === "text" ? "텍스트" : KIND[k].label);
 /** "211 80% 45%" (a CSS token) → a colour three.js understands */
 const token = (name: string) => {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/);
@@ -112,6 +113,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   const [remote, setRemote] = useState<{ query: string; ids: string[] } | null>(null);
   const [suggest, setSuggest] = useState(false);
   const [announce, setAnnounce] = useState("");
+  const [legend, setLegend] = useState(false); // phones only; wider screens always show it
   const asideRef = useRef<HTMLElement>(null);
   const cursor = useRef(-1);
   const layout = useMemo(() => mapLayout(data), [data]);
@@ -223,7 +225,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     mesh.frustumCulled = false;
     scene.add(mesh);
     // dark mode: a soft glow around each dot
-    const glow = dark ? new THREE.InstancedMesh(pointGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }), nodes.length) : null;
+    const glow = dark ? new THREE.InstancedMesh(pointGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false }), nodes.length) : null;
     if (glow) {
       glow.frustumCulled = false;
       scene.add(glow);
@@ -285,8 +287,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       for (const l of strongs) l.visible = lines && !!activeId;
       for (const visual of groupsVisuals) {
         const focused = activeGroup === visual.id;
-        visual.material.color.copy(focused ? primary : muted);
-        visual.material.opacity = focused ? 0.6 : activeGroup ? 0.1 : 0.3;
+        visual.material.color.copy(focused ? fg : muted);
+        visual.material.opacity = focused ? 0.45 : activeGroup ? 0.1 : 0.3;
         visual.stemMaterial.opacity = !activeGroup || focused ? 0.18 : 0.05;
       }
       nodes.forEach((node, i) => {
@@ -297,7 +299,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         mesh.setMatrixAt(i, matrix.makeScale(scale, scale, scale).setPosition(p));
         mesh.setColorAt(i, shown ? colors[i] : neutral);
         if (glow) {
-          glow.setMatrixAt(i, matrix.makeScale(scale * 1.7, scale * 1.7, scale * 1.7).setPosition(p));
+          glow.setMatrixAt(i, matrix.makeScale(scale * 1.45, scale * 1.45, scale * 1.45).setPosition(p));
           glow.setColorAt(i, shown ? colors[i] : bg);
         }
       });
@@ -362,10 +364,10 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     };
     // the selected dot in the middle, far enough back that everything tied to it fits the current width
     let following = false; // the camera keeps that framing when the view is resized (the side panel opening, say)
-    const selectionDistance = (nodeId: string) => {
-      const at = positions.get(nodeId)!;
-      const reach = Math.max(0, ...[...neighbors].map((id) => positions.get(id)?.distanceTo(at) ?? 0));
-      return Math.max(4.2, (reach + 0.6) * 2.6 / Math.min(1, camera.aspect));
+    const selectionFrame = (nodeId: string) => {
+      const pts = [nodeId, ...neighbors].map((id) => positions.get(id)).filter((p): p is THREE.Vector3 => !!p);
+      const sphere = new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere());
+      return { target: sphere.center, distance: Math.max(4.2, (sphere.radius + 0.7) * 2.7 / Math.min(1, camera.aspect)) };
     };
     const choose = (nodeId: string | null, center = false) => {
       if (nodeId === activeId) return;
@@ -379,7 +381,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         }
         if (center) {
           following = true;
-          move(positions.get(nodeId)!, selectionDistance(nodeId));
+          const f = selectionFrame(nodeId);
+          move(f.target, f.distance);
         } else move(positions.get(nodeId)!, camera.position.distanceTo(controls.target));
       }
       paint();
@@ -450,11 +453,11 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         controls.target.set(0, 0, 0);
       } else if (following && activeId && positions.has(activeId)) {
         // re-frame for the new width so the neighbours are not cut off by the panel
-        const at = positions.get(activeId)!;
+        const f = selectionFrame(activeId);
         const angle = (flight?.to ?? camera.position).clone().sub(flight?.targetTo ?? controls.target).normalize();
         flight = null;
-        controls.target.copy(at);
-        camera.position.copy(at).addScaledVector(angle, selectionDistance(activeId));
+        controls.target.copy(f.target);
+        camera.position.copy(f.target).addScaledVector(angle, f.distance);
       }
       dirty = true;
     };
@@ -465,7 +468,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const groupButtons = [...groups].map(([groupId, g]) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[220px] truncate rounded px-2 py-1 text-sm font-semibold text-foreground hover:bg-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground [text-shadow:0_0_6px_hsl(var(--page)),0_0_2px_hsl(var(--page))] aria-pressed:[text-shadow:none]";
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[220px] truncate rounded px-2 py-1 text-sm font-semibold text-foreground hover:bg-accent aria-pressed:bg-foreground aria-pressed:text-background [text-shadow:0_0_6px_hsl(var(--page)),0_0_2px_hsl(var(--page))] aria-pressed:[text-shadow:none]";
       b.textContent = `${groupId} · ${g.count}개`;
       b.title = `${groupId} · 자료 ${g.count}개`;
       b.dataset.mapGroup = groupId;
@@ -742,7 +745,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   return (
     <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="overflow-hidden rounded-lg border border-border bg-background">
       <p className="sr-only" aria-live="polite">{announce}</p>
-      <div className="relative z-20 grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)_auto] sm:items-center">
+      <div className="relative z-20 grid grid-cols-[minmax(0,1fr)_minmax(0,38%)] items-center gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)]">
         <div className="relative min-w-0" onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
         }}>
@@ -763,12 +766,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           )}
         </div>
         <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-9 min-w-0 rounded border border-border bg-background px-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/40">
-          <option value="">전체 저장 위치</option>
+          <option value="">모든 위치</option>
           {data.groups.map((entry) => <option value={entry.id} key={entry.id}>{entry.id} ({entry.count})</option>)}
         </select>
-        <label className="flex min-h-8 w-fit items-center gap-2 px-1 text-sm text-muted-foreground">
-          <input type="checkbox" checked={showLines} onChange={(e) => setShowLines(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />연결선
-        </label>
       </div>
       <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
         <div className="relative h-[clamp(320px,55svh,520px)] overflow-hidden bg-page sm:h-[clamp(440px,68svh,680px)]">
@@ -792,13 +792,13 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             <div ref={labelRef} className="pointer-events-none absolute inset-0" />
           </div>
           {contextLost && <p role="status" className="absolute left-3 top-3 rounded-lg border border-border bg-background p-2 text-sm">3D 그래픽이 잠시 중단됐어요.</p>}
-          <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-180px)] rounded border border-border bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur-sm" aria-label="범례">
+          <div id="map-legend" className={`${legend ? "block" : "hidden"} pointer-events-none absolute bottom-14 left-3 right-3 rounded border border-border bg-background/95 px-2.5 py-1.5 text-xs text-muted-foreground sm:bottom-3 sm:right-auto sm:block sm:max-w-[calc(100%-260px)] sm:bg-background/85 sm:backdrop-blur-sm`} aria-label="범례">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {(["pdf", "image", "text", "link", "note"] as NodeKind[]).filter((k) => kindCounts[k]).map((k) => (
                 <span key={k} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[k] }} />{kindName(k)} <span className="tabular-nums">{kindCounts[k]}</span></span>
               ))}
             </div>
-            <div className="mt-1 hidden flex-wrap items-center gap-x-3 sm:flex">
+            <div className="mt-1 flex flex-wrap items-center gap-x-3">
               <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="2" /></svg>같은 파일</span>
               <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 3" /></svg>비슷한 글</span>
               <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="hsl(var(--primary))" strokeWidth="2" /></svg>메모 근거</span>
@@ -809,6 +809,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             <button onClick={() => viewport.current?.zoom(0.78)} aria-label="확대" title="확대" className={cameraButton}><Plus className="h-4 w-4" /></button>
             <button onClick={() => viewport.current?.zoom(1.28)} aria-label="축소" title="축소" className={cameraButton}><Minus className="h-4 w-4" /></button>
             <button onClick={() => { setSuggest(false); viewport.current?.group(null); }} aria-label="처음 보기" title="처음 보기 (전체)" className={cameraButton}><Focus className="h-4 w-4" /></button>
+            <span className="mx-0.5 my-1.5 w-px bg-border" aria-hidden />
+            <button onClick={() => setShowLines((v) => !v)} aria-pressed={showLines} aria-label="연결선 보이기" title={showLines ? "연결선 숨기기" : "연결선 보이기"} className={`${cameraButton} aria-pressed:text-primary`}><Spline className="h-4 w-4" /></button>
+            <button onClick={() => setLegend((v) => !v)} aria-pressed={legend} aria-controls="map-legend" aria-label="범례 보기" title="범례" className={`${cameraButton} aria-pressed:bg-accent sm:hidden`}><Shapes className="h-4 w-4" /></button>
           </div>
         </div>
         {active && (
