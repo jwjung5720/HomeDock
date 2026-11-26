@@ -1,11 +1,11 @@
-import { BookOpen, CalendarDays, History, LayoutGrid, List, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
+import { BookOpen, CalendarDays, History, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Orbit, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
-import Notes, { focusNewNote, NoteHits } from "./components/Notes.tsx";
+import Notes, { focusNewNote, NoteHits, SidebarNotes } from "./components/Notes.tsx";
 import Home from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
 import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
@@ -419,6 +419,13 @@ export default function App() {
     setView("all");
     setDrawer(false);
   };
+  const allNotes = () => {
+    closeDetail();
+    setNoteSearch(false);
+    setNoteId(null);
+    setView("notes");
+    setDrawer(false);
+  };
   const navigate = (next: View) => {
     closeDetail();
     setNoteSearch(false);
@@ -457,25 +464,17 @@ export default function App() {
     <div className="flex h-full">
       {drawer && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
       <aside
-        className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-52"} shrink-0 flex-col border-r border-border bg-page`}
+        className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-60"} shrink-0 flex-col border-r border-border bg-page`}
       >
         <div className="flex h-12 shrink-0 items-center gap-1 px-2">
           {menuBtn(isRail ? "메뉴 펼치기" : "메뉴 접기")}
           {!isRail && brand("rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-2"}`}>
-          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground/80 md:inline">Ctrl K</kbd>)}
           {navBtn(view === "home", "홈", House, openHome)}
-          {navBtn(false, "새 메모", SquarePen, () => void newNote())}
+          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground/80 md:inline">Ctrl K</kbd>)}
           {navBtn(false, "자료 넣기", Plus, () => { setAdding(true); setDrawer(false); })}
-          {section("메모")}
-          {navBtn(view === "notes", "메모", NotebookPen, () => navigate("notes"))}
           {section("자료")}
-          {navBtn(view === "all" && !q, "모든 자료", Library, () => {
-            setQ("");
-            setInput("");
-            pick(null);
-          })}
           {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
@@ -484,6 +483,22 @@ export default function App() {
             setMapFocus(null);
             navigate("map");
           })}
+          {isRail ? (
+            <>
+              <div className="my-2 h-px w-6 bg-border" />
+              {navBtn(view === "notes", "메모", NotebookPen, allNotes)}
+            </>
+          ) : (
+            <>
+              <div className="group/m flex items-center pt-5">
+                <button onClick={allNotes} title="모든 메모" className={`flex h-6 flex-1 items-center rounded px-2 text-left text-xs font-medium ${view === "notes" && !noteId ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>메모</button>
+                <button onClick={() => void newNote()} disabled={creating} title="새 메모" aria-label="새 메모" className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <SidebarNotes activeId={view === "notes" ? noteId : null} onPick={openNote} />
+            </>
+          )}
         </nav>
         <div className={`space-y-1 border-t border-border ${isRail ? "p-2" : "p-3"}`}>
           {nas?.configured && (
@@ -526,7 +541,6 @@ export default function App() {
           {brand("shrink-0 rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
           <span className="flex-1" />
           <button onClick={() => setSearching(true)} aria-label="검색" className="grid h-9 w-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"><Search className="h-5 w-5" /></button>
-          <button onClick={() => void newNote()} disabled={creating} aria-label="새 메모" className="grid h-9 w-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"><SquarePen className="h-5 w-5" /></button>
         </header>
 
         <div className="flex min-h-0 flex-1">
@@ -534,7 +548,7 @@ export default function App() {
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
-            <Notes noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} compact={dockOriginal || (wideEditor && showNoteSearch)} onOpenEvidence={(r) => void openRef(r, "note")} />
+            <Notes noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
@@ -546,7 +560,7 @@ export default function App() {
               <MapPage selected={mapFocus} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={() => navigate("notes")} creating={creating} />
+            <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
           ) : (
           <div className={`mx-auto px-4 pb-16 pt-8 sm:px-12 sm:pt-12 ${q ? "max-w-[900px]" : "max-w-6xl"}`}>
             <p className="text-sm text-muted-foreground">{q ? "검색" : "자료"}</p>
