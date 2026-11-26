@@ -39,7 +39,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
   if (!status.configured)
     return (
       <div className="mx-auto max-w-xl p-10 text-sm text-muted-foreground">
-        <h1 className="text-xl font-semibold text-foreground">폴더</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">폴더</h1>
         <p className="mt-3">아직 연결한 NAS 폴더가 없어요. 서버 설정(web/.env.local)의 <code className="rounded bg-muted px-1">NAS_ROOTS</code>에 폴더를 적으면 여기에 보여요. 원본은 옮기거나 고치지 않고 읽기만 해요.</p>
       </div>
     );
@@ -52,7 +52,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
       <nav className="scroll-thin hidden w-60 shrink-0 overflow-auto border-r border-border bg-background p-2 lg:block" aria-label="폴더 트리">
         {roots.map((r) => (
           <div key={r.name}>
-            <TreeBtn on={cur.root === r.name && !cur.dir} depth={0} label={r.name} icon={<HardDrive className="h-4 w-4 text-muted-foreground" />} onClick={() => setLoc({ root: r.name, dir: "" })} extra={!r.online ? <span className="text-[10px] text-bad">끊김</span> : null} />
+            <TreeBtn on={cur.root === r.name && !cur.dir} depth={0} label={r.name} icon={<HardDrive className="h-4 w-4 text-muted-foreground" />} onClick={() => setLoc({ root: r.name, dir: "" })} extra={!r.online ? <span className="text-xs text-bad">끊김</span> : null} />
             {cur.root === r.name &&
               (view?.tree || [])
                 .filter((d) => {
@@ -160,7 +160,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
 
 function TreeBtn({ on, depth, label, icon, onClick, extra }: { on: boolean; depth: number; label: string; icon: React.ReactNode; onClick: () => void; extra?: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={`flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] ${on ? "bg-accent font-medium" : "text-foreground/80 hover:bg-accent"}`} style={{ paddingLeft: 8 + depth * 14 }}>
+    <button onClick={onClick} className={`flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-sm ${on ? "bg-accent font-medium" : "text-foreground/80 hover:bg-accent"}`} style={{ paddingLeft: 8 + depth * 14 }}>
       {icon}
       <span className="flex-1 truncate">{label}</span>
       {extra}
@@ -187,7 +187,7 @@ function Preview({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
       <h3 className="mt-4 break-all font-semibold leading-snug">{d.title}</h3>
       <p className="mt-1 break-all text-xs text-muted-foreground">{d.where.detail}</p>
       {d.text ? (
-        <p className="mt-3 line-clamp-[10] whitespace-pre-line text-[13px] leading-6 text-muted-foreground">
+        <p className="mt-3 line-clamp-[10] whitespace-pre-line text-sm leading-6 text-muted-foreground">
           <Segs segs={[{ t: d.text.slice(0, 800), hit: false }]} />
         </p>
       ) : (

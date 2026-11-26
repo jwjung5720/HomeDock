@@ -40,12 +40,12 @@ function Parts({ parts, side }: { parts: DiffPart[]; side: "before" | "after" })
 export function BeforeAfter({ before, after, compact = false }: { before: string; after: string; compact?: boolean }) {
   const s = sides(diffWords(flat(before), flat(after)));
   return (
-    <div className={`grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 gap-y-1 ${compact ? "text-xs leading-5" : "text-[13px] leading-6"}`}>
-      <span className="pt-px text-[11px] text-muted-foreground">저장</span>
+    <div className={`grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 gap-y-1 ${compact ? "text-xs leading-5" : "text-sm leading-6"}`}>
+      <span className="pt-px text-xs text-muted-foreground">저장</span>
       <p className={compact ? "line-clamp-2" : ""}>
         <Parts parts={s.before} side="before" />
       </p>
-      <span className="pt-px text-[11px] text-muted-foreground">지금</span>
+      <span className="pt-px text-xs text-muted-foreground">지금</span>
       <p className={compact ? "line-clamp-2" : ""}>
         <Parts parts={s.after} side="after" />
       </p>
@@ -82,7 +82,7 @@ export function MarkList({
 
   return (
     <section aria-label="저장한 구절">
-      <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-muted-foreground">
+      <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground">
         <History className="h-3 w-3" />
         저장한 구절
         {changed > 0 && <span className="ml-1 rounded bg-hl/50 px-1.5 py-px font-medium text-foreground">바뀜 {changed}</span>}
@@ -125,7 +125,7 @@ export function MarkList({
                           <span className="text-muted-foreground">…{flat(h.prefix).slice(-14)}</span>
                           <mark>{flat(h.quote)}</mark>
                         </button>
-                        <button disabled={busy === m.id} onClick={() => accept(m, h.start, h.end)} className="h-6 shrink-0 rounded border border-border px-1.5 text-[11px] hover:bg-accent disabled:opacity-50">
+                        <button disabled={busy === m.id} onClick={() => accept(m, h.start, h.end)} className="h-6 shrink-0 rounded border border-border px-1.5 text-xs hover:bg-accent disabled:opacity-50">
                           이곳으로
                         </button>
                       </div>
@@ -146,11 +146,11 @@ export function MarkList({
               ) : (
                 <button onClick={show} className="block w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent">
                   <span className="line-clamp-2">{flat(m.now ?? m.quote)}</span>
-                  <span className="text-[11px] text-muted-foreground">{STATUS_LABEL[m.status]}</span>
+                  <span className="text-xs text-muted-foreground">{STATUS_LABEL[m.status]}</span>
                 </button>
               )}
               {m.prevQuote && m.status !== "changed" && (
-                <details className="mt-1 px-2 text-[11px] text-muted-foreground">
+                <details className="mt-1 px-2 text-xs text-muted-foreground">
                   <summary className="cursor-pointer select-none">이전 문장 ({m.prevAt ? fmtDate(m.prevAt) : ""} 확인)</summary>
                   <div className="mt-1">
                     <BeforeAfter before={m.prevQuote} after={m.quote} compact />

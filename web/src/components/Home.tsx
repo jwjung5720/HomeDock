@@ -1,0 +1,171 @@
+import { Check, FileText, Loader2, NotebookPen, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { OpenedItem, Todo } from "../../shared/types.ts";
+import { todosApi } from "../api.ts";
+import { ago } from "../notesClient.ts";
+import { isoDay } from "./Calendar.tsx";
+import { useNoteList, useNow } from "./Notes.tsx";
+
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+const draftKey = "refind-quick-note";
+
+/** The home page: today — a quick note, today's to-dos, and what was opened or written lately. */
+export default function Home({ onNew, onOpenNote, onOpenItem, onCalendar, onNotes, creating }: {
+  onNew: (body?: string) => Promise<boolean>;
+  onOpenNote: (id: string) => void;
+  onOpenItem: (id: string) => void;
+  onCalendar: () => void;
+  onNotes: () => void;
+  creating: boolean;
+}) {
+  const now = useNow();
+  const d = new Date(now);
+  const today = isoDay(d);
+  return (
+    <div className="mx-auto max-w-[960px] px-4 pb-20 pt-10 sm:px-12 sm:pt-16">
+      <p className="text-sm text-muted-foreground">홈</p>
+      <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</h1>
+      <QuickNote onNew={onNew} creating={creating} />
+      <div className="mt-12 grid gap-12 lg:grid-cols-2">
+        <TodayTodos today={today} onCalendar={onCalendar} />
+        <Recent now={now} onOpenNote={onOpenNote} onOpenItem={onOpenItem} onNotes={onNotes} />
+      </div>
+    </div>
+  );
+}
+
+function Section({ id, title, action, children }: { id: string; title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <div className="flex items-center justify-between gap-4 border-b border-border pb-2">
+        <h2 id={id} className="text-xl font-semibold tracking-tight">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+const linkBtn = "text-sm text-muted-foreground hover:text-primary";
+const row = "flex w-full min-w-0 items-center gap-3 rounded px-2 py-2 text-left hover:bg-accent";
+
+function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<boolean>; creating: boolean }) {
+  const [draft, setDraft] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+  });
+  const edit = (value: string) => {
+    setDraft(value);
+    try {
+      if (value) sessionStorage.setItem(draftKey, value);
+      else sessionStorage.removeItem(draftKey);
+    } catch {}
+  };
+  const submit = async () => {
+    if (!draft.trim() || creating) return;
+    if (await onNew(draft)) edit("");
+  };
+  return (
+    <form className="mt-8 rounded-lg border border-border bg-card focus-within:border-primary/60" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <textarea
+        aria-label="빠른 메모"
+        placeholder="떠오른 것을 바로 적어 두세요"
+        value={draft}
+        disabled={creating}
+        onChange={(e) => edit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+        className="block min-h-24 w-full resize-y bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground"
+      />
+      <div className="flex items-center justify-end gap-3 px-3 pb-3">
+        <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
+        <button disabled={creating || !draft.trim()} className="inline-flex h-8 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40">
+          {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => void }) {
+  const [todos, setTodos] = useState<Todo[] | null>(null);
+  const [err, setErr] = useState("");
+  const [title, setTitle] = useState("");
+  const load = () => todosApi.range(today, today).then((t) => { setTodos(t); setErr(""); }, (e) => setErr(e.message));
+  useEffect(() => void load(), [today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (t: Todo) => {
+    setTodos((ts) => ts?.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) ?? ts);
+    todosApi.update(t.id, { done: !t.done }).catch(() => load());
+  };
+  const add = async () => {
+    const v = title.trim();
+    if (!v) return;
+    setTitle("");
+    try {
+      await todosApi.add({ title: v, date: today });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    load();
+  };
+  const sorted = [...(todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? "99").localeCompare(b.time ?? "99"));
+  return (
+    <Section id="home-todos" title="오늘 할 일" action={<button onClick={onCalendar} className={linkBtn}>캘린더</button>}>
+      {err && <p role="alert" className="mt-3 text-sm text-bad">할 일을 불러오지 못했어요 ({err})</p>}
+      {!todos && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
+      <ul className="mt-1">
+        {sorted.map((t) => (
+          <li key={t.id}>
+            <label className={`${row} cursor-pointer`}>
+              <input type="checkbox" checked={t.done} onChange={() => toggle(t)} className="peer sr-only" />
+              <span aria-hidden className={`grid h-4 w-4 shrink-0 place-items-center rounded-sm border peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${t.done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"}`}>
+                {t.done && <Check className="h-3 w-3" strokeWidth={3} />}
+              </span>
+              <span className={`min-w-0 flex-1 truncate text-base ${t.done ? "text-muted-foreground line-through" : ""}`}>{t.title}</span>
+              {t.time && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t.time}</span>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {todos?.length === 0 && <p className="px-2 pt-2 text-sm text-muted-foreground">오늘 할 일이 없어요.</p>}
+      <form className="mt-1 flex items-center gap-3 px-2 py-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="오늘 할 일 추가" placeholder="할 일 추가"
+          onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
+          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />
+      </form>
+    </Section>
+  );
+}
+
+type Entry = { key: string; at: string; title: string; note: boolean; open: () => void };
+
+function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void; onNotes: () => void }) {
+  const { list, err } = useNoteList("", null, 8);
+  const [opened, setOpened] = useState<OpenedItem[] | null>(null);
+  useEffect(() => void todosApi.recent().then(setOpened, () => setOpened([])), []);
+  const entries: Entry[] = [
+    ...(list ?? []).map((n) => ({ key: "n" + n.id, at: n.updatedAt, title: n.title.trim() || n.snippet?.text.trim() || "제목 없는 메모", note: true, open: () => onOpenNote(n.id) })),
+    ...(opened ?? []).map((o) => ({ key: "i" + o.itemId, at: o.lastOpened, title: o.itemTitle || "이름 없는 자료", note: false, open: () => onOpenItem(o.itemId) })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+  return (
+    <Section id="home-recent" title="최근에 연 것" action={<button onClick={onNotes} className={linkBtn}>메모 모두 보기</button>}>
+      {err && <p role="alert" className="mt-3 text-sm text-bad">최근 메모를 불러오지 못했어요.</p>}
+      {(!list || !opened) && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
+      {list && opened && !entries.length && <p className="px-2 pt-2 text-sm text-muted-foreground">아직 쓰거나 연 것이 없어요.</p>}
+      <ul className="mt-1">
+        {entries.map((e) => (
+          <li key={e.key}>
+            <button onClick={e.open} className={row}>
+              {e.note ? <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" /> : <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />}
+              <span className="min-w-0 flex-1 truncate text-base">{e.title}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{e.note ? "메모 · " : ""}{ago(e.at, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}

@@ -646,7 +646,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
                       <button onClick={() => jump(node.id)} className="min-h-10 min-w-0 flex-1 rounded-md text-left text-sm hover:text-primary" title={node.title}>
                         <span className="block truncate">{node.title}</span>
                         {/* copies with the same name (NAS and this PC, say) are told apart by where they live */}
-                        {alike.has(titleKey(node.title)) && <span className="block truncate text-[11px] text-muted-foreground">{node.where.label}</span>}
+                        {alike.has(titleKey(node.title)) && <span className="block truncate text-xs text-muted-foreground">{node.where.label}</span>}
                       </button>
                       <button onClick={() => onCompare(active.id, node.id)} className="min-h-9 shrink-0 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent" aria-label={node.title + " 연결 근거 보기"}>{link.type === "same" ? "같은 파일" : "근거 보기"}</button>
                     </div>

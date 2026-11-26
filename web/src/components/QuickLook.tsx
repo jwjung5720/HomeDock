@@ -59,7 +59,7 @@ export default function QuickLook({ id, why, onClose, onFull }: { id: string; wh
               {why && <p className="text-xs text-muted-foreground">{why}</p>}
               {d.thumb && ok && <img src={d.thumb} alt="" className="max-h-72 w-full rounded-lg border border-border bg-muted object-contain" />}
               {text ? (
-                <p className="max-h-60 overflow-hidden whitespace-pre-line text-[13px] leading-6 text-foreground/85 [mask-image:linear-gradient(to_bottom,black_80%,transparent)]">{text}</p>
+                <p className="max-h-60 overflow-hidden whitespace-pre-line text-sm leading-6 text-foreground/85 [mask-image:linear-gradient(to_bottom,black_80%,transparent)]">{text}</p>
               ) : (
                 !d.thumb && <p className="text-sm text-muted-foreground">미리 볼 글자가 없어요</p>
               )}

@@ -85,7 +85,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
         <span className="flex w-full items-center justify-between">
           <span className={`grid h-6 w-6 place-items-center rounded-full text-xs tabular-nums ${d === today ? "bg-primary font-semibold text-primary-foreground" : d < today ? "text-muted-foreground" : ""}`}>{n}</span>
           {dayDocs[d] && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground" title={`이날 필요한 자료 ${dayDocs[d].length}개`}>
+            <span className="inline-flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground" title={`이날 필요한 자료 ${dayDocs[d].length}개`}>
               <Paperclip className="h-3 w-3" />
               <span className="hidden sm:inline">{dayDocs[d].length}</span>
             </span>
@@ -93,12 +93,12 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
         </span>
         <span className="hidden w-full flex-col gap-0.5 sm:flex">
           {list.slice(0, 2).map((t) => (
-            <span key={t.id} className={`truncate rounded px-1 py-px text-[11px] leading-4 ${t.done ? "text-muted-foreground line-through" : "bg-muted text-foreground"}`}>
+            <span key={t.id} className={`truncate rounded px-1 py-px text-xs leading-4 ${t.done ? "text-muted-foreground line-through" : "bg-muted text-foreground"}`}>
               {t.time && !t.done && <span className="text-muted-foreground">{t.time} </span>}
               {t.title}
             </span>
           ))}
-          {list.length > 2 && <span className="px-1 text-[11px] text-muted-foreground">+{list.length - 2}개</span>}
+          {list.length > 2 && <span className="px-1 text-xs text-muted-foreground">+{list.length - 2}개</span>}
         </span>
         <span className="flex gap-0.5 pl-1.5 sm:hidden">
           {list.slice(0, 3).map((t) => (
@@ -117,7 +117,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">
           <div className="flex items-center gap-1">
-            <h1 className="text-xl font-semibold tracking-tight">
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
               {ym.y}년 {ym.m + 1}월
             </h1>
             <div className="ml-auto flex items-center">
@@ -318,7 +318,7 @@ function Before({ todo, onOpen }: { todo: Todo; onOpen: (id: string) => void }) 
   const ref = new Date(`${todo.date}T${todo.time || "23:59"}:00`);
   return (
     <div className="ml-[30px] mt-2 rounded-md bg-muted/60 p-2.5">
-      <div className="mb-1 text-[11px] font-medium text-muted-foreground">이 일 전 7일 동안 열어 본 자료</div>
+      <div className="mb-1 text-xs font-medium text-muted-foreground">이 일 전 7일 동안 열어 본 자료</div>
       {!list && <p className="text-xs text-muted-foreground">불러오는 중…</p>}
       {list && !list.length && <p className="text-xs text-muted-foreground">이 기간에 ReFind에서 연 자료가 없어요</p>}
       {list?.map((o) => (
@@ -364,7 +364,7 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
                     <span className="truncate">{s.itemTitle}</span>
                   </button>
                 </div>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground/80">“{s.snippet}”</p>
+                <p className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground/80">“{s.snippet}”</p>
               </div>
               <button onClick={() => resolve(s.id, true, s.date)} className="h-7 shrink-0 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground">
                 추가

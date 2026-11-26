@@ -167,7 +167,7 @@ function DocBlock({ d, tell, onPick }: { d: LocateDoc; tell?: string; onPick: (p
           const key = `${d.item.id}:${h.start}`;
           return (
             <button key={key} data-key={key} onClick={() => onPick({ itemId: d.item.id, revision: d.revision, hit: h })} className="block w-full px-4 py-3 text-left hover:bg-accent/60 focus:bg-accent/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-              <span className="block text-[13px] leading-6">
+              <span className="block text-sm leading-6">
                 <span className="text-muted-foreground">…{flat(h.prefix)}</span>
                 <mark>{flat(h.quote)}</mark>
                 <span className="text-muted-foreground">{flat(h.suffix)}…</span>

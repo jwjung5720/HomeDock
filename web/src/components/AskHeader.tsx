@@ -58,12 +58,12 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
 
       <div className="max-w-3xl">
         {r.answer ? (
-          <p className="text-[16px] leading-8">
+          <p className="text-base leading-8">
             {r.answer.text.split(/(\[\d+\])/).map((part, i) => {
               const m = part.match(/^\[(\d+)\]$/);
               const e = m && byN.get(+m[1]);
               return e ? (
-                <button key={i} onClick={() => onOpen(e)} title={e.item.title} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-[11px] font-medium text-foreground/70 hover:border-hl hover:bg-hl hover:text-zinc-900">
+                <button key={i} onClick={() => onOpen(e)} title={e.item.title} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-xs font-medium text-foreground/70 hover:border-hl hover:bg-hl hover:text-zinc-900">
                   {e.n}
                 </button>
               ) : (
@@ -104,10 +104,10 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
           <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: "none" }}>
             {r.evidence.map((e) => (
               <button key={e.n} onClick={() => onOpen(e)} className="flex w-60 shrink-0 items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm hover:bg-accent/50">
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted text-[11px] font-semibold">{e.n}</span>
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted text-xs font-semibold">{e.n}</span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-medium">{e.item.title}</span>
-                  <span className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                  <span className="block truncate text-sm font-medium">{e.item.title}</span>
+                  <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
                     <FileSearch className="h-3 w-3 shrink-0" />
                     {e.item.where.label}
                     {e.page ? ` · ${e.page}쪽` : e.line ? ` · ${e.line}줄` : ""}

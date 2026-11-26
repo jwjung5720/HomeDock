@@ -19,13 +19,13 @@ export default function ResultCard({ item, n, onOpen }: { item: Item; n?: number
           </span>
         )}
         {item.processing && (
-          <span className="absolute right-2 top-2 rounded bg-background/90 px-1.5 py-0.5 text-[11px] font-medium shadow">처리 중</span>
+          <span className="absolute right-2 top-2 rounded bg-background/90 px-1.5 py-0.5 text-xs font-medium shadow">처리 중</span>
         )}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-3.5">
-        <h3 className="line-clamp-2 text-[14px] font-semibold leading-snug">{item.title}</h3>
+        <h3 className="line-clamp-2 text-sm font-semibold leading-snug">{item.title}</h3>
         {p && (
-          <p className="line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+          <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
             <Segs segs={p.segs} />
           </p>
         )}
@@ -63,8 +63,8 @@ export function ResultRow({ item, n, page, line, tell, onOpen }: { item: Item; n
       className="flex w-full gap-3 rounded-lg border border-border bg-card p-3.5 text-left shadow-sm transition hover:border-primary/40 hover:bg-accent/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:p-4"
     >
       <div className="min-w-0 flex-1">
-        <h3 className="line-clamp-2 break-keep text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]">
-          {n != null && <span className="mr-1.5 inline-grid h-5 min-w-5 place-items-center rounded bg-muted px-1 align-[1px] text-[11px] font-semibold text-muted-foreground">{n}</span>}
+        <h3 className="line-clamp-2 break-keep text-base font-semibold leading-snug [overflow-wrap:anywhere]">
+          {n != null && <span className="mr-1.5 inline-grid h-5 min-w-5 place-items-center rounded bg-muted px-1 align-[1px] text-xs font-semibold text-muted-foreground">{n}</span>}
           {item.title}
         </h3>
         {tell && (
@@ -74,11 +74,11 @@ export function ResultRow({ item, n, page, line, tell, onOpen }: { item: Item; n
           </p>
         )}
         {p ? (
-          <p className="mt-1.5 line-clamp-3 text-[13px] leading-relaxed text-muted-foreground">
+          <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-muted-foreground">
             <Segs segs={p.segs} />
           </p>
         ) : item.processing ? (
-          <p className="mt-1.5 text-[13px] text-muted-foreground">아직 글자를 읽는 중이에요</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">아직 글자를 읽는 중이에요</p>
         ) : null}
         <p className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span className="inline-flex shrink-0 items-center gap-1">

@@ -19,7 +19,7 @@ export default function MapPage({ selected, onOpen, onCompare }: { selected: str
   return (
     <div className="mx-auto max-w-[1440px] px-3 py-5 sm:px-7 sm:py-7">
       <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-        <h1 className="text-2xl font-semibold tracking-tight">3D 자료 지도</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">3D 자료 지도</h1>
         {map && <p className="text-sm text-muted-foreground">자료 {map.nodes.length.toLocaleString()}개 · 연결 {map.links.length.toLocaleString()}개</p>}
       </header>
       {error && <p role="alert" className="rounded-xl border border-bad/30 bg-card p-4 text-sm text-bad">

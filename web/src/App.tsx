@@ -5,7 +5,8 @@ import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
-import Notes, { focusNewNote, NoteHits, NotesStrip } from "./components/Notes.tsx";
+import Notes, { focusNewNote, NoteHits } from "./components/Notes.tsx";
+import Home from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
 import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
 import { distinguish } from "../shared/distinguish.ts";
@@ -103,6 +104,7 @@ export default function App() {
     }
   });
   const [drawer, setDrawer] = useState(false);
+  const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
   const qRef = useRef<HTMLInputElement>(null);
   const [hint, setHint] = useState<OpenHint | null>(null);
   // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
@@ -361,8 +363,8 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        qRef.current?.focus();
-        qRef.current?.select();
+        setSearching(true);
+        setDrawer(false);
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !(e.target as HTMLElement).matches("input,textarea")) {
         e.preventDefault();
@@ -419,14 +421,16 @@ export default function App() {
       openHome();
     }}>ReFind</a>
   );
+  const section = (label: string) =>
+    isRail ? <div className="my-2 h-px w-6 bg-border" /> : <div className="px-2 pb-1 pt-5 text-xs font-medium text-muted-foreground">{label}</div>;
   const navBtn = (on: boolean, label: string, Icon: typeof Search, onClick: () => void, extra?: React.ReactNode) =>
     isRail ? (
       <button key={label} onClick={onClick} title={label} aria-label={label} className={`grid h-10 w-10 place-items-center rounded-md ${on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent"}`}>
         <Icon className="h-5 w-5" />
       </button>
     ) : (
-      <button key={label} onClick={onClick} className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-        <Icon className="h-[18px] w-[18px]" />
+      <button key={label} onClick={onClick} className={`flex h-8 w-full items-center gap-2.5 rounded px-2 text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+        <Icon className="h-4 w-4 shrink-0" />
         <span className="flex-1 text-left">{label}</span>
         {extra}
       </button>
@@ -438,14 +442,19 @@ export default function App() {
       <aside
         className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-52"} shrink-0 flex-col border-r border-border bg-page`}
       >
-        <div className="flex h-14 shrink-0 items-center gap-2 px-3">
+        <div className="flex h-12 shrink-0 items-center gap-1 px-2">
           {menuBtn(isRail ? "메뉴 펼치기" : "메뉴 접기")}
-          {!isRail && brand("rounded-md px-1 py-2 text-[15px] font-semibold tracking-tight hover:text-primary")}
+          {!isRail && brand("rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
         </div>
-        <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-3"}`}>
+        <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-2"}`}>
+          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="text-xs text-muted-foreground/80">Ctrl K</kbd>)}
           {navBtn(view === "home", "홈", House, openHome)}
+          {navBtn(false, "새 메모", SquarePen, () => void newNote())}
+          {navBtn(false, "자료 넣기", Plus, () => { setAdding(true); setDrawer(false); })}
+          {section("메모")}
           {navBtn(view === "notes", "메모", NotebookPen, () => navigate("notes"))}
-          {navBtn(view === "all" && !kind && !q, "모든 자료", Library, () => {
+          {section("자료")}
+          {navBtn(view === "all" && !q, "모든 자료", Library, () => {
             setQ("");
             setInput("");
             pick(null);
@@ -453,12 +462,11 @@ export default function App() {
           {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
+          {section("도구")}
           {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
             setMapFocus(null);
             navigate("map");
           })}
-          {isRail ? <div className="my-2 h-px w-6 bg-border" /> : <div className="mt-6 px-3 pb-1 text-xs font-medium text-muted-foreground">종류</div>}
-          {(["image", "pdf", "text", "link"] as Kind[]).map((k) => navBtn(view === "all" && kind === k, KIND[k].label, KIND[k].Icon, () => pick(k), <span className="text-xs tabular-nums">{counts[k] || 0}</span>))}
         </nav>
         <div className={`space-y-1 border-t border-border ${isRail ? "p-2" : "p-3"}`}>
           {nas?.configured && (
@@ -474,20 +482,20 @@ export default function App() {
               {!isRail && (
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs font-medium">NAS · {nas.roots.map((r) => r.name).join(", ")}</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {nas.working ? `읽는 중 ${nas.working.done}/${nas.working.total}` : `${nas.roots.reduce((a, r) => a + r.indexed, 0).toLocaleString()}개 색인 · 읽기 전용`}
+                  <span className="block text-xs text-muted-foreground">
+                    {nas.working ? `읽는 중 ${nas.working.done}/${nas.working.total}` : `${nas.roots.reduce((a, r) => a + r.indexed, 0).toLocaleString()}개 · 읽기 전용`}
                   </span>
                 </span>
               )}
               <span className={`h-2 w-2 rounded-full ${nas.roots.every((r) => r.online) ? "bg-ok" : "bg-bad"}`} />
             </button>
           )}
-          <div title={health?.karakeep ? "Karakeep 연결됨" : "Karakeep 연결 안 됨"} className={`flex items-center gap-2.5 rounded-md px-2 py-2 ${isRail ? "justify-center" : ""}`}>
+          <div title={health?.karakeep ? "자료 저장소(Karakeep) 연결됨" : "자료 저장소(Karakeep) 연결 안 됨"} className={`flex items-center gap-2.5 rounded-md px-2 py-2 ${isRail ? "justify-center" : ""}`}>
             <HardDrive className="h-4 w-4 text-muted-foreground" />
             {!isRail && (
               <span className="min-w-0 flex-1">
-                <span className="block text-xs font-medium">저장소 · Karakeep</span>
-                <span className="block text-[11px] text-muted-foreground">{health ? (health.karakeep ? "연결됨" : "연결 안 됨") : "확인 중"}</span>
+                <span className="block text-xs font-medium">저장소</span>
+                <span className="block text-xs text-muted-foreground">{health ? (health.karakeep ? "연결됨" : "연결 안 됨") : "확인 중"}</span>
               </span>
             )}
             <span className={`h-2 w-2 rounded-full ${health?.karakeep ? "bg-ok" : "bg-bad"}`} />
@@ -496,76 +504,16 @@ export default function App() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3 sm:px-4">
-          <span className="md:hidden">{menuBtn("메뉴 열기")}</span>
-          {brand("shrink-0 rounded-md py-2 text-sm font-semibold tracking-tight hover:text-primary md:hidden")}
-          <form
-            role="search"
-            className="relative max-w-2xl flex-1"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const query = input.trim();
-              closeDetail();
-              setQ(query);
-              if (view === "notes" && noteId) setNoteSearch(!!query);
-              else setView("all");
-            }}
-          >
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              ref={qRef}
-              value={input}
-              data-mode={mode}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
-              placeholder={mode === "sentence" ? "정확한 문장 검색" : "메모와 자료 검색"}
-              aria-label="검색"
-              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-10 text-sm outline-none placeholder:text-muted-foreground focus:bg-background focus:ring-2 focus:ring-primary/20 sm:pr-16"
-            />
-            {input ? (
-              <button type="button" onClick={() => { setInput(""); setQ(""); qRef.current?.focus(); }} className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent" aria-label="검색어 지우기">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-background px-1.5 font-mono text-[10px] text-muted-foreground sm:block">Ctrl K</kbd>
-            )}
-          </form>
-          <div role="radiogroup" aria-label="찾는 방식" className={`${view === "all" ? "flex" : "hidden sm:flex"} shrink-0 rounded-lg border border-border bg-muted/50 p-0.5 text-xs`}>
-            {(["word", "sentence"] as Mode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => {
-                  setMode(m);
-                  qRef.current?.focus();
-                }}
-                className={`h-8 rounded-md px-2.5 ${mode === m ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                {m === "word" ? "단어" : "문장"}
-              </button>
-            ))}
-          </div>
-          <span className="flex-1 max-sm:hidden" />
-          {(view !== "home" && view !== "notes" || view === "notes" && noteId) && <button
-            onClick={() => void newNote()}
-            disabled={creating}
-            title="새 메모"
-            aria-label="새 메모"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50 sm:px-3"
-          >
-            <SquarePen className="h-4 w-4" />
-            <span className={view === "notes" ? "whitespace-nowrap" : "hidden lg:inline"}>새 메모</span>
-          </button>}
-          <button onClick={() => setAdding(true)} aria-label="자료 넣기" className={`${view === "home" || view === "notes" ? "hidden sm:inline-flex" : "inline-flex"} h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-accent`}>
-            <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">자료 넣기</span>
-          </button>
+        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border bg-background px-2 md:hidden">
+          {menuBtn("메뉴 열기")}
+          {brand("shrink-0 rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
+          <span className="flex-1" />
+          <button onClick={() => setSearching(true)} aria-label="검색" className="grid h-9 w-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"><Search className="h-5 w-5" /></button>
+          <button onClick={() => void newNote()} disabled={creating} aria-label="새 메모" className="grid h-9 w-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"><SquarePen className="h-5 w-5" /></button>
         </header>
 
         <div className="flex min-h-0 flex-1">
-        <main className={`scroll-thin min-h-0 min-w-0 flex-1 ${view === "home" ? "bg-background" : "bg-page"} ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
+        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
@@ -581,17 +529,25 @@ export default function App() {
               <MapPage selected={mapFocus} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <NotesStrip onNew={newNote} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
+            <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={() => navigate("notes")} creating={creating} />
           ) : (
           <div className="mx-auto max-w-6xl p-4 sm:p-6">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{q || "최근 넣은 것"}</h1>
+              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{q || "최근 넣은 것"}</h1>
               {items && (
                 <span className="text-sm text-muted-foreground">
                   {q ? `원본 ${shown.length}개` : `${shown.length}개`}
                   {kind && ` · ${KIND[kind].label}만`}
                 </span>
               )}
+            </div>
+            <div role="group" aria-label="종류" className="mt-4 flex flex-wrap gap-1.5">
+              {([null, "image", "pdf", "text", "link"] as (Kind | null)[]).map((k) => (
+                <button key={k ?? "all"} onClick={() => setKind(k)} aria-pressed={kind === k} className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm ${kind === k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+                  {k ? KIND[k].label : "전체"}
+                  <span className="text-xs tabular-nums opacity-70">{k ? counts[k] || 0 : (items || []).length}</span>
+                </button>
+              ))}
             </div>
             {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
             {q && <NoteHits q={q} onOpen={openNote} />}
@@ -693,6 +649,72 @@ export default function App() {
             setOpen(p.itemId);
           }}
         />
+      )}
+      {searching && (
+        <div className="fixed inset-0 z-50 bg-black/30" onMouseDown={(e) => e.target === e.currentTarget && setSearching(false)}>
+          <form
+            role="search"
+            aria-label="메모와 자료 검색"
+            className="mx-auto mt-[12vh] w-[calc(100%-32px)] max-w-[640px] overflow-hidden rounded-lg border border-border bg-background shadow-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const query = input.trim();
+              setSearching(false);
+              closeDetail();
+              setQ(query);
+              if (view === "notes" && noteId) setNoteSearch(!!query);
+              else setView("all");
+            }}
+          >
+            <div className="relative border-b border-border">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                ref={qRef}
+                autoFocus
+                onFocus={(e) => e.currentTarget.select()}
+                value={input}
+                data-mode={mode}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+                  if (e.key === "Escape") {
+                    e.stopPropagation(); // only the search window closes, not an original open under it
+                    setSearching(false);
+                  }
+                }}
+                placeholder={mode === "sentence" ? "찾을 문장을 그대로 적으세요" : "메모와 자료에서 찾기"}
+                aria-label="검색"
+                className="h-12 w-full bg-transparent pl-11 pr-11 text-base outline-none placeholder:text-muted-foreground"
+              />
+              {input && (
+                <button type="button" onClick={() => { setInput(""); qRef.current?.focus(); }} className="absolute right-3 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent" aria-label="검색어 지우기">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+              <div role="radiogroup" aria-label="찾는 방식" className="flex rounded bg-muted p-0.5">
+                {(["word", "sentence"] as Mode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    onClick={() => {
+                      setMode(m);
+                      qRef.current?.focus();
+                    }}
+                    className={`h-7 rounded px-2.5 text-xs ${mode === m ? "bg-background font-medium text-foreground shadow-sm" : "hover:text-foreground"}`}
+                  >
+                    {m === "word" ? "단어로" : "문장 그대로"}
+                  </button>
+                ))}
+              </div>
+              <span className="flex-1" />
+              <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
+            </div>
+          </form>
+        </div>
       )}
       {adding && (
         <AddDialog

@@ -73,7 +73,7 @@ export default function Projects() {
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-2 text-xl font-semibold tracking-tight sm:text-2xl">프로젝트 문서</h1>
+        <h1 className="mr-2 text-3xl font-bold tracking-tight sm:text-4xl">프로젝트 문서</h1>
         {ps?.projects.map((p) => (
           <button
             key={p.name}
@@ -125,7 +125,7 @@ export default function Projects() {
             <div className="flex items-center gap-2 border-b border-border px-4 py-3">
               <History className="h-4 w-4 text-muted-foreground" />
               <h2 className="text-sm font-medium">Claude가 읽은 줄</h2>
-              <span className="ml-auto text-[11px] text-muted-foreground">MCP read_lines 기록</span>
+              <span className="ml-auto text-xs text-muted-foreground">MCP read_lines 기록</span>
             </div>
             <ul className="scroll-thin max-h-[70vh] divide-y divide-border overflow-auto">
               {!log && <li className="p-4 text-center text-xs text-muted-foreground">불러오는 중</li>}
@@ -152,14 +152,14 @@ export function LogRow({ e, onOpen }: { e: LogView; onOpen: () => void }) {
   return (
     <li>
       <button onClick={onOpen} disabled={st === "gone"} className="w-full px-4 py-3 text-left hover:bg-accent disabled:cursor-default disabled:hover:bg-transparent">
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="tabular-nums">{time(e.at)}</span>
           <span className={`rounded px-1.5 py-0.5 font-medium ${tone}`}>{LOG_STATE_TEXT[st].badge}</span>
         </div>
         <div className="mt-1 truncate font-mono text-xs" title={e.path ?? e.docId}>
           {e.path ?? e.docId}
         </div>
-        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+        <div className="mt-0.5 font-mono text-xs text-muted-foreground">
           {e.from}–{e.to}줄 · rev {short(e.revision)}
           {st === "changed" && ` → 지금 ${short(e.currentRevision)}`}
           {st === "stale" && ` (그때 파일 ${short(e.staleAgainst)})`}
@@ -175,7 +175,7 @@ function Card({ d, open }: { d: DocCard; open: (from: number, to: number, title:
   const at = (line: number, label: string) => open(line, Math.min(d.lineCount, line + 24), `${d.path} · ${label}`);
   return (
     <article className="rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <BookOpen className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate font-mono" title={d.path}>
           {d.path}
@@ -205,7 +205,7 @@ function Card({ d, open }: { d: DocCard; open: (from: number, to: number, title:
             {toc.map((h) => (
               <li key={h.line} style={{ paddingLeft: (h.level - 1) * 12 }}>
                 <button onClick={() => at(h.line, h.text)} className="flex w-full gap-2 text-left hover:underline">
-                  <span className="w-9 shrink-0 text-right font-mono text-[11px] leading-5 text-muted-foreground">{h.line}</span>
+                  <span className="w-9 shrink-0 text-right font-mono text-xs leading-5 text-muted-foreground">{h.line}</span>
                   <span className="min-w-0 truncate">{h.text}</span>
                 </button>
               </li>
@@ -228,7 +228,7 @@ function Card({ d, open }: { d: DocCard; open: (from: number, to: number, title:
             {d.todos.map((t) => (
               <li key={t.line}>
                 <button onClick={() => at(t.line, "TODO")} className="flex w-full gap-2 text-left hover:underline">
-                  <span className="w-9 shrink-0 text-right font-mono text-[11px] leading-5 text-muted-foreground">{t.line}</span>
+                  <span className="w-9 shrink-0 text-right font-mono text-xs leading-5 text-muted-foreground">{t.line}</span>
                   <span className="min-w-0 truncate">{t.text}</span>
                 </button>
               </li>
@@ -293,7 +293,7 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
             {!read && <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />}
             <div>
               <p>{banner}</p>
-              <p className="mt-0.5 font-mono text-[11px] opacity-80">
+              <p className="mt-0.5 font-mono text-xs opacity-80">
                 조회 {time(v.entry.at)} · {v.entry.from}–{v.entry.to}줄 · 조회 리비전 {short(v.entry.revision)}
                 {r && ` · 지금 리비전 ${short(r.revision)}`}
               </p>
@@ -331,7 +331,7 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
 function LineBox({ lines, read }: { lines: { n: number; text: string; cut?: true }[]; read: boolean }) {
   return (
     <pre
-      className={`scroll-thin m-4 mt-2 flex-1 overflow-auto rounded-md border p-3 font-mono text-[12.5px] leading-5 ${read ? "border-border bg-muted/40" : "border-dashed border-bad/40 bg-background text-foreground/70"}`}
+      className={`scroll-thin m-4 mt-2 flex-1 overflow-auto rounded-md border p-3 font-mono text-xs leading-5 ${read ? "border-border bg-muted/40" : "border-dashed border-bad/40 bg-background text-foreground/70"}`}
     >
       {lines.map((l) => (
         <div key={l.n} className="flex gap-3">
@@ -349,7 +349,7 @@ function LineBox({ lines, read }: { lines: { n: number; text: string; cut?: true
 function Register({ error }: { error: string | null }) {
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-8">
-      <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">프로젝트를 먼저 등록해 주세요</h1>
+      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">프로젝트를 먼저 등록해 주세요</h1>
       {error && <p className="mt-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{error}</p>}
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
         ReFind는 직접 등록한 프로젝트 폴더의 <code>.md</code>·<code>.markdown</code> 파일만 읽어요. 홈 폴더 전체나 그 위 폴더, 시스템 폴더는 등록할 수 없고, 웹 화면에서는 폴더를 추가하지

@@ -473,6 +473,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const start = new Date(end.getTime() - 7 * 864e5);
     return send(res, 200, store.openedBetween(start.toISOString(), end.toISOString()));
   }
+  // what was opened lately (home page "최근에 연 것")
+  if (p === "/api/opens" && req.method === "GET") {
+    const now = Date.now();
+    return send(res, 200, store.openedBetween(new Date(now - 30 * 864e5).toISOString(), new Date(now + 60_000).toISOString()));
+  }
   if (p === "/api/opens" && req.method === "POST") {
     const x = await jsonBody(req);
     if (typeof x.itemId !== "string" || !x.itemId) throw new UserError("itemId가 필요해요");

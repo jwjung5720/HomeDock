@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDownRight, ArrowLeft, Check, CloudOff, FileSearch, History, Link2, Loader2, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CloudOff, FileSearch, History, Link2, Loader2, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
@@ -13,7 +13,7 @@ let focusTitleOf: string | null = null;
 export const focusNewNote = (id: string) => (focusTitleOf = id);
 
 /** Re-render every 30 s so "5분 전" stays true. */
-function useNow() {
+export function useNow() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -43,7 +43,7 @@ function useProjects() {
 }
 
 /** Recent notes or search results; refreshed shortly after any note is saved. Only the newest request may answer. */
-function useNoteList(q: string, project: string | null, limit?: number) {
+export function useNoteList(q: string, project: string | null, limit?: number) {
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [err, setErr] = useState("");
   const req = useRef(0);
@@ -208,14 +208,14 @@ function NoteRow({ n, on, onPick, q }: { n: NoteSummary; on: boolean; onPick: ()
         className={`block w-full px-4 py-3.5 text-left ${on ? "bg-accent" : "hover:bg-accent/60"} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground`}
       >
         {/* untitled: the first line is the name (as on the home list); while searching, the matching line stays below */}
-        <div className={`truncate text-[15px] font-medium ${title.trim() || firstLine ? "" : "text-muted-foreground"}`}>{title.trim() ? title : firstLine || noteTitle(title)}</div>
+        <div className={`truncate text-base font-medium ${title.trim() || firstLine ? "" : "text-muted-foreground"}`}>{title.trim() ? title : firstLine || noteTitle(title)}</div>
         {n.snippet && !firstLine && (
-          <div className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
-            {q && <span className="mr-1 font-mono text-[11px]">{n.snippet.line}줄</span>}
+          <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
+            {q && <span className="mr-1 font-mono text-xs">{n.snippet.line}줄</span>}
             {n.snippet.text}
           </div>
         )}
-        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
           <span>{ago(n.updatedAt, now)}</span>
           {n.project && <span className="rounded border border-border px-1.5 py-px">{n.project}</span>}
         </div>
@@ -374,7 +374,7 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
           }}
           placeholder="제목 없음"
           aria-label="제목"
-          className="w-full bg-transparent text-[30px] font-semibold leading-tight tracking-tight outline-none placeholder:text-muted-foreground/70 sm:text-[38px]"
+          className="w-full bg-transparent text-3xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/70 sm:text-4xl"
         />
         <textarea
           ref={bodyRef}
@@ -416,7 +416,7 @@ function Conflict({ st, onMine, onTheirs }: { st: SyncState; onMine: () => void;
       </p>
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-muted-foreground">다른 곳의 내용 보기 · {ago(c.updatedAt)}</summary>
-        <div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-2 font-mono text-[12px] leading-5">
+        <div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs leading-5">
           <b>{noteTitle(c.title)}</b>
           {"\n"}
           {c.body.length > 2000 ? c.body.slice(0, 2000) + "\n…" : c.body}
@@ -453,10 +453,10 @@ function EvidencePanel({ items, onOpen }: { items: ReturnType<typeof findEvidenc
               <div className="flex items-center gap-1.5 text-xs font-medium">
                 <FileSearch className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{e.label}</span>
-                <span className="shrink-0 text-[11px] font-normal text-muted-foreground group-hover:text-foreground">원문 열기</span>
+                <span className="shrink-0 text-xs font-normal text-muted-foreground group-hover:text-foreground">원문 열기</span>
               </div>
-              {e.quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-hl pl-2 text-[13px] leading-5 text-muted-foreground">{e.quote.replace(/\s+/g, " ")}</p>}
-              <p className="mt-1 font-mono text-[10.5px] text-muted-foreground">본문 {e.line}줄</p>
+              {e.quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-hl pl-2 text-sm leading-5 text-muted-foreground">{e.quote.replace(/\s+/g, " ")}</p>}
+              <p className="mt-1 font-mono text-xs text-muted-foreground">본문 {e.line}줄</p>
             </button>
           </li>
         ))}
@@ -506,86 +506,6 @@ function ReadsPanel({ id, title }: { id: string; title: string }) {
 }
 
 /** Home: write a note right away, or reopen a recent one. */
-export function NotesStrip({ onNew, onOpen, onAll, creating }: { onNew: (body?: string) => Promise<boolean>; onOpen: (id: string) => void; onAll: () => void; creating: boolean }) {
-  const { list, err, reload } = useNoteList("", null, 5);
-  const now = useNow();
-  const draftKey = "refind-quick-note";
-  const [draft, setDraft] = useState(() => {
-    try { return sessionStorage.getItem(draftKey) ?? ""; }
-    catch { return ""; }
-  });
-  const edit = (value: string) => {
-    setDraft(value);
-    try {
-      if (value) sessionStorage.setItem(draftKey, value);
-      else sessionStorage.removeItem(draftKey);
-    } catch {}
-  };
-  const submit = async () => {
-    if (!draft.trim() || creating) return;
-    if (await onNew(draft)) edit("");
-  };
-
-  return (
-    <section aria-labelledby="home-notes" className="mx-auto max-w-[760px] px-5 pb-16 pt-8 sm:px-10 sm:pt-[76px]">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 sm:mb-9">
-        <h1 id="home-notes" className="text-[36px] font-semibold leading-none tracking-[-0.055em] sm:text-[48px]">메모</h1>
-        <button onClick={() => void onNew()} disabled={creating} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium hover:bg-accent disabled:opacity-50">
-          <Plus className="h-4 w-4" />새 메모
-        </button>
-      </header>
-      <form className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm focus-within:border-primary/50" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <textarea
-          aria-label="빠른 메모"
-          placeholder="지금 남기고 싶은 내용을 적으세요."
-          value={draft}
-          disabled={creating}
-          onChange={(event) => edit(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className="block min-h-32 w-full resize-y bg-transparent p-4 text-[15px] leading-7 outline-none placeholder:text-muted-foreground sm:p-5"
-        />
-        <div className="flex items-center justify-end gap-3 border-t border-border bg-page/70 px-3 py-2.5 sm:px-4">
-          <kbd className="hidden font-mono text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
-          <button disabled={creating || !draft.trim()} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">
-            {creating && <Loader2 className="h-4 w-4 animate-spin" />}저장
-          </button>
-        </div>
-      </form>
-
-      <section aria-labelledby="home-recent" className="mt-10 sm:mt-12">
-        <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
-          <h2 id="home-recent" className="text-base font-semibold tracking-tight">최근 메모</h2>
-          {!!list?.length && <button onClick={onAll} className="text-sm text-muted-foreground hover:text-primary">모두 보기</button>}
-        </div>
-        {err && <button onClick={reload} className="mt-3 text-sm text-bad">최근 메모 다시 불러오기</button>}
-        {list?.length === 0 && <p className="py-5 text-sm text-muted-foreground">아직 작성한 메모가 없어요.</p>}
-        {!!list?.length && (
-          <ul className="divide-y divide-border">
-            {list.map((n) => (
-              <li key={n.id}>
-                <button onClick={() => onOpen(n.id)} className="group flex w-full min-w-0 items-center gap-3 rounded-md px-1 py-3.5 text-left hover:bg-page focus-visible:outline-primary sm:px-2">
-                  <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-medium">{n.title.trim() || n.snippet?.text || "제목 없음"}</span>
-                    {n.title.trim() && n.snippet?.text && <span className="mt-1 block truncate text-sm text-muted-foreground">{n.snippet.text}</span>}
-                  </span>
-                  <time dateTime={n.updatedAt} className="shrink-0 text-xs text-muted-foreground">{ago(n.updatedAt, now)}</time>
-                  <ArrowDownRight className="hidden h-4 w-4 shrink-0 text-muted-foreground group-hover:text-primary sm:block" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </section>
-  );
-}
-
 /** Notes matching the header search, shown above the other results. */
 export function NoteHits({ q, onOpen }: { q: string; onOpen: (id: string) => void }) {
   const { list } = useNoteList(q, null, 5);

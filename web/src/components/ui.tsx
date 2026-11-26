@@ -20,7 +20,7 @@ export function Source({ item, className = "" }: { item: Item; className?: strin
     <span className={`inline-flex min-w-0 items-center gap-1.5 ${className}`} title={item.where.detail}>
       <Icon className="h-3.5 w-3.5 shrink-0" />
       <span className="truncate">{item.where.label}</span>
-      {st && <span className="shrink-0 rounded bg-bad/10 px-1 text-[10px] font-medium text-bad">{st}</span>}
+      {st && <span className="shrink-0 rounded bg-bad/10 px-1 text-xs font-medium text-bad">{st}</span>}
     </span>
   );
 }

@@ -88,7 +88,7 @@ export default function Compare({ a, b, onClose, onPlace }: { a: string; b: stri
                       <span className="truncate text-sm font-medium">{s.item.title}</span>
                     </div>
                     <div className="mt-0.5 truncate text-xs text-muted-foreground">{s.item.where.label}</div>
-                    <div className="mt-1 text-[11px] text-muted-foreground">비교한 범위: {range(s)}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">비교한 범위: {range(s)}</div>
                   </div>
                 );
               })}
@@ -140,7 +140,7 @@ export default function Compare({ a, b, onClose, onPlace }: { a: string; b: stri
                         [e.b, p.b, wa],
                       ] as const).map(([doc, hit, other]) => (
                         <div key={doc.item.id} className="min-w-0 p-4">
-                          <div className="mb-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                          <div className="mb-1.5 flex items-center gap-2 text-xs text-muted-foreground">
                             <span className="min-w-0 flex-1 truncate">
                               {doc.item.title} · {lines(hit)}
                             </span>
@@ -151,7 +151,7 @@ export default function Compare({ a, b, onClose, onPlace }: { a: string; b: stri
                               원문에서 보기
                             </button>
                           </div>
-                          <p className="max-h-60 overflow-auto whitespace-pre-wrap text-[13px] leading-6">
+                          <p className="max-h-60 overflow-auto whitespace-pre-wrap text-sm leading-6">
                             <Common text={hit.quote.replace(/\r/g, "")} other={other} />
                           </p>
                         </div>
