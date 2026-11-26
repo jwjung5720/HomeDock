@@ -1,11 +1,28 @@
-import { CalendarRange, FileSearch, HardDrive, Library, Sparkles, Tag } from "lucide-react";
+import { CalendarRange, FileSearch, HardDrive, Library, Loader2, Sparkles, Tag } from "lucide-react";
+import { useState } from "react";
 import type { AskResult } from "../../shared/types.ts";
+import { askApi } from "../api.ts";
 import { KIND } from "./ui.tsx";
 
 const md = (iso: string) => `${+iso.slice(5, 7)}월 ${+iso.slice(8, 10)}일`;
 
 /** Question page head (Perplexity / Glean structure): how it was read → answer with citations → numbered sources. */
-export default function AskHeader({ r, onOpen }: { r: AskResult; onOpen: (id: string) => void }) {
+export default function AskHeader({ r: search, question, onOpen }: { r: AskResult; question: string; onOpen: (id: string) => void }) {
+  const [generated, setGenerated] = useState<AskResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const r = generated ?? search;
+  const generate = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setGenerated(await askApi(question, true));
+    } catch {
+      setError("Gemini 요청을 완료하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const byN = new Map(r.evidence.map((e) => [e.n, e]));
   const chip = "inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-xs";
   const p = r.plan;
@@ -54,6 +71,18 @@ export default function AskHeader({ r, onOpen }: { r: AskResult; onOpen: (id: st
               );
             })}
           </p>
+        ) : search.ai === "ready" ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <button type="button" disabled={busy} onClick={() => void generate()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-accent disabled:opacity-60">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {busy ? "Gemini 답변 생성 중…" : generated?.ai === "error" ? "Gemini 다시 시도" : "Gemini로 답 만들기"}
+              </button>
+              <span className="text-xs text-muted-foreground">검색어와 결과의 발췌문을 Google에 보내 답을 만들어요.</span>
+            </div>
+            {(error || generated?.ai === "error") && <p role="status" className="text-sm text-muted-foreground">{error || generated?.aiError || "Gemini가 답하지 못했어요. 검색 결과는 아래에 있어요."}</p>}
+            {generated?.ai === "on" && !generated.answer && <p role="status" className="text-sm text-muted-foreground">자료에서 답을 찾지 못했어요.</p>}
+          </div>
         ) : (
           <p className="flex items-start gap-2 text-sm text-muted-foreground">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />

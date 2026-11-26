@@ -172,15 +172,17 @@ export function checkAnswer(raw: string, ev: Evidence[]): Answer | null {
 
 export async function ask(
   question: string,
-  deps: { search: (q: string) => Promise<Item[]>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date },
+  deps: { search: (q: string) => Promise<Item[]>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date; generate?: boolean },
 ): Promise<AskResult> {
   const p = plan(question, deps.now);
   const evidence = await retrieve(p, deps.search, deps.textOf);
   if (!deps.ai) return { plan: p, evidence, answer: null, ai: "off" };
-  if (!evidence.length) return { plan: p, evidence, answer: null, ai: "on" };
+  const sources = deps.ai.onDemand ? evidence.filter((source) => source.quote.trim()) : evidence;
+  if (!sources.length) return { plan: p, evidence, answer: null, ai: "on" };
+  if (deps.ai.onDemand && !deps.generate) return { plan: p, evidence, answer: null, ai: "ready" };
   try {
-    const raw = await deps.ai.chat(prompt(question, evidence));
-    return { plan: p, evidence, answer: checkAnswer(raw, evidence), ai: "on" };
+    const raw = await deps.ai.chat(prompt(question, sources));
+    return { plan: p, evidence, answer: checkAnswer(raw, sources), ai: "on" };
   } catch (e) {
     return { plan: p, evidence, answer: null, ai: "error", aiError: String((e as Error).message).slice(0, 200) };
   }

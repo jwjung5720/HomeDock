@@ -486,7 +486,7 @@ export default function App() {
                 </span>
               )}
             </div>
-            {q && asked && <AskHeader r={asked} onOpen={setOpen} />}
+            {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={setOpen} />}
             {q && <NoteHits q={q} onOpen={openNote} />}
             {err && <p className="mt-6 rounded-lg border border-bad/40 bg-bad/5 p-4 text-sm text-bad">{err}</p>}
             {!items && (

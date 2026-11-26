@@ -74,7 +74,7 @@ export interface OpenedItem {
 
 export interface Health {
   karakeep: boolean;
-  ai: boolean; // AI connection is undecided (2026-11-19); true once AI_BASE_URL/AI_MODEL are set
+  ai: boolean; // AI is configured on the server
 }
 
 export interface QueryPlan {
@@ -100,7 +100,7 @@ export interface AskResult {
   plan: QueryPlan;
   evidence: Evidence[];
   answer: Answer | null;
-  ai: "off" | "on" | "error";
+  ai: "off" | "ready" | "on" | "error";
   aiError?: string;
 }
 

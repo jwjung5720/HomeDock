@@ -53,7 +53,11 @@ export const nasApi = {
     fetch(`/api/folders?root=${encodeURIComponent(root)}&dir=${encodeURIComponent(dir)}`).then((r) => j<FolderView & { tree: string[] }>(r)),
 };
 
-export const askApi = (q: string) => fetch("/api/ask?q=" + encodeURIComponent(q)).then((r) => j<AskResult>(r));
+export const askApi = (q: string, generate = false) => (
+  generate
+    ? fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) })
+    : fetch("/api/ask?q=" + encodeURIComponent(q))
+).then((r) => j<AskResult>(r));
 
 export const locateApi = {
   find: (q: string, cursor: string | null = null, signal?: AbortSignal) =>

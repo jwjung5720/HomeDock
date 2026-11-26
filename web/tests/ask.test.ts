@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ask, checkAnswer, plan, prompt, retrieve } from "../server/ask.ts";
 import type { Ai } from "../server/ai.ts";
 import { aiFromEnv } from "../server/ai.ts";
@@ -85,5 +85,40 @@ describe("answer guardrails", () => {
     expect(aiFromEnv({})).toBeNull();
     expect(aiFromEnv({ AI_BASE_URL: "http://127.0.0.1:11434/v1" })).toBeNull();
     expect(aiFromEnv({ AI_BASE_URL: "http://x/v1", AI_MODEL: "m" })!.name).toBe("m");
+  });
+
+  it("sends the selected result excerpts to Gemini only when explicitly asked", async () => {
+    const chat = vi.fn(async () => "컵홀더를 모아요 [1].");
+    const ai = { name: "gemini", onDemand: true, chat };
+    const search = async (q: string) => [item("memo", "text", "컵홀더를 모아요", q)];
+    expect(await ask("컵홀더", { search, ai, now })).toMatchObject({ ai: "ready", answer: null });
+    expect(chat).not.toHaveBeenCalled();
+    expect(await ask("컵홀더", { search, ai, now, generate: true })).toMatchObject({ ai: "on", answer: { cites: [1] } });
+    expect(chat).toHaveBeenCalledOnce();
+    expect(await ask("컵홀더", { search: async () => [item("컵홀더", "text", "", "")], ai, now, generate: true })).toMatchObject({ ai: "on", answer: null });
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
+  it("uses the fixed Google endpoint and never exposes the provider error body", async () => {
+    expect(aiFromEnv({ AI_PROVIDER: "gemini" })).toBeNull();
+    expect(aiFromEnv({ GEMINI_API_KEY: "fixture-key" })).toBeNull();
+    const ai = aiFromEnv({ AI_PROVIDER: "gemini", GEMINI_API_KEY: " fixture-key ", AI_BASE_URL: "https://unrelated.invalid/v1" })!;
+    const request = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "답변 [1]" } }] }));
+    try {
+      const messages = [{ role: "user" as const, content: "합성 질문" }];
+      expect(ai.name).toBe("gemini-3.1-flash-lite");
+      expect(ai.onDemand).toBe(true);
+      expect(await ai.chat(messages)).toBe("답변 [1]");
+      expect(request).toHaveBeenCalledWith("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", expect.objectContaining({
+        headers: { "content-type": "application/json", authorization: "Bearer fixture-key" },
+        body: JSON.stringify({ model: "gemini-3.1-flash-lite", messages, reasoning_effort: "low" }),
+      }));
+      request.mockResolvedValueOnce(new Response("PRIVATE_PROVIDER_DETAIL", { status: 429 }));
+      await expect(ai.chat(messages)).rejects.toThrow("Gemini 사용량 한도");
+      request.mockResolvedValueOnce(new Response("PRIVATE_PROVIDER_DETAIL", { status: 403 }));
+      await expect(ai.chat(messages)).rejects.toThrow("Gemini 키와 프로젝트 권한");
+    } finally {
+      request.mockRestore();
+    }
   });
 });

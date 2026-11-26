@@ -89,7 +89,7 @@ function todoInput(x: any, partial: boolean) {
 }
 const dist = join(root, "dist");
 const ai = aiFromEnv();
-console.log(ai ? `AI 연결: ${ai.name}` : "AI 연결 안 됨 (AI_BASE_URL, AI_MODEL 미설정) · 근거만 보여줘요");
+console.log(ai ? `AI 설정: ${ai.name}` : "AI 미설정 · 검색 근거만 보여줘요");
 
 /** Saved passages of one document, each found again in the current text. */
 async function savedMarks(itemId: string): Promise<SavedMark[]> {
@@ -343,10 +343,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     };
     return send(res, 200, out);
   }
-  if (p === "/api/ask" && req.method === "GET") {
-    const q = (u.searchParams.get("q") || "").trim().slice(0, 300);
+  if (p === "/api/ask" && (req.method === "GET" || req.method === "POST")) {
+    const generate = req.method === "POST";
+    if (generate && req.headers["sec-fetch-site"] && !["same-origin", "none"].includes(req.headers["sec-fetch-site"])) {
+      return send(res, 403, { error: "다른 사이트에서 보낸 요청은 받지 않아요" });
+    }
+    if (generate && req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      return send(res, 415, { error: "JSON으로 보내 주세요" });
+    }
+    const value = generate ? (await jsonBody(req))?.q : u.searchParams.get("q");
+    const q = typeof value === "string" ? value.trim().slice(0, 300) : "";
     if (!q) throw new UserError("질문을 써 주세요");
-    return send(res, 200, await ask(q, { search: searchItems, textOf: fullText, ai }));
+    return send(res, 200, await ask(q, { search: searchItems, textOf: fullText, ai, generate }));
   }
   m = p.match(/^\/api\/items\/nas:([\w-]+)$/);
   if (m && req.method === "GET") {
