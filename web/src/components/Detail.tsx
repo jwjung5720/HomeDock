@@ -1,4 +1,4 @@
-import { Waypoints, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightAll } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
@@ -6,7 +6,6 @@ import type { Seg } from "../../shared/match.ts";
 import type { Place } from "./Sentence.tsx";
 import { api, locateApi, similarApi, todosApi } from "../api.ts";
 import { isoDay } from "./Calendar.tsx";
-import { MiniMap } from "./FocusMap.tsx";
 import { MarkList } from "./Marks.tsx";
 import AttachNote from "./AttachNote.tsx";
 import { fmtDate, KIND, placeLabel, Segs, Source, useMedia } from "./ui.tsx";
@@ -287,7 +286,7 @@ export default function Detail({
           <h2 className="break-keep text-base font-semibold leading-snug [overflow-wrap:anywhere]">{d.title}</h2>
           {onMap && (
             <button onClick={() => onMap(d.id)} className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent">
-              <Waypoints className="h-3.5 w-3.5" />
+              <Orbit className="h-3.5 w-3.5" />
               지도에서 보기
             </button>
           )}
@@ -328,7 +327,6 @@ export default function Detail({
       )}
       {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
       <MakeTodo id={d.id} title={d.title} />
-      {onMap && <MiniMap id={d.id} onMap={onMap} />}
       {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
       {d.kind !== "text" && (
         <div>
@@ -356,7 +354,7 @@ export default function Detail({
         <span className="line-clamp-2 min-w-0 flex-1 break-keep px-1 text-sm font-medium leading-tight [overflow-wrap:anywhere] sm:text-sm">{d?.title}</span>
         {onMap && d && split && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
-            <Waypoints className="h-4 w-4" />
+            <Orbit className="h-4 w-4" />
             <span>지도에서 보기</span>
           </button>
         )}

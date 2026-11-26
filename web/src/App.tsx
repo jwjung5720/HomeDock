@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, History, Waypoints, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Plus, Search, X } from "lucide-react";
+import { BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -481,7 +481,7 @@ export default function App() {
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
           {section("도구")}
-          {navBtn(view === "map", "자료 지도", Waypoints, () => {
+          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
             setMapFocus(null);
             navigate("map");
           })}
@@ -559,7 +559,7 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage focus={mapFocus} setFocus={setMapFocus} onOpen={(id) => openItem(id)} onOpenNote={openNote} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
@@ -618,7 +618,7 @@ export default function App() {
               <div className="mt-8 flex items-center gap-2 border-b border-border pb-2">
                 <h2 className="text-sm font-semibold text-muted-foreground">자료 {shown.length}</h2>
                 <button onClick={() => { closeDetail(); setMapFocus(shown[0].id); setView("map"); }} title={`1번 “${shown[0].title}”에서 지도 시작`} className="ml-auto inline-flex h-7 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <Waypoints className="h-4 w-4" />지도에서 보기
+                  <Orbit className="h-4 w-4" />지도에서 보기
                 </button>
               </div>
             )}

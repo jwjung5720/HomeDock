@@ -227,7 +227,8 @@ function withNotes(m: MapData): MapData {
     nodes.push({ id, title: s.title.trim() || s.snippet?.text.trim() || "제목 없는 메모", kind: "note", group: "메모", where: { type: "stored", label: "메모", detail: "ReFind 메모", state: "ok" }, date: s.updatedAt });
     for (const t of hit) links.push({ a: id, b: t, type: "evidence", score: 1 });
   }
-  return { ...m, nodes, links };
+  const memos = nodes.length - m.nodes.length;
+  return { ...m, groups: memos ? [...m.groups, { id: "메모", count: memos }] : m.groups, nodes, links };
 }
 async function fullText(id: string): Promise<string | null> {
   if (id.startsWith("nas:")) return nas.row(id.slice(4))?.text ?? null;
