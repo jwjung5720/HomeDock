@@ -100,7 +100,7 @@ export default function Compare({ a, b, onClose, onPlace }: { a: string; b: stri
               <p>
                 {e.link ? (
                   <>
-                    지도 유사도 <b className="font-semibold">{e.link.score}</b>
+                    <b className="font-semibold">{Math.round(e.link.score * 100)}%</b> 비슷
                     {e.link.type === "same" ? " · 같은 파일이에요" : ""}
                   </>
                 ) : (
@@ -130,7 +130,7 @@ export default function Compare({ a, b, onClose, onPlace }: { a: string; b: stri
                   <section key={i} className="overflow-hidden rounded-lg border border-border bg-card" aria-label={`근거 ${i + 1}`}>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2 text-xs">
                       <b className="font-semibold">근거 {i + 1}</b>
-                      <span className="text-muted-foreground">문단 유사도 {p.score}</span>
+                      <span className="text-muted-foreground">이 문단 {Math.round(p.score * 100)}% 비슷</span>
                       <span className="text-muted-foreground">· 공통 표현의 {pct(p.share)}</span>
                       {first && <span className="rounded bg-muted px-1.5 py-px font-medium">두 문서의 첫 문단</span>}
                     </div>

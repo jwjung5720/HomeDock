@@ -108,7 +108,7 @@ export default function Notes({
             <button
               onClick={onNew}
               disabled={creating}
-              className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="ml-auto inline-flex h-8 items-center gap-1.5 rounded bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}새 메모
             </button>
@@ -120,7 +120,7 @@ export default function Notes({
               onChange={(e) => setInput(e.target.value)}
               placeholder="제목·본문에서 찾기"
               aria-label="메모 찾기"
-              className="h-10 w-full rounded-lg border border-border bg-muted/50 pl-9 pr-9 text-sm outline-none placeholder:text-muted-foreground focus:bg-background focus:ring-2 focus:ring-foreground/15"
+              className="h-9 w-full rounded border border-border bg-background pl-9 pr-9 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20"
             />
             {input && (
               <button type="button" onClick={() => setInput("")} aria-label="찾기 지우기" className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent">
@@ -163,7 +163,7 @@ export default function Notes({
               {q ? `“${q}”가 들어간 메모가 없어요.` : "아직 메모가 없어요. ‘새 메모’로 시작해 보세요."}
             </p>
           )}
-          <ul className="divide-y divide-border">
+          <ul className="space-y-0.5 p-2">
             {list?.map((n) => (
               <NoteRow key={n.id} n={n} on={n.id === noteId} onPick={() => setNoteId(n.id)} q={q} />
             ))}
@@ -205,7 +205,7 @@ function NoteRow({ n, on, onPick, q }: { n: NoteSummary; on: boolean; onPick: ()
       <button
         onClick={onPick}
         aria-current={on ? "true" : undefined}
-        className={`block w-full px-4 py-3.5 text-left ${on ? "bg-accent" : "hover:bg-accent/60"} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground`}
+        className={`block w-full rounded px-3 py-2.5 text-left ${on ? "bg-accent" : "hover:bg-accent/60"} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary`}
       >
         {/* untitled: the first line is the name (as on the home list); while searching, the matching line stays below */}
         <div className={`truncate text-base font-medium ${title.trim() || firstLine ? "" : "text-muted-foreground"}`}>{title.trim() ? title : firstLine || noteTitle(title)}</div>
@@ -325,27 +325,7 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
             <ArrowLeft className="h-4 w-4" />
             목록
           </button>
-          {(projectChoices.length > 0 || d.project) && <select
-            value={d.project ?? ""}
-            onChange={(e) => sync?.edit({ project: e.target.value || null })}
-            aria-label="프로젝트 (선택)"
-            disabled={!projectChoices.length && !d.project}
-            title={!projectChoices.length ? "등록한 프로젝트가 없어요 (프로젝트 문서 화면 참고)" : undefined}
-            className="h-8 max-w-[11rem] rounded-md border border-border bg-background px-2 text-xs text-muted-foreground disabled:opacity-60"
-          >
-            <option value="">프로젝트 없음</option>
-            {projectChoices.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>}
           <div className="ml-auto flex items-center gap-2">
-          {st.note && (
-            <span className="hidden text-xs text-muted-foreground sm:inline" title={new Date(st.note.updatedAt).toLocaleString("ko-KR")}>
-              최근 수정 {ago(st.note.updatedAt, now)}
-            </span>
-          )}
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
           <button onClick={remove} aria-label="메모 지우기" title="메모 지우기" className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-bad">
             <Trash2 className="h-4 w-4" />
@@ -374,8 +354,32 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
           }}
           placeholder="제목 없음"
           aria-label="제목"
-          className="w-full bg-transparent text-3xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/70 sm:text-4xl"
+          className="w-full bg-transparent text-3xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/40 sm:text-4xl"
         />
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          {(projectChoices.length > 0 || d.project) && (
+            <span className="inline-flex items-center gap-1">
+              <span>프로젝트</span>
+            <select
+            value={d.project ?? ""}
+            onChange={(e) => sync?.edit({ project: e.target.value || null })}
+            aria-label="프로젝트 (선택)"
+            disabled={!projectChoices.length && !d.project}
+            title={!projectChoices.length ? "등록한 프로젝트가 없어요 (프로젝트 문서 화면 참고)" : undefined}
+            className="-ml-1 h-7 max-w-[12rem] rounded bg-transparent px-1 text-sm text-foreground hover:bg-accent disabled:opacity-60"
+          >
+            <option value="">프로젝트 없음</option>
+            {projectChoices.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+            </span>
+          )}
+          {st.note && <span title={new Date(st.note.updatedAt).toLocaleString("ko-KR")}>수정 {ago(st.note.updatedAt, now)}</span>}
+          {evidence.length > 0 && <span>근거 {evidence.length}개</span>}
+        </div>
         <textarea
           ref={bodyRef}
           value={d.body}
@@ -383,7 +387,7 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
           placeholder="이 메모에 남길 내용을 적으세요."
           aria-label="본문 (Markdown)"
           spellCheck={false}
-          className="mt-5 block w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"
+          className="mt-6 block w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"
         />
         {!st.note?.mcp && st.note && (
           <p className="mt-4 flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
@@ -394,8 +398,8 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
 
         <div className="mt-8 space-y-5 border-t border-border pt-5">
           {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} />}
-          <details className="rounded-lg border border-border bg-page px-4 py-3">
-            <summary className="cursor-pointer text-sm font-medium">AI가 읽은 기록</summary>
+          <details>
+            <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
             <div className="pt-4"><ReadsPanel id={id} title={noteTitle(d.title)} /></div>
           </details>
         </div>
@@ -490,7 +494,7 @@ function ReadsPanel({ id, title }: { id: string; title: string }) {
       </h2>
       {reads && !reads.length && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          Claude Code가 refind-docs MCP로 이 메모를 읽으면 시각·리비전·줄 범위가 여기에 나타나요. 질문과 검색어는 기록하지 않아요.
+          Claude Code가 refind-docs MCP로 이 메모를 읽으면 언제, 어느 줄을 읽었는지가 여기에 나타나요. 질문과 검색어는 기록하지 않아요.
         </p>
       )}
       {!!reads?.length && (
@@ -511,21 +515,17 @@ export function NoteHits({ q, onOpen }: { q: string; onOpen: (id: string) => voi
   const { list } = useNoteList(q, null, 5);
   if (!list?.length) return null;
   return (
-    <section aria-label="메모 검색 결과" className="mt-5 rounded-lg border border-border bg-card">
-      <div className="flex items-center gap-1.5 border-b border-border px-4 py-2.5 text-sm font-semibold">
-        <NotebookPen className="h-4 w-4 text-muted-foreground" />
-        메모 <span className="font-normal text-muted-foreground">{list.length}개</span>
-      </div>
-      <ul className="divide-y divide-border">
+    <section aria-label="메모 검색 결과" className="mt-8">
+      <h2 className="border-b border-border pb-2 text-sm font-semibold text-muted-foreground">메모 {list.length}</h2>
+      <ul className="-mx-2 sm:-mx-3">
         {list.map((n) => (
           <li key={n.id}>
-            <button onClick={() => onOpen(n.id)} className="block w-full px-4 py-2.5 text-left hover:bg-accent/60">
-              <div className="truncate text-sm font-medium">{noteTitle(n.title)}</div>
-              {n.snippet && (
-                <div className="truncate text-xs text-muted-foreground">
-                  <span className="font-mono">{n.snippet.line}줄</span> {n.snippet.text}
-                </div>
-              )}
+            <button onClick={() => onOpen(n.id)} className="flex w-full min-w-0 items-center gap-3 rounded px-2 py-2 text-left hover:bg-accent sm:px-3">
+              <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base">{n.title.trim() || n.snippet?.text.trim() || noteTitle(n.title)}</span>
+                {n.title.trim() && n.snippet && <span className="block truncate text-sm text-muted-foreground">{n.snippet.text}</span>}
+              </span>
             </button>
           </li>
         ))}

@@ -17,8 +17,9 @@ export default function MapPage({ selected, onOpen, onCompare }: { selected: str
   }, [reload]);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-3 py-5 sm:px-7 sm:py-7">
-      <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+    <div className="mx-auto max-w-[1440px] px-4 pb-10 pt-8 sm:px-12 sm:pt-12">
+      <p className="text-sm text-muted-foreground">도구</p>
+      <header className="mb-5 mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">3D 자료 지도</h1>
         {map && <p className="text-sm text-muted-foreground">자료 {map.nodes.length.toLocaleString()}개 · 연결 {map.links.length.toLocaleString()}개</p>}
       </header>

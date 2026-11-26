@@ -71,7 +71,8 @@ export default function Projects() {
   if (ps && !ps.configured) return <Register error={ps.error} />;
 
   return (
-    <div className="mx-auto max-w-7xl p-4 sm:p-6">
+    <div className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-12 sm:pt-12">
+      <p className="mb-1 text-sm text-muted-foreground">자료</p>
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-3xl font-bold tracking-tight sm:text-4xl">프로젝트 문서</h1>
         {ps?.projects.map((p) => (
@@ -131,7 +132,7 @@ export default function Projects() {
               {!log && <li className="p-4 text-center text-xs text-muted-foreground">불러오는 중</li>}
               {log && !log.length && (
                 <li className="p-4 text-xs leading-relaxed text-muted-foreground">
-                  아직 기록이 없어요. Claude Code에서 refind-docs MCP로 문서를 읽으면 시각·문서·리비전·줄 범위가 여기에 나타나요. 본문과 질문은 기록하지 않아요.
+                  아직 기록이 없어요. Claude Code에서 refind-docs MCP로 문서를 읽으면 언제 어느 문서의 몇 줄을 읽었는지가 여기에 나타나요. 본문과 질문은 기록하지 않아요.
                 </li>
               )}
               {log?.map((e) => (
@@ -294,8 +295,8 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
             <div>
               <p>{banner}</p>
               <p className="mt-0.5 font-mono text-xs opacity-80">
-                조회 {time(v.entry.at)} · {v.entry.from}–{v.entry.to}줄 · 조회 리비전 {short(v.entry.revision)}
-                {r && ` · 지금 리비전 ${short(r.revision)}`}
+                조회 {time(v.entry.at)} · {v.entry.from}–{v.entry.to}줄 · 읽은 버전 {short(v.entry.revision)}
+                {r && ` · 지금 버전 ${short(r.revision)}`}
               </p>
             </div>
           </div>
@@ -348,7 +349,8 @@ function LineBox({ lines, read }: { lines: { n: number; text: string; cut?: true
 
 function Register({ error }: { error: string | null }) {
   return (
-    <div className="mx-auto max-w-2xl p-4 sm:p-8">
+    <div className="mx-auto max-w-2xl px-4 pb-16 pt-8 sm:px-12 sm:pt-12">
+      <p className="mb-1 text-sm text-muted-foreground">자료</p>
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">프로젝트를 먼저 등록해 주세요</h1>
       {error && <p className="mt-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{error}</p>}
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
@@ -373,7 +375,7 @@ function Register({ error }: { error: string | null }) {
         </div>
         <pre className="mt-2 overflow-auto rounded bg-muted/60 p-3 font-mono text-xs">{"npm run build\nclaude mcp add refind-docs -- node <web 폴더>/build/server/mcp.js"}</pre>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          도구는 search_docs(검색)와 read_lines(줄 읽기) 두 개예요. Claude가 읽은 시각·문서·리비전·줄 범위가 이 화면에 나타나고, 본문과 질문은 기록하지 않아요.
+          도구는 search_docs(검색)와 read_lines(줄 읽기) 두 개예요. Claude가 읽은 언제 어느 문서의 몇 줄을 읽었는지가 이 화면에 나타나고, 본문과 질문은 기록하지 않아요.
         </p>
       </div>
     </div>

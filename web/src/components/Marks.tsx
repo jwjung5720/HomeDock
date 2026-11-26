@@ -1,5 +1,5 @@
 // "밑줄 친 부분의 변경점": saved passages, and what happened to them when the document changed.
-import { Check, FilePenLine, History, Trash2 } from "lucide-react";
+import { Check, FilePenLine, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { diffWords, sides, type DiffPart } from "../../shared/diff.ts";
 import type { MarkChange, SavedMark } from "../../shared/types.ts";
@@ -82,8 +82,7 @@ export function MarkList({
 
   return (
     <section aria-label="저장한 구절">
-      <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground">
-        <History className="h-3 w-3" />
+      <div className="mb-1.5 flex items-center gap-1 text-xs font-medium text-muted-foreground">
         저장한 구절
         {changed > 0 && <span className="ml-1 rounded bg-hl/50 px-1.5 py-px font-medium text-foreground">바뀜 {changed}</span>}
       </div>

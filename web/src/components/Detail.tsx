@@ -1,4 +1,4 @@
-import { Orbit, ArrowLeft, Calendar, CalendarPlus, ExternalLink, FileText, HardDrive, Loader2, Tag, TriangleAlert } from "lucide-react";
+import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { highlightAll } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
@@ -270,8 +270,8 @@ export default function Detail({
             ))}
           {d.kind === "file" && <p className="text-sm text-muted-foreground">이 형식은 아직 미리 볼 수 없어요. ‘원본 열기’로 열어 보세요.</p>}
           {d.kind === "text" && (
-            <div ref={textRef} className={`scroll-thin relative h-full w-full max-w-2xl overflow-auto whitespace-pre-wrap rounded-lg bg-card text-base leading-7 shadow-sm ring-1 ring-black/10 ${split ? "p-6" : "p-4"}`}>
-              <Segs segs={segs} />
+            <div ref={textRef} className={`scroll-thin relative h-full w-full overflow-auto whitespace-pre-wrap text-base leading-8 ${split ? "px-12 py-10" : "px-4 py-4"}`}>
+              <div className="mx-auto max-w-[720px]"><Segs segs={segs} /></div>
             </div>
           )}
         </>
@@ -292,24 +292,45 @@ export default function Detail({
           )}
         </div>
       )}
+      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-sm">
+        <dt className="text-muted-foreground">날짜</dt>
+        <dd title={new Date(d.createdAt).toLocaleString("ko-KR")}>{fmtDate(d.createdAt)} {d.where.type === "nas" ? "수정" : "넣음"}</dd>
+        <dt className="text-muted-foreground">종류</dt>
+        <dd>{KIND[d.kind].label}{d.kind === "pdf" && pages > 1 ? ` · ${pages}쪽` : ""}</dd>
+        <dt className="text-muted-foreground">있는 곳</dt>
+        <dd className="min-w-0">
+          <Source item={d} className="max-w-full" />
+          <span className="mt-0.5 block break-all text-xs text-muted-foreground">{d.where.detail}{d.where.type === "nas" ? " · 읽기 전용" : ""}</span>
+        </dd>
+        {d.fileName && d.fileName !== d.title && (
+          <>
+            <dt className="text-muted-foreground">파일 이름</dt>
+            <dd className="break-all">{d.fileName}</dd>
+          </>
+        )}
+        {d.tags.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">태그</dt>
+            <dd className="flex flex-wrap gap-1">
+              {d.tags.map((t) => (
+                <span key={t.name} className="rounded-sm bg-muted px-1.5 text-xs leading-5">{t.name}</span>
+              ))}
+            </dd>
+          </>
+        )}
+      </dl>
+      {d.summary && (
+        <div>
+          <div className="mb-1.5 text-xs font-medium text-muted-foreground">요약</div>
+          <p className="text-sm leading-relaxed">{d.summary}</p>
+        </div>
+      )}
       {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
       <MakeTodo id={d.id} title={d.title} />
       {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
-      <div>
-        <div className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground">정보</div>
-        <div className="space-y-3.5">
-          <Row icon={<Calendar className="h-4 w-4" />} a={`${fmtDate(d.createdAt)} ${d.where.type === "nas" ? "수정" : "넣음"}`} b={new Date(d.createdAt).toLocaleString("ko-KR")} />
-          <Row icon={<FileText className="h-4 w-4" />} a={KIND[d.kind].label + (d.kind === "pdf" && pages > 1 ? ` · ${pages}쪽` : "")} b={d.fileName || d.url || "—"} />
-          <Row icon={<HardDrive className="h-4 w-4" />} a={<Source item={d} />} b={d.where.detail + (d.where.type === "nas" ? " · 읽기 전용" : "")} />
-        </div>
-      </div>
-      <div>
-        <div className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">AI 요약</div>
-        <p className="text-sm leading-relaxed text-muted-foreground">{d.summary || "AI 연결 전이라 요약이 없어요"}</p>
-      </div>
       {d.kind !== "text" && (
         <div>
-          <div className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">{d.textSource ? SOURCE_LABEL[d.textSource] : "읽어낸 글자"}</div>
+          <div className="mb-1.5 text-xs font-medium text-muted-foreground">{d.textSource ? SOURCE_LABEL[d.textSource] : "읽어낸 글자"}</div>
           {d.text ? (
             <div ref={textRef} className="scroll-thin relative max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-sm leading-6">
               <Segs segs={segs} />
@@ -352,31 +373,15 @@ export default function Detail({
       )}
       {d && split && (
         <div className="flex min-h-0 flex-1">
-          <div className="relative flex min-w-0 flex-1 items-center justify-center bg-page p-6 xl:p-8">{viewer}</div>
+          <div className={`relative flex min-w-0 flex-1 items-center justify-center ${d.kind === "text" ? "bg-background" : "bg-page p-6 xl:p-8"}`}>{viewer}</div>
           <aside className="scroll-thin w-[380px] shrink-0 overflow-auto border-l border-border">
             <div className="space-y-6 p-5">
               <div>
-                <h2 className="break-keep text-lg font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]">{d.title}</h2>
-                {!long && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {d.tags.length ? (
-                      d.tags.map((t) => (
-                        <span key={t.name} className="rounded border border-border px-1.5 py-0.5 text-xs">
-                          {t.name}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded border border-dashed border-border px-1.5 py-0.5 text-xs text-muted-foreground">
-                        <Tag className="h-3 w-3" />
-                        AI 분류 · 연결 전
-                      </span>
-                    )}
-                  </div>
-                )}
+                <h2 className="break-keep text-xl font-bold leading-snug tracking-tight [overflow-wrap:anywhere]">{d.title}</h2>
               </div>
               {hasPlace && <div className="space-y-3">{place_(false)}</div>}
               <details open={!long} onToggle={(e) => setToolsOpen(e.currentTarget.open)}>
-                <summary className="cursor-pointer text-sm text-muted-foreground">자료 정보와 도구{long ? ` · 긴 ${d.kind === "pdf" ? "PDF" : "문서"}라 접어 뒀어요` : ""}</summary>
+                <summary className="cursor-pointer text-sm text-muted-foreground">자료 정보와 도구</summary>
                 <div className="pt-4">{tools}</div>
               </details>
             </div>
@@ -386,7 +391,7 @@ export default function Detail({
       {d && !split && (
         <>
           {hasPlace && <div className="scroll-thin max-h-[38%] shrink-0 space-y-2 overflow-auto border-b border-border bg-background px-3 py-2.5" data-place-bar>{place_(true)}</div>}
-          <div className={`relative flex min-h-0 flex-1 items-center justify-center bg-page ${d.kind === "pdf" || d.kind === "text" ? "p-1.5 sm:p-3" : "p-4"}`}>{viewer}</div>
+          <div className={`relative flex min-h-0 flex-1 items-center justify-center ${d.kind === "text" ? "bg-background" : d.kind === "pdf" ? "bg-page p-1.5 sm:p-3" : "bg-page p-4"}`}>{viewer}</div>
           <details onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="shrink-0 border-t border-border bg-background">
             <summary className="cursor-pointer px-4 py-2.5 text-sm text-muted-foreground">
               자료 정보와 도구
@@ -396,18 +401,6 @@ export default function Detail({
           </details>
         </>
       )}
-    </div>
-  );
-}
-
-function Row({ icon, a, b }: { icon: React.ReactNode; a: React.ReactNode; b: string }) {
-  return (
-    <div className="flex gap-3">
-      <span className="mt-0.5 text-muted-foreground">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-sm">{a}</div>
-        <div className="break-all text-xs leading-relaxed text-muted-foreground">{b}</div>
-      </div>
     </div>
   );
 }
@@ -467,9 +460,8 @@ function RelatedDocs({ id, onCompare }: { id: string; onCompare: (other: string)
   if (!rel?.length) return null;
   return (
     <section aria-label="이어진 자료">
-      <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground">
-        <Orbit className="h-3 w-3" />
-        지도에서 이어진 자료
+      <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+        비슷한 자료
       </div>
       <div className="space-y-0.5">
         {rel.map((r) => (
@@ -480,7 +472,7 @@ function RelatedDocs({ id, onCompare }: { id: string; onCompare: (other: string)
             title={r.type === "same" ? "같은 파일" : "어떤 문단이 비슷한지 보기"}
           >
             <span className="min-w-0 flex-1 truncate">{r.node.title}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{r.type === "same" ? "같은 파일" : `비슷한 글 ${r.score} · 근거`}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{r.type === "same" ? "같은 파일" : `${Math.round(r.score * 100)}% 비슷 · 비교`}</span>
           </button>
         ))}
       </div>

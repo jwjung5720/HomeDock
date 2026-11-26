@@ -50,9 +50,9 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="넣기" className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="자료 넣기" className="w-full max-w-md rounded-lg border border-border bg-card p-5 shadow-2xl">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold">넣기</h2>
+          <h2 className="text-base font-semibold">자료 넣기</h2>
           <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent" aria-label="닫기">
             <X className="h-4 w-4" />
           </button>

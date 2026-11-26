@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
+import { BookOpen, CalendarDays, LayoutGrid, List, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
@@ -19,7 +19,7 @@ import Detail from "./components/Detail.tsx";
 import Compare from "./components/Compare.tsx";
 import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
-import ResultCard, { ResultRow } from "./components/ResultCard.tsx";
+import ResultCard, { ItemTable, ResultRow } from "./components/ResultCard.tsx";
 import { KIND, useMedia } from "./components/ui.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
@@ -104,6 +104,19 @@ export default function App() {
     }
   });
   const [drawer, setDrawer] = useState(false);
+  const [gallery, setGallery] = useState(() => {
+    try {
+      return localStorage.getItem("refind-all-view") === "gallery";
+    } catch {
+      return false;
+    }
+  });
+  const pickLayout = (g: boolean) => {
+    setGallery(g);
+    try {
+      localStorage.setItem("refind-all-view", g ? "gallery" : "table");
+    } catch {}
+  };
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
   const qRef = useRef<HTMLInputElement>(null);
   const [hint, setHint] = useState<OpenHint | null>(null);
@@ -531,23 +544,29 @@ export default function App() {
           ) : view === "home" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={() => navigate("notes")} creating={creating} />
           ) : (
-          <div className="mx-auto max-w-6xl p-4 sm:p-6">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{q || "최근 넣은 것"}</h1>
-              {items && (
-                <span className="text-sm text-muted-foreground">
-                  {q ? `원본 ${shown.length}개` : `${shown.length}개`}
-                  {kind && ` · ${KIND[kind].label}만`}
-                </span>
-              )}
+          <div className={`mx-auto px-4 pb-16 pt-8 sm:px-12 sm:pt-12 ${q ? "max-w-[900px]" : "max-w-6xl"}`}>
+            <p className="text-sm text-muted-foreground">{q ? "검색" : "자료"}</p>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{q ? <button onClick={() => setSearching(true)} title="검색어 바꾸기" className="text-left hover:text-primary">{q}</button> : "모든 자료"}</h1>
             </div>
-            <div role="group" aria-label="종류" className="mt-4 flex flex-wrap gap-1.5">
+            <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            <div role="group" aria-label="종류" className="flex flex-wrap gap-1.5">
               {([null, "image", "pdf", "text", "link"] as (Kind | null)[]).map((k) => (
                 <button key={k ?? "all"} onClick={() => setKind(k)} aria-pressed={kind === k} className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm ${kind === k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
                   {k ? KIND[k].label : "전체"}
                   <span className="text-xs tabular-nums opacity-70">{k ? counts[k] || 0 : (items || []).length}</span>
                 </button>
               ))}
+            </div>
+            {!q && (
+              <div role="radiogroup" aria-label="보기" className="ml-auto flex rounded bg-muted p-0.5">
+                {([[false, "표", List], [true, "갤러리", LayoutGrid]] as const).map(([g, label, I]) => (
+                  <button key={label} role="radio" aria-checked={gallery === g} title={label} aria-label={label} onClick={() => pickLayout(g)} className={`grid h-6 w-7 place-items-center rounded-sm ${gallery === g ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+                    <I className="h-4 w-4" />
+                  </button>
+                ))}
+              </div>
+            )}
             </div>
             {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
             {q && <NoteHits q={q} onOpen={openNote} />}
@@ -575,12 +594,18 @@ export default function App() {
                 )}
               </div>
             )}
+            {!!shown.length && q && <h2 className="mt-8 border-b border-border pb-2 text-sm font-semibold text-muted-foreground">자료 {shown.length}</h2>}
             {!!shown.length && q && (
-              <div className="mt-5 max-w-3xl space-y-2.5" aria-label="검색 결과">
+              <div className="-mx-2 mt-1 sm:-mx-3" aria-label="검색 결과">
                 {shown.map(resultRow)}
               </div>
             )}
-            {!!shown.length && !q && (
+            {!!shown.length && !q && !gallery && (
+              <div className="mt-4">
+                <ItemTable items={shown} onOpen={(it) => openItem(it.id)} />
+              </div>
+            )}
+            {!!shown.length && !q && gallery && (
               <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {shown.map((it) => (
                   <ResultCard key={it.id} item={it} onOpen={() => openItem(it.id)} />

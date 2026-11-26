@@ -95,7 +95,7 @@ export function toItem(b: any, query = "", processing = false): Item {
     where:
       kind === "link"
         ? { type: "web", label: site || "웹", detail: c.url || "", state: "ok" }
-        : { type: "stored", label: "이 PC에서 넣음", detail: "Karakeep에 보관된 사본", state: "ok" },
+        : { type: "stored", label: "이 PC에서 넣음", detail: "ReFind 저장소에 보관된 사본", state: "ok" },
   };
 }
 

@@ -92,9 +92,9 @@ export default function Sentence({ q, onPick }: { q: string; onPick: (p: Place) 
   };
 
   return (
-    <div className="mx-auto max-w-4xl p-4 sm:p-6" ref={box} onKeyDown={move}>
-      <div className="text-xs font-medium text-muted-foreground">문장으로 찾기</div>
-      <h1 className="mt-1 line-clamp-3 whitespace-pre-line text-lg font-semibold leading-snug tracking-tight sm:text-xl">{q}</h1>
+    <div className="mx-auto max-w-[900px] px-4 pb-16 pt-8 sm:px-12 sm:pt-12" ref={box} onKeyDown={move}>
+      <p className="text-sm text-muted-foreground">문장 그대로 찾기</p>
+      <h1 className="mt-1 line-clamp-3 whitespace-pre-line text-xl font-bold leading-snug tracking-tight">{q}</h1>
       {!r && !err && (
         <div className="grid place-items-center py-20 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" />
@@ -109,13 +109,13 @@ export default function Sentence({ q, onPick }: { q: string; onPick: (p: Place) 
               <span className="ml-2 hidden sm:inline">↑↓로 고르고 Enter로 열어요</span>
             </p>
           ) : busy ? null : r.next ? (
-            <p>지금까지 확인한 문서에는 이 문장이 없어요. 아직 확인하지 않은 후보가 남아 있어요.</p>
+            <p>지금까지 확인한 문서에는 이 문장이 없어요. 아직 살펴보지 않은 문서가 남아 있어요.</p>
           ) : (
             <p>이 문장이 그대로 나오는 곳이 없어요 (0곳). 띄어쓰기는 달라도 찾지만, 글자가 다르면 못 찾아요.</p>
           )}
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" aria-live="polite">
             <span>
-              후보 문서 {r.checked.size}건 확인{!r.next && !busy ? " · 모두 확인함" : ""}
+              {!r.next && !busy ? `문서 ${r.checked.size}개를 모두 살펴봤어요` : `문서 ${r.checked.size}개 살펴봄`}
             </span>
             {busy && (
               <span className="inline-flex items-center gap-1">
@@ -124,7 +124,7 @@ export default function Sentence({ q, onPick }: { q: string; onPick: (p: Place) 
             )}
             {!busy && r.next && (
               <button onClick={() => check(q, r.next, r)} className="rounded border border-border px-2 py-0.5 font-medium text-foreground hover:bg-accent/60">
-                남은 후보 계속 확인
+                남은 문서 계속 살펴보기
               </button>
             )}
           </p>

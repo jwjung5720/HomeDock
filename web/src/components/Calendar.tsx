@@ -80,7 +80,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
         onClick={() => setDay(d)}
         aria-label={`${md(d)}, 할 일 ${list.length}개${dayDocs[d] ? `, 자료 ${dayDocs[d].length}개` : ""}`}
         aria-pressed={on}
-        className={`flex min-h-[52px] flex-col gap-1 bg-card p-1.5 text-left sm:min-h-[96px] sm:p-2 ${on ? "ring-2 ring-inset ring-foreground" : "hover:bg-accent/50"}`}
+        className={`flex min-h-[52px] flex-col gap-1 bg-card p-1.5 text-left sm:min-h-[96px] sm:p-2 ${on ? "bg-primary/5 ring-1 ring-inset ring-primary/50" : "hover:bg-accent/50"}`}
       >
         <span className="flex w-full items-center justify-between">
           <span className={`grid h-6 w-6 place-items-center rounded-full text-xs tabular-nums ${d === today ? "bg-primary font-semibold text-primary-foreground" : d < today ? "text-muted-foreground" : ""}`}>{n}</span>
@@ -112,7 +112,8 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
   for (let i = 0; i < tail; i++) cells.push(<div key={"t" + i} className="bg-page" />);
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-12 sm:pt-12">
+      <p className="mb-1 text-sm text-muted-foreground">자료</p>
       {err && <p className="mb-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">
@@ -132,7 +133,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
               </button>
             </div>
           </div>
-          <div className="mt-4 overflow-hidden rounded-xl border border-border bg-border shadow-sm">
+          <div className="mt-4 overflow-hidden rounded-xl border border-border bg-border">
             <div className="grid grid-cols-7 gap-px">
               {[...W].map((w) => (
                 <div key={w} className="bg-card py-2 text-center text-xs font-medium text-muted-foreground">
@@ -192,7 +193,7 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
   const act = (p: Promise<unknown>) => p.then(onChange, (e) => setErr(e.message));
 
   return (
-    <section className="rounded-xl border border-border bg-card shadow-sm">
+    <section className="rounded-lg border border-border bg-card">
       <div className="flex items-baseline gap-2 px-5 pt-5">
         <h2 className="text-lg font-semibold tracking-tight">{day === today ? "오늘" : md(day)}</h2>
         <span className="text-sm text-muted-foreground">
@@ -207,7 +208,7 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
             <div className="flex items-start gap-3">
               <button
                 onClick={() => act(todosApi.update(t.id, { done: !t.done }))}
-                className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-[1.5px] ${t.done ? "border-foreground bg-foreground text-background" : "border-muted-foreground/60 hover:border-foreground"}`}
+                className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-sm border ${t.done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-foreground"}`}
                 aria-label={t.done ? `${t.title} 안 한 걸로` : `${t.title} 했어요`}
               >
                 {t.done && <Check className="h-3 w-3" />}
@@ -336,20 +337,22 @@ function Before({ todo, onOpen }: { todo: Todo; onOpen: (id: string) => void }) 
 
 function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; onChange: () => void; onOpen: (id: string) => void; setDay: (d: string) => void }) {
   const [err, setErr] = useState("");
+  const [all, setAll] = useState(false);
   const resolve = (id: number, accept: boolean, date: string) =>
     todosApi.resolve(id, accept).then(() => {
       if (accept) setDay(date);
       onChange();
     }, (e) => setErr(e.message));
+  const shown = all ? sugs : sugs.slice(0, 3);
   return (
-    <section className="rounded-xl border border-dashed border-border bg-card/60 p-4">
+    <section className="rounded-lg border border-border p-4">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
         <Sparkles className="h-4 w-4" />
         자료에서 찾은 할 일 <span className="font-normal text-muted-foreground">{sugs.length}</span>
       </h2>
       <p className="mt-0.5 text-xs text-muted-foreground">넣은 자료 속 날짜와 ‘마감·발표·제출’ 같은 말로 찾았어요. 추가해야 캘린더에 들어가요.</p>
       <div className="mt-2 divide-y divide-border">
-        {sugs.map((s) => (
+        {shown.map((s) => (
           <div key={s.id} className="py-2.5">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
@@ -366,7 +369,7 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
                 </div>
                 <p className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground/80">“{s.snippet}”</p>
               </div>
-              <button onClick={() => resolve(s.id, true, s.date)} className="h-7 shrink-0 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground">
+              <button onClick={() => resolve(s.id, true, s.date)} className="h-7 shrink-0 rounded px-2 text-xs font-medium text-primary hover:bg-primary/10">
                 추가
               </button>
               <button onClick={() => resolve(s.id, false, s.date)} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent" aria-label={`${s.title} 무시`}>
@@ -376,6 +379,11 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
           </div>
         ))}
       </div>
+      {sugs.length > 3 && (
+        <button onClick={() => setAll((a) => !a)} className="mt-1 text-xs text-muted-foreground hover:text-foreground">
+          {all ? "접기" : `${sugs.length - 3}개 더 보기`}
+        </button>
+      )}
       {err && <p className="mt-2 text-xs text-bad">{err}</p>}
     </section>
   );
