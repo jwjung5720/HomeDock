@@ -4,18 +4,32 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { KIND } from "./ui.tsx";
+import { KIND, useMedia } from "./ui.tsx";
 import { titleKey } from "../../shared/distinguish.ts";
 
-const COLORS = ["#6edcbc", "#84acff", "#ffae83", "#bb9cff", "#f2cf7b", "#68cce8", "#f28cc1", "#a5d57a"];
+type NodeKind = MapNode["kind"];
+// colour = what kind of thing it is (where it lives is already shown by the group it sits in)
+const KIND_COLOR: Record<"light" | "dark", Record<NodeKind, string>> = {
+  light: { pdf: "#c4443f", image: "#d9730d", text: "#448361", link: "#9065b0", file: "#8a8884", note: "#1b74cb" },
+  dark: { pdf: "#e06c66", image: "#e89a4f", text: "#6aa786", link: "#b08fd0", file: "#a5a3a0", note: "#529cca" },
+};
+const kindName = (k: NodeKind) => (k === "note" ? "메모" : KIND[k].label);
+/** "211 80% 45%" (a CSS token) → a colour three.js understands */
+const token = (name: string) => {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/);
+  return v.length === 3 ? `hsl(${v[0]}, ${v[1]}, ${v[2]})` : "#888";
+};
+const strength = (l: MapLink) => (l.type === "same" ? 1 : l.type === "evidence" ? 0.9 : l.score);
+const why = (l: MapLink) => (l.type === "same" ? "같은 파일" : l.type === "evidence" ? "메모 근거" : `${Math.round(l.score * 100)}% 비슷`);
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
 
 function mapLayout(data: MapData) {
   const groups = new Map(data.groups.map((group, i) => [group.id, {
     center: new THREE.Vector3(),
-    color: COLORS[i % COLORS.length],
-    radius: Math.max(0.9, Math.sqrt(group.count) * 0.33 + 0.45),
+    count: group.count,
+    order: i,
+    radius: Math.max(0.9, Math.sqrt(group.count) * 0.42 + 0.45),
   }]));
   const columns = Math.ceil(Math.sqrt(groups.size));
   const rows = Math.ceil(groups.size / columns);
@@ -41,7 +55,7 @@ function mapLayout(data: MapData) {
     const i = order.get(node.group) ?? 0;
     order.set(node.group, i + 1);
     const angle = i * GOLDEN_ANGLE;
-    const distance = Math.sqrt(i) * 0.33;
+    const distance = Math.sqrt(i) * 0.42;
     const height = 0.22 + ((i * 7) % 5) * Math.min(0.24, group.radius * 0.18);
     positions.set(node.id, group.center.clone().add(new THREE.Vector3(Math.cos(angle) * distance, height, Math.sin(angle) * distance)));
   }
@@ -69,6 +83,7 @@ type Viewport = {
   lines: (visible: boolean) => void;
   frameLinks: () => void;
   back: () => void;
+  hover: (id: string | null) => void;
 };
 
 type ViewState = {
@@ -81,6 +96,7 @@ type ViewState = {
 };
 
 export default function MapView({ data, selected, onOpen, onCompare }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void }) {
+  const dark = useMedia("(prefers-color-scheme: dark)");
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const viewport = useRef<Viewport | null>(null);
@@ -112,7 +128,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   const related = (id ? connections.get(id) ?? [] : []).map((link) => ({
     link,
     node: byId.get(link.a === id ? link.b : link.a),
-  })).filter((entry): entry is { link: MapLink; node: MapNode } => !!entry.node);
+  })).filter((entry): entry is { link: MapLink; node: MapNode } => !!entry.node).sort((a, b) => strength(b.link) - strength(a.link));
+  const kindCounts = useMemo(() => data.nodes.reduce<Record<string, number>>((acc, n) => ((acc[n.kind] = (acc[n.kind] || 0) + 1), acc), {}), [data]);
   // names that occur more than once among the selected document and its connections
   const alike = new Set<string>();
   {
@@ -157,54 +174,95 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     controls.dampingFactor = 0.16;
     controls.minPolarAngle = 0.12;
     controls.maxPolarAngle = Math.PI * 0.47;
-    controls.minDistance = 0.8;
+    controls.minDistance = 1.6;
     controls.maxDistance = span * 8;
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x404778, 1.7));
-    const keyLight = new THREE.DirectionalLight(0xfff3da, 1.8);
+    // colours follow the app theme: a pale room in light mode, the app's dark grey in dark mode
+    const theme = dark ? "dark" : "light";
+    const bg = new THREE.Color(token("--page"));
+    const muted = new THREE.Color(token("--muted-foreground"));
+    const primary = new THREE.Color(token("--primary"));
+    const fg = new THREE.Color(token("--foreground"));
+    // depth: far dots and lines fade into the background (adjusted to the camera distance every frame)
+    scene.fog = new THREE.Fog(bg, 4, 30);
+    scene.add(new THREE.HemisphereLight(0xffffff, dark ? 0x222222 : 0xb9b6ae, dark ? 1.5 : 2.1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, dark ? 1.4 : 1.2);
     keyLight.position.set(-3, 7, 5);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x85aaff, 1.1);
-    rimLight.position.set(2, 1, -5);
-    scene.add(rimLight);
-    const pointGeo = new THREE.SphereGeometry(0.14, 18, 12);
-    const pointMat = new THREE.MeshStandardMaterial({ roughness: 0.46, metalness: 0.14 });
+    const floorY = Math.min(...[...groups.values()].map((g) => g.center.y)) - 0.35;
+    const grid = new THREE.GridHelper(span * 4.5, Math.round(span * 4.5 / 0.6), muted, muted);
+    const gridMat = grid.material as THREE.LineBasicMaterial;
+    gridMat.transparent = true;
+    gridMat.opacity = dark ? 0.08 : 0.14;
+    gridMat.depthWrite = false;
+    grid.position.y = floorY;
+    scene.add(grid);
+    // a few faint stars, dark mode only
+    let stars: THREE.Points | null = null;
+    if (dark) {
+      const pts: number[] = [];
+      for (let i = 0; i < 260; i++) {
+        const t = i * 2.39996, u = ((i * 7919) % 1000) / 1000;
+        const r = span * (5 + u * 4);
+        pts.push(Math.cos(t) * r * Math.sqrt(1 - (u * 2 - 1) ** 2), (u * 2 - 1) * r * 0.6 + span, Math.sin(t) * r * Math.sqrt(1 - (u * 2 - 1) ** 2));
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+      stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.35, fog: false }));
+      scene.add(stars);
+    }
+    const degree = new Map(nodes.map((n) => [n.id, new Set((connections.get(n.id) ?? []).map((l) => (l.a === n.id ? l.b : l.a))).size]));
+    const baseScale = (id: string) => 0.85 + Math.min(0.8, Math.sqrt(degree.get(id) ?? 0) * 0.3);
+    const pointGeo = new THREE.SphereGeometry(0.075, 20, 14);
+    const pointMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 });
     const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);
     mesh.frustumCulled = false;
     scene.add(mesh);
-    const orbit = new THREE.RingGeometry(0.98, 1, 72);
+    // dark mode: a soft glow around each dot
+    const glow = dark ? new THREE.InstancedMesh(pointGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }), nodes.length) : null;
+    if (glow) {
+      glow.frustumCulled = false;
+      scene.add(glow);
+    }
+    // each place is one faint circle on its level, with thin stems from the dots down to it
+    const orbit = new THREE.RingGeometry(0.985, 1, 96);
     orbit.rotateX(-Math.PI / 2);
     const groupsVisuals = [...groups].map(([id, group]) => {
-      const material = new THREE.MeshBasicMaterial({ color: group.color, opacity: 0.38, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      const rings = new THREE.Group();
-      for (const radius of [1, 0.72]) {
-        const ring = new THREE.Mesh(orbit, material);
-        ring.scale.setScalar(group.radius * radius);
-        ring.position.y = radius === 1 ? 0 : -0.17;
-        rings.add(ring);
-      }
-      rings.position.copy(group.center);
-      scene.add(rings);
+      const material = new THREE.MeshBasicMaterial({ color: muted, opacity: 0.3, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(orbit, material);
+      ring.scale.setScalar(group.radius);
+      ring.position.copy(group.center);
+      scene.add(ring);
       const stems = nodes.filter((node) => node.group === id).flatMap((node) => {
         const point = positions.get(node.id)!;
         return [point, new THREE.Vector3(point.x, group.center.y, point.z)];
       });
       const geometry = new THREE.BufferGeometry().setFromPoints(stems);
-      const stemMaterial = new THREE.LineBasicMaterial({ color: group.color, opacity: 0.33, transparent: true, depthWrite: false });
+      const stemMaterial = new THREE.LineBasicMaterial({ color: muted, opacity: 0.18, transparent: true, depthWrite: false });
       scene.add(new THREE.LineSegments(geometry, stemMaterial));
       return { id, material, stemMaterial, geometry };
     });
     const pointsFor = (links: MapLink[]) => links.flatMap((link) => [positions.get(link.a)!, positions.get(link.b)!]);
+    // all ties, very faint; the selected item's ties drawn by kind: same file solid, similar text dashed, memo evidence blue
     const faint = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(pointsFor(validLinks)),
-      new THREE.LineBasicMaterial({ color: 0x94a9d2, opacity: 0.34, transparent: true }),
+      new THREE.LineBasicMaterial({ color: muted, opacity: dark ? 0.22 : 0.2, transparent: true, depthWrite: false }),
     );
-    const strong = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xb7f2e5, opacity: 0.92, transparent: true }));
-    strong.frustumCulled = false;
-    scene.add(faint, strong);
-    const colors = nodes.map((node) => new THREE.Color(groups.get(node.group)!.color));
-    const neutral = new THREE.Color(0x526281);
+    const strongSame = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: fg, opacity: 0.75, transparent: true }));
+    const strongSimilar = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: fg, opacity: 0.6, transparent: true, dashSize: 0.09, gapSize: 0.07 }));
+    const strongEvidence = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: primary, opacity: 0.95, transparent: true }));
+    const strongs = [strongSame, strongSimilar, strongEvidence];
+    for (const l of strongs) l.frustumCulled = false;
+    scene.add(faint, ...strongs);
+    // a ring that always faces the camera marks the selected dot (instead of blowing the dot up)
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.142, 64), new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.95, depthTest: false, fog: false }));
+    halo.renderOrder = 10;
+    halo.visible = false;
+    scene.add(halo);
+    const palette = KIND_COLOR[theme];
+    const colors = nodes.map((node) => new THREE.Color(palette[node.kind] ?? palette.file));
+    const neutral = muted.clone().lerp(bg, dark ? 0.45 : 0.35);
     const matrix = new THREE.Matrix4();
 
     let activeGroup: string | null = null;
@@ -219,28 +277,45 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
 
     const paint = () => {
       dirty = true;
-      faint.visible = lines && !activeId && !activeGroup && !searchMatches;
-      strong.visible = lines && !!activeId;
+      faint.visible = lines && !activeId && !searchMatches;
+      (faint.material as THREE.LineBasicMaterial).opacity = activeGroup ? 0.08 : dark ? 0.22 : 0.2;
+      for (const l of strongs) l.visible = lines && !!activeId;
       for (const visual of groupsVisuals) {
-        const focused = !activeGroup || activeGroup === visual.id;
-        visual.material.opacity = focused ? 0.38 : 0.09;
-        visual.stemMaterial.opacity = focused ? 0.33 : 0.07;
+        const focused = activeGroup === visual.id;
+        visual.material.color.copy(focused ? primary : muted);
+        visual.material.opacity = focused ? 0.6 : activeGroup ? 0.1 : 0.3;
+        visual.stemMaterial.opacity = !activeGroup || focused ? 0.18 : 0.05;
       }
       nodes.forEach((node, i) => {
         const shown = selectable(node);
-        const scale = node.id === activeId ? 2.5 : node.id === hotId ? 1.75 : neighbors.has(node.id) ? 1.45 : shown ? 1 : 0.38;
-        mesh.setMatrixAt(i, matrix.makeScale(scale, scale, scale).setPosition(positions.get(node.id)!));
+        const k = baseScale(node.id);
+        const scale = k * (node.id === activeId ? 1.45 : node.id === hotId ? 1.3 : neighbors.has(node.id) ? 1.15 : shown ? 1 : 0.6);
+        const p = positions.get(node.id)!;
+        mesh.setMatrixAt(i, matrix.makeScale(scale, scale, scale).setPosition(p));
         mesh.setColorAt(i, shown ? colors[i] : neutral);
+        if (glow) {
+          glow.setMatrixAt(i, matrix.makeScale(scale * 1.7, scale * 1.7, scale * 1.7).setPosition(p));
+          glow.setColorAt(i, shown ? colors[i] : bg);
+        }
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (glow) {
+        glow.instanceMatrix.needsUpdate = true;
+        if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
+      }
+      halo.visible = !!activeId && positions.has(activeId);
+      if (activeId && positions.has(activeId)) {
+        halo.position.copy(positions.get(activeId)!);
+        halo.scale.setScalar(baseScale(activeId) * 1.45);
+      }
     };
 
     let width = 1, height = 1;
     let flight: { from: THREE.Vector3; to: THREE.Vector3; targetFrom: THREE.Vector3; targetTo: THREE.Vector3; start: number } | null = null;
     let fitted = true;
-    const direction = new THREE.Vector3(0.24, 0.57, 1).normalize();
-    const overviewDistance = () => span * 2.38 / Math.min(1, camera.aspect);
+    const direction = new THREE.Vector3(0.3, 0.78, 1).normalize(); // from above at an angle: fewer lines cross
+    const overviewDistance = () => span * (camera.aspect < 1 ? 2.38 : 1.85) / Math.min(1, camera.aspect);
     const animateTo = (target: THREE.Vector3, destination: THREE.Vector3) => {
       if (reduceMotion) {
         camera.position.copy(destination);
@@ -274,8 +349,12 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       setId(nodeId);
       const edges = nodeId ? (connections.get(nodeId) ?? []).filter((link) => positions.has(link.a) && positions.has(link.b)) : [];
       neighbors = new Set(edges.map((link) => link.a === nodeId ? link.b : link.a));
-      strong.geometry.dispose();
-      strong.geometry = new THREE.BufferGeometry().setFromPoints(pointsFor(edges));
+      const byType = (t: MapLink["type"]) => edges.filter((l) => l.type === t);
+      ([["same", strongSame], ["similar", strongSimilar], ["evidence", strongEvidence]] as const).forEach(([t, line]) => {
+        line.geometry.dispose();
+        line.geometry = new THREE.BufferGeometry().setFromPoints(pointsFor(byType(t)));
+      });
+      strongSimilar.computeLineDistances();
       paint();
     };
     const choose = (nodeId: string | null, center = false) => {
@@ -288,7 +367,12 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           activeGroup = null;
           setGroup(null);
         }
-        move(positions.get(nodeId)!, center ? 2.7 : camera.position.distanceTo(controls.target));
+        if (center) {
+          // show the selected dot together with what it is tied to, from a comfortable distance
+          const pts = [nodeId, ...neighbors].map((id) => positions.get(id)!).filter(Boolean);
+          const sphere = new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere());
+          move(positions.get(nodeId)!, Math.max(4.2, (sphere.radius + 0.6) * 3 / Math.min(1, camera.aspect)));
+        } else move(positions.get(nodeId)!, camera.position.distanceTo(controls.target));
       }
       paint();
     };
@@ -332,13 +416,14 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       zoom,
       back,
       matches: (ids) => { searchMatches = ids; paint(); },
+      hover: (id) => { if (hotId !== id) { hotId = id; paint(); } },
       lines: (visible) => { lines = visible; paint(); },
       frameLinks: () => {
         if (!activeId || !neighbors.size) return;
         const bounds = new THREE.Box3().setFromPoints([activeId, ...neighbors].map((id) => positions.get(id)!));
         const sphere = bounds.getBoundingSphere(new THREE.Sphere());
         remember();
-        move(sphere.center, Math.max(2.7, (sphere.radius + 0.35) * 2.8 / Math.min(1, camera.aspect)));
+        move(sphere.center, Math.max(4.5, (sphere.radius + 0.5) * 2.9 / Math.min(1, camera.aspect)));
       },
     };
     const size = () => {
@@ -361,10 +446,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const groupButtons = [...groups].map(([groupId, g]) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[170px] truncate rounded-md border border-white/15 bg-[#111d31]/95 px-2.5 py-1.5 text-xs font-semibold text-slate-100 shadow-sm hover:bg-slate-700 focus-visible:outline-white";
-      b.style.borderLeft = "3px solid " + g.color;
-      b.textContent = groupId;
-      b.title = groupId;
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[220px] truncate rounded px-2 py-1 text-sm font-semibold text-foreground hover:bg-accent aria-pressed:bg-primary aria-pressed:text-primary-foreground [text-shadow:0_0_6px_hsl(var(--page)),0_0_2px_hsl(var(--page))] aria-pressed:[text-shadow:none]";
+      b.textContent = `${groupId} · ${g.count}개`;
+      b.title = `${groupId} · 자료 ${g.count}개`;
       b.dataset.mapGroup = groupId;
       b.onclick = () => chooseGroup(groupId === activeGroup ? null : groupId);
       labels.appendChild(b);
@@ -374,7 +458,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       const b = document.createElement("button");
       b.type = "button";
       b.hidden = true;
-      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[160px] truncate rounded-md border border-white/15 bg-[#172338]/95 px-2 py-1 text-xs text-slate-100 shadow-sm hover:bg-slate-700 focus-visible:outline-white";
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[200px] truncate rounded border border-border bg-background/90 px-1.5 py-0.5 text-foreground shadow-sm hover:border-primary aria-pressed:border-primary aria-pressed:font-semibold";
       labels.appendChild(b);
       return b;
     });
@@ -416,7 +500,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         b.hidden = !place(b, point.x - b.offsetWidth / 2, point.y - 24);
       }
       screenNodes = nodes.filter(selectable).map((node) => ({ node, ...project(positions.get(node.id)!) })).filter(inside);
-      const labelsToShow = screenNodes.filter(({ node }) => node.id === activeId || node.id === hotId || neighbors.has(node.id) || !!activeGroup || !!searchMatches || screenNodes.length <= 9);
+      // item names only where they help: the selected one, its neighbours, the one under the pointer, a chosen place or search
+      const labelsToShow = screenNodes.filter(({ node }) => node.id === activeId || node.id === hotId || neighbors.has(node.id) || !!activeGroup || !!searchMatches);
       labelsToShow.sort((a, b) => Number(b.node.id === activeId) - Number(a.node.id === activeId)
         || Number(b.node.id === hotId) - Number(a.node.id === hotId)
         || Number(neighbors.has(b.node.id)) - Number(neighbors.has(a.node.id)));
@@ -425,11 +510,18 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       for (const point of labelsToShow) {
         if (i >= maxLabels) break;
         const b = pool[i];
-        b.textContent = point.node.title;
-        b.title = point.node.title;
-        b.dataset.mapNode = point.node.id;
-        b.setAttribute("aria-pressed", String(point.node.id === activeId));
-        b.style.fontWeight = point.node.id === activeId ? "600" : "";
+        const n = point.node;
+        const link = activeId && n.id !== activeId ? (connections.get(n.id) ?? []).find((l) => l.a === activeId || l.b === activeId) : undefined;
+        // pointer: one line of context; a neighbour: why it is tied to the selected one
+        b.textContent = n.id === hotId && n.id !== activeId ? `${n.title} · ${link ? why(link) : `연결 ${degree.get(n.id) ?? 0}`} · ${n.kind === "note" ? "메모" : n.where.label}` : link ? `${n.title} · ${why(link)}` : n.title;
+        b.title = n.title;
+        b.dataset.mapNode = n.id;
+        b.setAttribute("aria-pressed", String(n.id === activeId));
+        // nearer names larger and stronger, farther ones smaller and fainter
+        const f = camera.position.distanceTo(controls.target) / Math.max(0.1, camera.position.distanceTo(positions.get(n.id)!));
+        b.style.fontSize = `${n.id === activeId ? 14 : Math.round(Math.max(11, Math.min(14, 12.5 * f)))}px`;
+        b.style.opacity = n.id === activeId || n.id === hotId ? "1" : String(Math.max(0.6, Math.min(1, f)));
+        b.style.maxWidth = n.id === hotId ? "320px" : "";
         b.onclick = () => choose(point.node.id);
         b.hidden = false;
         if (!place(b, point.x + 9, point.y - 11)) continue;
@@ -509,6 +601,10 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       }
       if (!controls.update() && !dirty) return;
       dirty = false;
+      const d = camera.position.distanceTo(controls.target);
+      (scene.fog as THREE.Fog).near = d * 0.75;
+      (scene.fog as THREE.Fog).far = d * 2.6;
+      halo.quaternion.copy(camera.quaternion);
       renderer.render(scene, camera);
       drawLabels();
     };
@@ -529,14 +625,28 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       });
       faint.geometry.dispose();
       faint.material.dispose();
-      strong.geometry.dispose();
-      strong.material.dispose();
+      for (const l of strongs) {
+        l.geometry.dispose();
+        (l.material as THREE.Material).dispose();
+      }
+      halo.geometry.dispose();
+      (halo.material as THREE.Material).dispose();
+      grid.geometry.dispose();
+      gridMat.dispose();
+      if (stars) {
+        stars.geometry.dispose();
+        (stars.material as THREE.Material).dispose();
+      }
+      if (glow) {
+        glow.dispose();
+        (glow.material as THREE.Material).dispose();
+      }
       renderer.dispose();
       canvas.remove();
       labels.replaceChildren();
       viewport.current = null;
     };
-  }, [data, layout, byId, connections]);
+  }, [data, layout, byId, connections, dark]);
 
   useEffect(() => {
     if (selected && byId.has(selected)) viewport.current?.node(selected, true);
@@ -564,18 +674,19 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     setSuggest(false);
     viewport.current?.node(id, true);
   };
-  const cameraButton = "grid h-10 w-10 place-items-center rounded-lg text-slate-100 hover:bg-slate-700 focus-visible:outline-white disabled:text-slate-500 disabled:hover:bg-transparent";
+  const cameraButton = "grid h-9 w-9 place-items-center rounded text-foreground hover:bg-accent disabled:text-muted-foreground/50 disabled:hover:bg-transparent";
+  const palette = KIND_COLOR[dark ? "dark" : "light"];
   return (
-    <section aria-label="3D 자료 지도" className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <section aria-label="3D 자료 지도" className="overflow-hidden rounded-lg border border-border bg-background">
       <div className="relative z-20 grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)_auto] sm:items-center">
         <div className="relative min-w-0" onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
         }}>
-          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <input value={query} onChange={(e) => { changeQuery(e.target.value); setSuggest(true); }} onFocus={() => setSuggest(true)} onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) jump(matches[0]);
             if (e.key === "Escape") setSuggest(false);
-          }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-10 text-sm outline-none focus:border-primary" />
+          }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-9 w-full rounded border border-border bg-background pl-9 pr-10 text-sm outline-none focus:ring-2 focus:ring-primary/20" />
           {query && <button onClick={() => { changeQuery(""); setSuggest(false); }} aria-label="검색어 지우기" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>}
           {suggest && q && (
             <div className="absolute inset-x-0 top-full mt-1 rounded-lg border border-border bg-background p-1 shadow-lg">
@@ -587,7 +698,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             </div>
           )}
         </div>
-        <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-10 min-w-0 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-primary">
+        <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-9 min-w-0 rounded border border-border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20">
           <option value="">전체 저장 위치</option>
           {data.groups.map((entry) => <option value={entry.id} key={entry.id}>{entry.id} ({entry.count})</option>)}
         </select>
@@ -595,8 +706,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           <input type="checkbox" checked={showLines} onChange={(e) => setShowLines(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />연결선
         </label>
       </div>
-      <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px]" : ""}>
-        <div className="relative h-[clamp(290px,51svh,480px)] overflow-hidden bg-[#0b1423] bg-[radial-gradient(ellipse_at_44%_34%,#263b56_0%,#15253d_44%,#0b1423_85%)] sm:h-[clamp(420px,66svh,650px)]">
+      <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
+        <div className="relative h-[clamp(320px,55svh,520px)] overflow-hidden bg-page sm:h-[clamp(440px,68svh,680px)]">
           <div ref={hostRef} className="absolute inset-0"
             onContextMenu={(event) => event.preventDefault()}
             onPointerDown={(event) => {
@@ -617,41 +728,56 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             <div ref={labelRef} className="pointer-events-none absolute inset-0" />
           </div>
           {contextLost && <p role="status" className="absolute left-3 top-3 rounded-lg border border-border bg-background p-2 text-sm">3D 그래픽이 잠시 중단됐어요.</p>}
-          <div className="absolute bottom-3 right-3 flex gap-0.5 rounded-xl border border-white/15 bg-[#111d31]/95 p-0.5 shadow-sm" role="group" aria-label="지도 시점 조작">
+          <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-180px)] rounded border border-border bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur-sm" aria-label="범례">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {(["pdf", "image", "text", "link", "note"] as NodeKind[]).filter((k) => kindCounts[k]).map((k) => (
+                <span key={k} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[k] }} />{kindName(k)} <span className="tabular-nums opacity-70">{kindCounts[k]}</span></span>
+              ))}
+            </div>
+            <div className="mt-1 hidden flex-wrap items-center gap-x-3 sm:flex">
+              <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="2" /></svg>같은 파일</span>
+              <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 3" /></svg>비슷한 글</span>
+              <span className="inline-flex items-center gap-1.5"><svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke="hsl(var(--primary))" strokeWidth="2" /></svg>메모 근거</span>
+            </div>
+          </div>
+          <div className="absolute bottom-3 right-3 flex gap-0.5 rounded border border-border bg-background/90 p-0.5 shadow-sm backdrop-blur-sm" role="group" aria-label="지도 시점 조작">
             <button onClick={() => viewport.current?.back()} disabled={!canGoBack} aria-label="지도 뒤로가기" title="지도 뒤로가기 · 우클릭" className={cameraButton}><ArrowLeft className="h-4 w-4" /></button>
             <button onClick={() => viewport.current?.zoom(0.78)} aria-label="확대" title="확대" className={cameraButton}><Plus className="h-4 w-4" /></button>
             <button onClick={() => viewport.current?.zoom(1.28)} aria-label="축소" title="축소" className={cameraButton}><Minus className="h-4 w-4" /></button>
-            <button onClick={() => { setSuggest(false); viewport.current?.group(null); }} aria-label="전체 보기" title="전체 보기" className={cameraButton}><Focus className="h-4 w-4" /></button>
+            <button onClick={() => { setSuggest(false); viewport.current?.group(null); }} aria-label="처음 보기" title="처음 보기 (전체)" className={cameraButton}><Focus className="h-4 w-4" /></button>
           </div>
         </div>
         {active && (
-          <aside aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(420px,66svh,650px)] lg:overflow-auto lg:border-l lg:border-t-0">
+          <aside aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(440px,68svh,680px)] lg:overflow-auto lg:border-l lg:border-t-0">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-muted-foreground">{active.kind === "note" ? "메모" : KIND[active.kind].label} · {active.group}</p>
-                <h2 className="mt-1 break-words text-base font-semibold leading-snug">{active.title}</h2>
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[active.kind] }} />{kindName(active.kind)} · {active.group}</p>
+                <h2 className="mt-1 break-words text-xl font-bold leading-snug">{active.title}</h2>
               </div>
               <button onClick={() => viewport.current?.node(null)} aria-label="선택 해제" className="grid h-9 w-9 shrink-0 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>
             </div>
-            <button onClick={() => onOpen(active.id)} className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">원본 열기<ArrowUpRight className="h-4 w-4" /></button>
+            <button onClick={() => onOpen(active.id)} className="mt-3 inline-flex h-8 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">{active.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight className="h-4 w-4" /></button>
             {related.length > 0 && (
               <div className="mt-4 border-t border-border pt-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-muted-foreground">연결 {related.length}개</h3>
-                  <button onClick={() => viewport.current?.frameLinks()} className="min-h-9 rounded-md px-2 text-xs font-medium text-primary hover:bg-accent">연결 모아 보기</button>
+                  <h3 className="text-sm font-semibold text-muted-foreground">이어진 것 {related.length}</h3>
+                  <button onClick={() => viewport.current?.frameLinks()} className="h-8 rounded px-2 text-xs font-medium text-primary hover:bg-accent">연결 모아 보기</button>
                 </div>
-                <div className="mt-1 divide-y divide-border">
+                <div className="-mx-2 mt-1">
                   {related.map(({ link, node }) => (
-                    <div key={node.id} className="flex items-center gap-2 py-1">
-                      <button onClick={() => jump(node.id)} className="min-h-10 min-w-0 flex-1 rounded-md text-left text-sm hover:text-primary" title={node.title}>
-                        <span className="block truncate">{node.title}</span>
-                        {/* copies with the same name (NAS and this PC, say) are told apart by where they live */}
-                        {alike.has(titleKey(node.title)) && <span className="block truncate text-xs text-muted-foreground">{node.where.label}</span>}
+                    <div key={node.id} data-related className="flex items-center gap-1 rounded hover:bg-accent" onMouseEnter={() => viewport.current?.hover(node.id)} onMouseLeave={() => viewport.current?.hover(null)}>
+                      <button onClick={() => jump(node.id)} onFocus={() => viewport.current?.hover(node.id)} onBlur={() => viewport.current?.hover(null)} className="flex min-h-10 min-w-0 flex-1 items-start gap-2 px-2 py-1 text-left text-sm" title={node.title}>
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: palette[node.kind] }} />
+                        <span className="min-w-0">
+                          <span className="block truncate">{node.title}</span>
+                          {/* why it is tied; copies with the same name (NAS and this PC, say) are told apart by where they live */}
+                          <span className="block truncate text-xs text-muted-foreground">{why(link)}{alike.has(titleKey(node.title)) || node.kind !== "note" ? ` · ${node.where.label}` : ""}</span>
+                        </span>
                       </button>
                       {link.type === "evidence" ? (
-                        <span className="shrink-0 px-2 text-xs text-primary">메모 근거</span>
+                        <span className="sr-only">메모 근거</span>
                       ) : (
-                        <button onClick={() => onCompare(active.id, node.id)} className="min-h-9 shrink-0 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent" aria-label={node.title + " 연결 근거 보기"}>{link.type === "same" ? "같은 파일" : "근거 보기"}</button>
+                        <button onClick={() => onCompare(active.id, node.id)} className="mr-1 h-8 shrink-0 rounded px-2 text-xs text-muted-foreground hover:bg-background hover:text-foreground" aria-label={node.title + " 연결 근거 보기"}>비교</button>
                       )}
                     </div>
                   ))}
