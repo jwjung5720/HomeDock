@@ -150,7 +150,7 @@ const iconFor = (title: string) =>
   : Globe;
 
 function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void; onNotes: () => void }) {
-  const { list, err } = useNoteList("", null, 8);
+  const { list, err } = useNoteList("", null, 16);
   const [opened, setOpened] = useState<OpenedItem[] | null>(null);
   useEffect(() => void todosApi.recent().then(setOpened, () => setOpened([])), []);
   const entries: Entry[] = [

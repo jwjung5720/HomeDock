@@ -42,8 +42,14 @@ function useProjects() {
   return ps;
 }
 
-/** Recent notes or search results; refreshed shortly after any note is saved. Only the newest request may answer. */
-export function useNoteList(q: string, project: string | null, limit?: number) {
+/** A memo with no title and no text (a "새 메모" that was never written in). */
+export const isEmptyNote = (n: NoteSummary) => !n.title.trim() && !n.snippet; // no title, no non-blank line
+
+/**
+ * Recent notes or search results; refreshed shortly after any note is saved. Only the newest request may answer.
+ * Empty memos are left out, except `keep` (the one being written right now).
+ */
+export function useNoteList(q: string, project: string | null, limit?: number, keep?: string | null) {
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [err, setErr] = useState("");
   const req = useRef(0);
@@ -70,7 +76,8 @@ export function useNoteList(q: string, project: string | null, limit?: number) {
       clearTimeout(t);
     };
   }, [load]);
-  return { list, err, reload: load };
+  const shown = useMemo(() => list?.filter((n) => n.id === keep || !isEmptyNote(n)) ?? null, [list, keep]);
+  return { list: shown, err, reload: load };
 }
 
 /** "오늘 / 어제 / 지난 7일 / 이번 달 / 2026년 10월 …": a long list read by when it was last touched. */
@@ -98,7 +105,7 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
     const t = setTimeout(() => setQ(input.trim()), 200);
     return () => clearTimeout(t);
   }, [input]);
-  const { list, err, reload } = useNoteList(q, null, 500);
+  const { list, err, reload } = useNoteList(q, null, 500, activeId);
   const now = useNow();
   const groups = useMemo(() => (list && !q ? groupByDay(list, now) : null), [list, q, now]);
   const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} />;
