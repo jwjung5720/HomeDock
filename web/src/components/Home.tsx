@@ -1,4 +1,4 @@
-import { Check, FileText, Loader2, NotebookPen, Plus } from "lucide-react";
+import { Check, FileText, Globe, Image as ImageIcon, Loader2, NotebookPen, NotebookText, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { OpenedItem, Todo } from "../../shared/types.ts";
 import { todosApi } from "../api.ts";
@@ -141,6 +141,13 @@ function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => vo
 }
 
 type Entry = { key: string; at: string; title: string; note: boolean; open: () => void };
+/** an opened item only has its title: guess the icon from the file extension */
+const iconFor = (title: string) =>
+  /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i.test(title) ? ImageIcon
+  : /\.(md|markdown|txt)$/i.test(title) ? NotebookText
+  : /\.pdf$/i.test(title) ? FileText
+  : /\.[a-z0-9]{2,5}$/i.test(title) ? FileText
+  : Globe;
 
 function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void; onNotes: () => void }) {
   const { list, err } = useNoteList("", null, 8);
@@ -159,7 +166,10 @@ function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenN
         {entries.map((e) => (
           <li key={e.key}>
             <button onClick={e.open} className={row}>
-              {e.note ? <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" /> : <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />}
+              {(() => {
+                const I = e.note ? NotebookPen : iconFor(e.title);
+                return <I className="h-4 w-4 shrink-0 text-muted-foreground" />;
+              })()}
               <span className="min-w-0 flex-1 truncate text-base">{e.title}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{e.note ? "메모 · " : ""}{ago(e.at, now)}</span>
             </button>

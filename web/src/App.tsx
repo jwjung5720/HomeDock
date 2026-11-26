@@ -1,7 +1,7 @@
-import { BookOpen, CalendarDays, LayoutGrid, List, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
+import { BookOpen, CalendarDays, History, LayoutGrid, List, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
-import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
+import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
+import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
@@ -118,6 +118,10 @@ export default function App() {
     } catch {}
   };
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
+  const [recentOpens, setRecentOpens] = useState<OpenedItem[]>([]);
+  useEffect(() => {
+    if (searching) todosApi.recent().then((r) => setRecentOpens(r.slice(0, 6)), () => setRecentOpens([]));
+  }, [searching]);
   const qRef = useRef<HTMLInputElement>(null);
   const [hint, setHint] = useState<OpenHint | null>(null);
   // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
@@ -460,7 +464,7 @@ export default function App() {
           {!isRail && brand("rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-2"}`}>
-          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="text-xs text-muted-foreground/80">Ctrl K</kbd>)}
+          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground/80 md:inline">Ctrl K</kbd>)}
           {navBtn(view === "home", "홈", House, openHome)}
           {navBtn(false, "새 메모", SquarePen, () => void newNote())}
           {navBtn(false, "자료 넣기", Plus, () => { setAdding(true); setDrawer(false); })}
@@ -702,6 +706,10 @@ export default function App() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+                  if (e.key === "ArrowDown") {
+                    const first = e.currentTarget.form?.querySelector<HTMLButtonElement>("[data-recent]");
+                    if (first) { e.preventDefault(); first.focus(); }
+                  }
                   if (e.key === "Escape") {
                     e.stopPropagation(); // only the search window closes, not an original open under it
                     setSearching(false);
@@ -738,6 +746,30 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
+            {!input.trim() && recentOpens.length > 0 && (
+              <div className="border-t border-border px-2 pb-2 pt-2">
+                <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">최근에 연 자료</p>
+                <ul
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") { e.stopPropagation(); setSearching(false); return; }
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-recent]")];
+                    const i = all.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+                    (i < 0 ? qRef.current : all[Math.min(i, all.length - 1)])?.focus();
+                  }}
+                >
+                  {recentOpens.map((o) => (
+                    <li key={o.itemId}>
+                      <button type="button" data-recent onClick={() => { setSearching(false); openItem(o.itemId); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
+                        <History className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{o.itemTitle || "이름 없는 자료"}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </form>
         </div>
       )}
