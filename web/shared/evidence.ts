@@ -158,3 +158,10 @@ export function evidenceNotice(c: EvidenceCheck, r: EvidenceRef, from: "note" | 
       return { tone: "warn", text: r.quote ? "지금 원문에서 읽을 수 있는 글자가 없어 인용문을 확인하지 못했어요." : "지금 원문에서 읽을 수 있는 글자가 없어요.", quote: r.quote };
   }
 }
+
+/** Item ids a memo body points at with evidence links ("#open=…", bare or on any ReFind address). */
+export function evidenceTargets(body: string): Set<string> {
+  const origins = new Set([...body.matchAll(/https?:\/\/[^\s/)#\]]+/g)].map((m) => m[0]));
+  const refs = [...findEvidence(body), ...[...origins].flatMap((o) => findEvidence(body, o))];
+  return new Set(refs.map((r) => r.itemId));
+}

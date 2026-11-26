@@ -151,9 +151,9 @@ export interface DayItem {
 }
 
 export interface MapNode {
-  id: string; // same document id as the list ("nas:…" or Karakeep id)
+  id: string; // same document id as the list ("nas:…" or Karakeep id), or "note:…" for a memo
   title: string;
-  kind: Kind;
+  kind: Kind | "note";
   group: string; // cluster label
   where: Where;
   date: string;
@@ -161,7 +161,7 @@ export interface MapNode {
 export interface MapLink {
   a: string;
   b: string;
-  type: "same" | "similar"; // same bytes stored twice · text similarity
+  type: "same" | "similar" | "evidence"; // same bytes stored twice · text similarity · a memo links to it as evidence
   score: number;
 }
 export interface MapData {

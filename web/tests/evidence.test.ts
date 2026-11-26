@@ -1,7 +1,7 @@
 // Evidence links in notes: made from a chosen place, found again in a note body, and checked against
 // the document as it is now (never painting an old range onto changed text). Synthetic texts only.
 import { describe, expect, it } from "vitest";
-import { checkEvidence, evidenceHash, evidenceMarkdown, evidenceNotice, findEvidence, parseEvidenceHash } from "../shared/evidence.ts";
+import { checkEvidence, evidenceHash, evidenceMarkdown, evidenceNotice, evidenceTargets, findEvidence, parseEvidenceHash } from "../shared/evidence.ts";
 import { locate } from "../shared/locate.ts";
 
 const PB = (n: number) => `\n----------------Page (${n}) Break----------------\n`;
@@ -90,5 +90,20 @@ describe("evidence links", () => {
     expect(checkEvidence(t2, "r2", { itemId: "x", start: second.start, end: second.end, revision: "r1", quote: null })).toEqual({ status: "unverified" });
     expect(checkEvidence(null, "r2", { itemId: "x", start: 0, end: 2, revision: "r1", quote: "ab" })).toEqual({ status: "noText" });
     expect(checkEvidence("짧음", "r1", { itemId: "x", start: 0, end: 50, revision: "r1", quote: null })).toEqual({ status: "unverified" });
+  });
+});
+
+describe("evidenceTargets (memo → item links on the map)", () => {
+  it("collects ids from in-app hashes and from any ReFind address, once each", () => {
+    const body = [
+      "[해시](#open=aaa&at=1-2&rev=r)",
+      "[PC 주소](http://127.0.0.1:5180/#open=bbb&at=1-2&rev=r)",
+      "휴대폰에서 붙인 주소 https://box.example.ts.net/#open=nas%3Accc&at=3-4&rev=r",
+      "[같은 것 다시](#open=aaa&at=5-6&rev=r)",
+      "[다른 경로](http://127.0.0.1:5180/x/#open=zzz&at=1-2&rev=r)",
+      "[일반 링크](https://example.com/page)",
+    ].join("\n");
+    expect([...evidenceTargets(body)].sort()).toEqual(["aaa", "bbb", "nas:ccc"]);
+    expect(evidenceTargets("링크 없는 메모").size).toBe(0);
   });
 });

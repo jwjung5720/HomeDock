@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, History, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Orbit, Plus, Search, X } from "lucide-react";
+import { BookOpen, CalendarDays, History, Waypoints, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -47,10 +47,11 @@ function readHash() {
     q,
     kind: (k && k in KIND ? k : null) as Kind | null,
     open: h.get("open"),
+    focus: h.get("focus"),
   };
 }
 type Mode = "word" | "sentence";
-function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null }) {
+function writeHash(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
@@ -60,6 +61,7 @@ function writeHash(s: { view: View; day: string; q: string; kind: Kind | null; o
     if (s.loc.dir) h.set("dir", s.loc.dir);
   }
   if (s.view === "calendar" && s.day !== isoDay(new Date())) h.set("day", s.day);
+  if (s.view === "map" && s.focus) h.set("focus", s.focus);
   if (s.view === "all" || s.open) {
     if (s.q) h.set("q", s.q);
     if (s.kind) h.set("kind", s.kind);
@@ -83,7 +85,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(init.mode);
   const [place, setPlace] = useState<Place | null>(null);
   const [compare, setCompare] = useState<{ a: string; b: string } | null>(null); // 비슷한 글 근거
-  const [mapFocus, setMapFocus] = useState<string | null>(null);
+  const [mapFocus, setMapFocus] = useState<string | null>(init.focus);
   const [loc, setLoc] = useState(init.loc);
   const [nas, setNas] = useState<NasStatus | null>(null);
   const [q, setQ] = useState(init.q); // submitted query
@@ -160,13 +162,13 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   // what the viewer says about a place opened from a note or an address; shown only while that place is open
   const [notice, setNotice] = useState<(ViewerNotice & { itemId: string; place: Place | null }) | null>(null);
-  useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId }), [view, day, q, kind, open, loc, mode, place, noteId]);
+  useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus }), [view, day, q, kind, open, loc, mode, place, noteId, mapFocus]);
   // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
   // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
   const viewerEntry = useRef(false);
   const ownBack = useRef(false); // the next popstate is our own history.back()
   const hashNow = useRef(() => {});
-  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId });
+  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus });
   const popRef = useRef(() => {});
   popRef.current = () => {
     if (compare) {
@@ -479,7 +481,7 @@ export default function App() {
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
           {section("도구")}
-          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
+          {navBtn(view === "map", "자료 지도", Waypoints, () => {
             setMapFocus(null);
             navigate("map");
           })}
@@ -557,7 +559,7 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage selected={mapFocus} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage focus={mapFocus} setFocus={setMapFocus} onOpen={(id) => openItem(id)} onOpenNote={openNote} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
@@ -612,7 +614,14 @@ export default function App() {
                 )}
               </div>
             )}
-            {!!shown.length && q && <h2 className="mt-8 border-b border-border pb-2 text-sm font-semibold text-muted-foreground">자료 {shown.length}</h2>}
+            {!!shown.length && q && (
+              <div className="mt-8 flex items-center gap-2 border-b border-border pb-2">
+                <h2 className="text-sm font-semibold text-muted-foreground">자료 {shown.length}</h2>
+                <button onClick={() => { closeDetail(); setMapFocus(shown[0].id); setView("map"); }} title={`1번 “${shown[0].title}”에서 지도 시작`} className="ml-auto inline-flex h-7 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <Waypoints className="h-4 w-4" />지도에서 보기
+                </button>
+              </div>
+            )}
             {!!shown.length && q && (
               <div className="-mx-2 mt-1 sm:-mx-3" aria-label="검색 결과">
                 {shown.map(resultRow)}

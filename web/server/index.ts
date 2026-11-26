@@ -24,6 +24,7 @@ import { dataPaths } from "./paths.ts";
 import { DocIndex } from "./projects.ts";
 import { projectRoutes } from "./projectsapi.ts";
 import { NoteStore } from "./notes.ts";
+import { evidenceTargets } from "../shared/evidence.ts";
 import { noteRoutes } from "./notesapi.ts";
 
 const root = process.cwd(); // run from the web folder (npm scripts do)
@@ -211,6 +212,23 @@ async function mapData(): Promise<MapData> {
   mapCache = { at: Date.now(), data: buildMap(docs) };
   return mapCache.data;
 }
+/** The map plus memos that cite something on it (memos change often, so this part is never cached). */
+function withNotes(m: MapData): MapData {
+  const ids = new Set(m.nodes.map((n) => n.id));
+  const nodes = [...m.nodes];
+  const links = [...m.links];
+  for (const s of noteStore.list({ limit: 500 })) {
+    if (!s.title.trim() && !s.snippet) continue;
+    const n = noteStore.get(s.id);
+    if (!n) continue;
+    const hit = [...evidenceTargets(n.body)].filter((t) => ids.has(t));
+    if (!hit.length) continue;
+    const id = "note:" + s.id;
+    nodes.push({ id, title: s.title.trim() || s.snippet?.text.trim() || "제목 없는 메모", kind: "note", group: "메모", where: { type: "stored", label: "메모", detail: "ReFind 메모", state: "ok" }, date: s.updatedAt });
+    for (const t of hit) links.push({ a: id, b: t, type: "evidence", score: 1 });
+  }
+  return { ...m, nodes, links };
+}
 async function fullText(id: string): Promise<string | null> {
   if (id.startsWith("nas:")) return nas.row(id.slice(4))?.text ?? null;
   return textOf(await kkJson(c, `/bookmarks/${id}?includeContent=true`)).text;
@@ -310,7 +328,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     store.deleteMark(Number(m[1]));
     return send(res, 200, { ok: true });
   }
-  if (p === "/api/map" && req.method === "GET") return send(res, 200, await mapData());
+  if (p === "/api/map" && req.method === "GET") return send(res, 200, withNotes(await mapData()));
   // documents linked to one document on the map
   m = p.match(/^\/api\/related\/((?:nas:)?[\w-]+)$/);
   if (m && req.method === "GET") {
