@@ -1,4 +1,4 @@
-import { ArrowUpRight, Focus, Minus, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Focus, Minus, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -6,7 +6,7 @@ import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { KIND } from "./ui.tsx";
 
-const COLORS = ["#387a62", "#527ac7", "#b56149", "#8d62a2", "#9b742f", "#3f8590", "#ad5784", "#69774c"];
+const COLORS = ["#6edcbc", "#84acff", "#ffae83", "#bb9cff", "#f2cf7b", "#68cce8", "#f28cc1", "#a5d57a"];
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
 
@@ -25,9 +25,15 @@ function mapLayout(data: MapData) {
   [...groups.values()].forEach((group, i) => {
     const row = Math.floor(i / columns);
     const inRow = Math.min(columns, groups.size - row * columns);
-    group.center.set(((i % columns) - (inRow - 1) / 2) * spacing, 0, (row - (rows - 1) / 2) * spacing);
+    const column = i % columns;
+    const height = groups.size === 1 ? 0 : (i % 2 ? -0.35 : 0.23) * spacing;
+    group.center.set(
+      (column - (inRow - 1) / 2) * spacing,
+      height,
+      ((row - (rows - 1) / 2) * 0.88 + (column % 2 ? 0.18 : -0.12)) * spacing,
+    );
   });
-  // Even spacing remains readable from above, with a shallow variation in depth when rotated.
+  // Spread nodes horizontally and alternate height so each source has volume.
   for (const node of data.nodes) {
     const group = groups.get(node.group);
     if (!group) continue;
@@ -35,7 +41,8 @@ function mapLayout(data: MapData) {
     order.set(node.group, i + 1);
     const angle = i * GOLDEN_ANGLE;
     const distance = Math.sqrt(i) * 0.33;
-    positions.set(node.id, group.center.clone().add(new THREE.Vector3(Math.cos(angle) * distance, 0.17 + (i % 4) * 0.075, Math.sin(angle) * distance)));
+    const height = 0.22 + ((i * 7) % 5) * Math.min(0.24, group.radius * 0.18);
+    positions.set(node.id, group.center.clone().add(new THREE.Vector3(Math.cos(angle) * distance, height, Math.sin(angle) * distance)));
   }
   const span = Math.max(...[...groups.values()].map(({ center, radius }) => center.length() + radius), 2.6);
   return { groups, positions, span };
@@ -60,18 +67,31 @@ type Viewport = {
   zoom: (factor: number) => void;
   lines: (visible: boolean) => void;
   frameLinks: () => void;
+  back: () => void;
+};
+
+type ViewState = {
+  camera: THREE.Vector3;
+  target: THREE.Vector3;
+  group: string | null;
+  node: string | null;
+  query: string;
+  fitted: boolean;
 };
 
 export default function MapView({ data, selected, onOpen, onCompare }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const viewport = useRef<Viewport | null>(null);
+  const rightPress = useRef<{ pointer: number; x: number; y: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
   const [id, setId] = useState<string | null>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
   const [showLines, setShowLines] = useState(true);
   const [query, setQuery] = useState("");
+  const currentQuery = useRef("");
   const [remote, setRemote] = useState<{ query: string; ids: string[] } | null>(null);
   const [suggest, setSuggest] = useState(false);
   const layout = useMemo(() => mapLayout(data), [data]);
@@ -92,6 +112,11 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     link,
     node: byId.get(link.a === id ? link.b : link.a),
   })).filter((entry): entry is { link: MapLink; node: MapNode } => !!entry.node);
+
+  const changeQuery = (value: string) => {
+    currentQuery.current = value;
+    setQuery(value);
+  };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -124,31 +149,50 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     controls.maxDistance = span * 8;
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const pointGeo = new THREE.SphereGeometry(0.115, 12, 8);
-    const pointMat = new THREE.MeshBasicMaterial();
+    scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x404778, 1.7));
+    const keyLight = new THREE.DirectionalLight(0xfff3da, 1.8);
+    keyLight.position.set(-3, 7, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x85aaff, 1.1);
+    rimLight.position.set(2, 1, -5);
+    scene.add(rimLight);
+    const pointGeo = new THREE.SphereGeometry(0.14, 18, 12);
+    const pointMat = new THREE.MeshStandardMaterial({ roughness: 0.46, metalness: 0.14 });
     const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);
     mesh.frustumCulled = false;
     scene.add(mesh);
-    const floor = new THREE.CircleGeometry(1, 64);
-    const surfaces = [...groups.values()].map((g) => {
-      const material = new THREE.MeshBasicMaterial({ color: g.color, opacity: 0.085, transparent: true, depthWrite: false });
-      const surface = new THREE.Mesh(floor, material);
-      surface.rotation.x = -Math.PI / 2;
-      surface.scale.setScalar(g.radius);
-      surface.position.copy(g.center);
-      scene.add(surface);
-      return material;
+    const orbit = new THREE.RingGeometry(0.98, 1, 72);
+    orbit.rotateX(-Math.PI / 2);
+    const groupsVisuals = [...groups].map(([id, group]) => {
+      const material = new THREE.MeshBasicMaterial({ color: group.color, opacity: 0.38, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const rings = new THREE.Group();
+      for (const radius of [1, 0.72]) {
+        const ring = new THREE.Mesh(orbit, material);
+        ring.scale.setScalar(group.radius * radius);
+        ring.position.y = radius === 1 ? 0 : -0.17;
+        rings.add(ring);
+      }
+      rings.position.copy(group.center);
+      scene.add(rings);
+      const stems = nodes.filter((node) => node.group === id).flatMap((node) => {
+        const point = positions.get(node.id)!;
+        return [point, new THREE.Vector3(point.x, group.center.y, point.z)];
+      });
+      const geometry = new THREE.BufferGeometry().setFromPoints(stems);
+      const stemMaterial = new THREE.LineBasicMaterial({ color: group.color, opacity: 0.33, transparent: true, depthWrite: false });
+      scene.add(new THREE.LineSegments(geometry, stemMaterial));
+      return { id, material, stemMaterial, geometry };
     });
     const pointsFor = (links: MapLink[]) => links.flatMap((link) => [positions.get(link.a)!, positions.get(link.b)!]);
     const faint = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(pointsFor(validLinks)),
-      new THREE.LineBasicMaterial({ color: 0x768980, opacity: 0.32, transparent: true }),
+      new THREE.LineBasicMaterial({ color: 0x94a9d2, opacity: 0.34, transparent: true }),
     );
-    const strong = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x467963, opacity: 0.9, transparent: true }));
+    const strong = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xb7f2e5, opacity: 0.92, transparent: true }));
     strong.frustumCulled = false;
     scene.add(faint, strong);
     const colors = nodes.map((node) => new THREE.Color(groups.get(node.group)!.color));
-    const neutral = new THREE.Color(0x9eafa6);
+    const neutral = new THREE.Color(0x526281);
     const matrix = new THREE.Matrix4();
 
     let activeGroup: string | null = null;
@@ -165,6 +209,11 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       dirty = true;
       faint.visible = lines && !activeId && !activeGroup && !searchMatches;
       strong.visible = lines && !!activeId;
+      for (const visual of groupsVisuals) {
+        const focused = !activeGroup || activeGroup === visual.id;
+        visual.material.opacity = focused ? 0.38 : 0.09;
+        visual.stemMaterial.opacity = focused ? 0.33 : 0.07;
+      }
       nodes.forEach((node, i) => {
         const shown = selectable(node);
         const scale = node.id === activeId ? 2.5 : node.id === hotId ? 1.75 : neighbors.has(node.id) ? 1.45 : shown ? 1 : 0.38;
@@ -178,12 +227,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     let width = 1, height = 1;
     let flight: { from: THREE.Vector3; to: THREE.Vector3; targetFrom: THREE.Vector3; targetTo: THREE.Vector3; start: number } | null = null;
     let fitted = true;
-    const direction = new THREE.Vector3(0, 0.82, 0.57).normalize();
-    const overviewDistance = () => span * 2.25 / Math.min(1, camera.aspect);
-    const move = (target: THREE.Vector3, distance: number, overview = false) => {
-      fitted = overview;
-      const angle = overview ? direction : camera.position.clone().sub(controls.target).normalize();
-      const destination = target.clone().addScaledVector(angle, distance);
+    const direction = new THREE.Vector3(0.24, 0.57, 1).normalize();
+    const overviewDistance = () => span * 2.38 / Math.min(1, camera.aspect);
+    const animateTo = (target: THREE.Vector3, destination: THREE.Vector3) => {
       if (reduceMotion) {
         camera.position.copy(destination);
         controls.target.copy(target);
@@ -193,13 +239,37 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       }
       dirty = true;
     };
-    const choose = (nodeId: string | null, center = false) => {
+    const move = (target: THREE.Vector3, distance: number, overview = false) => {
+      fitted = overview;
+      const angle = overview ? direction : camera.position.clone().sub(controls.target).normalize();
+      animateTo(target, target.clone().addScaledVector(angle, distance));
+    };
+    const history: ViewState[] = [];
+    const remember = () => {
+      history.push({
+        camera: (flight?.to ?? camera.position).clone(),
+        target: (flight?.targetTo ?? controls.target).clone(),
+        group: activeGroup,
+        node: activeId,
+        query: currentQuery.current,
+        fitted,
+      });
+      if (history.length > 40) history.shift();
+      setCanGoBack(true);
+    };
+    const select = (nodeId: string | null) => {
       activeId = nodeId;
       setId(nodeId);
       const edges = nodeId ? (connections.get(nodeId) ?? []).filter((link) => positions.has(link.a) && positions.has(link.b)) : [];
       neighbors = new Set(edges.map((link) => link.a === nodeId ? link.b : link.a));
       strong.geometry.dispose();
       strong.geometry = new THREE.BufferGeometry().setFromPoints(pointsFor(edges));
+      paint();
+    };
+    const choose = (nodeId: string | null, center = false) => {
+      if (nodeId === activeId) return;
+      remember();
+      select(nodeId);
       if (nodeId && positions.has(nodeId)) {
         const node = byId.get(nodeId);
         if (center && activeGroup && node?.group !== activeGroup) {
@@ -210,13 +280,31 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       }
       paint();
     };
-    const chooseGroup = (groupId: string | null) => {
+    const chooseGroup = (groupId: string | null, reset = false) => {
       const selectedGroup = groupId ? groups.get(groupId) : null;
+      if (!reset && activeGroup === groupId && !activeId && !currentQuery.current) return;
+      if (activeGroup || activeId || currentQuery.current || !fitted || selectedGroup) remember();
       activeGroup = selectedGroup ? groupId : null;
       setGroup(activeGroup);
-      choose(null);
+      changeQuery("");
+      select(null);
       if (selectedGroup) move(selectedGroup.center, selectedGroup.radius * 2.65 / Math.min(1, camera.aspect) + 0.75);
       else move(new THREE.Vector3(), overviewDistance(), true);
+    };
+    const back = () => {
+      const previous = history.pop();
+      if (!previous) return;
+      activeGroup = previous.group;
+      setGroup(previous.group);
+      changeQuery(previous.query);
+      setSuggest(false);
+      select(previous.node);
+      setCanGoBack(history.length > 0);
+      if (previous.fitted) move(new THREE.Vector3(), overviewDistance(), true);
+      else {
+        fitted = false;
+        animateTo(previous.target, previous.camera);
+      }
     };
     const zoom = (factor: number) => {
       fitted = false;
@@ -227,22 +315,20 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       dirty = true;
     };
     viewport.current = {
-      group: chooseGroup,
+      group: (id) => chooseGroup(id, id === null),
       node: choose,
       zoom,
+      back,
       matches: (ids) => { searchMatches = ids; paint(); },
       lines: (visible) => { lines = visible; paint(); },
       frameLinks: () => {
         if (!activeId || !neighbors.size) return;
         const bounds = new THREE.Box3().setFromPoints([activeId, ...neighbors].map((id) => positions.get(id)!));
         const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        remember();
         move(sphere.center, Math.max(2.7, (sphere.radius + 0.35) * 2.8 / Math.min(1, camera.aspect)));
       },
     };
-    controls.addEventListener("start", () => {
-      if (flight) flight = null;
-      fitted = false;
-    });
     const size = () => {
       width = Math.max(1, host.clientWidth);
       height = Math.max(1, host.clientHeight);
@@ -263,7 +349,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const groupButtons = [...groups].map(([groupId, g]) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[170px] truncate rounded-lg border border-border bg-background/95 px-2.5 py-1.5 text-xs font-semibold shadow-sm hover:bg-accent focus-visible:outline-primary";
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[170px] truncate rounded-md border border-white/15 bg-[#111d31]/95 px-2.5 py-1.5 text-xs font-semibold text-slate-100 shadow-sm hover:bg-slate-700 focus-visible:outline-white";
       b.style.borderLeft = "3px solid " + g.color;
       b.textContent = groupId;
       b.title = groupId;
@@ -276,7 +362,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       const b = document.createElement("button");
       b.type = "button";
       b.hidden = true;
-      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[160px] truncate rounded-md border border-border bg-background/95 px-2 py-1 text-xs shadow-sm hover:bg-accent focus-visible:outline-primary";
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[160px] truncate rounded-md border border-white/15 bg-[#172338]/95 px-2 py-1 text-xs text-slate-100 shadow-sm hover:bg-slate-700 focus-visible:outline-white";
       labels.appendChild(b);
       return b;
     });
@@ -341,7 +427,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     };
 
     const pointers = new Set<number>();
-    let press: { x: number; y: number } | null = null;
+    let press: { x: number; y: number; button: number } | null = null;
     const pick = (event: PointerEvent) => {
       const bounds = canvas.getBoundingClientRect();
       const x = event.clientX - bounds.left;
@@ -356,10 +442,10 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     };
     canvas.addEventListener("pointerdown", (event) => {
       pointers.add(event.pointerId);
-      press = pointers.size === 1 && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+      press = pointers.size === 1 ? { x: event.clientX, y: event.clientY, button: event.button } : null;
     });
     canvas.addEventListener("pointerup", (event) => {
-      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) {
+      if (press?.button === 0 && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) {
         const node = pick(event);
         if (node) choose(node.id);
       }
@@ -368,7 +454,15 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     });
     canvas.addEventListener("pointercancel", (event) => { press = null; pointers.delete(event.pointerId); });
     canvas.addEventListener("pointermove", (event) => {
-      if (pointers.size || event.pointerType === "touch") return;
+      if (pointers.size) {
+        if (!press || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 7) {
+          flight = null;
+          fitted = false;
+          press = null;
+        }
+        return;
+      }
+      if (event.pointerType === "touch") return;
       const node = pick(event);
       canvas.style.cursor = node ? "pointer" : "grab";
       if (hotId === (node?.id ?? null)) return;
@@ -415,8 +509,12 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       pointGeo.dispose();
       pointMat.dispose();
       mesh.dispose();
-      floor.dispose();
-      surfaces.forEach((material) => material.dispose());
+      orbit.dispose();
+      groupsVisuals.forEach(({ material, stemMaterial, geometry }) => {
+        material.dispose();
+        stemMaterial.dispose();
+        geometry.dispose();
+      });
       faint.geometry.dispose();
       faint.material.dispose();
       strong.geometry.dispose();
@@ -454,7 +552,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     setSuggest(false);
     viewport.current?.node(id, true);
   };
-  const cameraButton = "grid h-10 w-10 place-items-center rounded-lg hover:bg-accent focus-visible:outline-primary";
+  const cameraButton = "grid h-10 w-10 place-items-center rounded-lg text-slate-100 hover:bg-slate-700 focus-visible:outline-white disabled:text-slate-500 disabled:hover:bg-transparent";
   return (
     <section aria-label="3D 자료 지도" className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <div className="relative z-20 grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)_auto] sm:items-center">
@@ -462,11 +560,11 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
         }}>
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-          <input value={query} onChange={(e) => { setQuery(e.target.value); setSuggest(true); }} onFocus={() => setSuggest(true)} onKeyDown={(e) => {
+          <input value={query} onChange={(e) => { changeQuery(e.target.value); setSuggest(true); }} onFocus={() => setSuggest(true)} onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) jump(matches[0]);
             if (e.key === "Escape") setSuggest(false);
           }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-10 text-sm outline-none focus:border-primary" />
-          {query && <button onClick={() => { setQuery(""); setSuggest(false); }} aria-label="검색어 지우기" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>}
+          {query && <button onClick={() => { changeQuery(""); setSuggest(false); }} aria-label="검색어 지우기" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>}
           {suggest && q && (
             <div className="absolute inset-x-0 top-full mt-1 rounded-lg border border-border bg-background p-1 shadow-lg">
               {matches.length ? matches.slice(0, 6).map((match) => {
@@ -486,15 +584,32 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         </label>
       </div>
       <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px]" : ""}>
-        <div className="relative h-[clamp(290px,51svh,480px)] overflow-hidden bg-page sm:h-[clamp(420px,66svh,650px)]">
-          <div ref={hostRef} className="absolute inset-0" onPointerDown={() => setSuggest(false)}>
+        <div className="relative h-[clamp(290px,51svh,480px)] overflow-hidden bg-[#0b1423] bg-[radial-gradient(ellipse_at_44%_34%,#263b56_0%,#15253d_44%,#0b1423_85%)] sm:h-[clamp(420px,66svh,650px)]">
+          <div ref={hostRef} className="absolute inset-0"
+            onContextMenu={(event) => event.preventDefault()}
+            onPointerDown={(event) => {
+              setSuggest(false);
+              rightPress.current = event.button === 2 ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : null;
+            }}
+            onPointerMove={(event) => {
+              const press = rightPress.current;
+              if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 7) rightPress.current = null;
+            }}
+            onPointerCancel={() => { rightPress.current = null; }}
+            onPointerUp={(event) => {
+              const press = rightPress.current;
+              rightPress.current = null;
+              if (event.button === 2 && press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) viewport.current?.back();
+            }}
+          >
             <div ref={labelRef} className="pointer-events-none absolute inset-0" />
           </div>
           {contextLost && <p role="status" className="absolute left-3 top-3 rounded-lg border border-border bg-background p-2 text-sm">3D 그래픽이 잠시 중단됐어요.</p>}
-          <div className="absolute bottom-3 right-3 flex gap-0.5 rounded-xl border border-border bg-background/95 p-0.5 shadow-sm" role="group" aria-label="지도 시점 조작">
+          <div className="absolute bottom-3 right-3 flex gap-0.5 rounded-xl border border-white/15 bg-[#111d31]/95 p-0.5 shadow-sm" role="group" aria-label="지도 시점 조작">
+            <button onClick={() => viewport.current?.back()} disabled={!canGoBack} aria-label="지도 뒤로가기" title="지도 뒤로가기 · 우클릭" className={cameraButton}><ArrowLeft className="h-4 w-4" /></button>
             <button onClick={() => viewport.current?.zoom(0.78)} aria-label="확대" title="확대" className={cameraButton}><Plus className="h-4 w-4" /></button>
             <button onClick={() => viewport.current?.zoom(1.28)} aria-label="축소" title="축소" className={cameraButton}><Minus className="h-4 w-4" /></button>
-            <button onClick={() => { setQuery(""); setSuggest(false); viewport.current?.group(null); }} aria-label="전체 보기" title="전체 보기" className={cameraButton}><Focus className="h-4 w-4" /></button>
+            <button onClick={() => { setSuggest(false); viewport.current?.group(null); }} aria-label="전체 보기" title="전체 보기" className={cameraButton}><Focus className="h-4 w-4" /></button>
           </div>
         </div>
         {active && (
@@ -526,7 +641,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           </aside>
         )}
       </div>
-      <p className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· Ctrl/⌘ + 휠 또는 두 손가락으로 확대</span></p>
+      <p className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 우클릭으로 뒤로 · Ctrl/⌘ + 휠로 확대</span></p>
     </section>
   );
 }
