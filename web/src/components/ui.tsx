@@ -1,4 +1,5 @@
 import { File, FileText, Globe, HardDrive, Image as ImageIcon, Monitor, NotebookText } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Seg } from "../../shared/match.ts";
 import type { Item, Kind } from "../../shared/types.ts";
 
@@ -23,6 +24,23 @@ export function Source({ item, className = "" }: { item: Item; className?: strin
     </span>
   );
 }
+
+/** Follows a CSS media query, so a layout decision is made once instead of rendering both and hiding one. */
+export function useMedia(query: string) {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const change = () => setOn(media.matches);
+    change();
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [query]);
+  return on;
+}
+
+/** Where in the document: "PDF 12쪽", "34줄", "34–36줄". */
+export const placeLabel = (p: { page?: number | null; line?: number | null; lineEnd?: number | null }) =>
+  p.page ? `PDF ${p.page}쪽` : p.line ? (p.lineEnd && p.lineEnd !== p.line ? `${p.line}–${p.lineEnd}줄` : `${p.line}줄`) : "";
 
 export const fmtDate = (iso: string) => {
   const d = new Date(iso);

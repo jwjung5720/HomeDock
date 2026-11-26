@@ -1,13 +1,13 @@
 import { CalendarRange, FileSearch, HardDrive, Library, Loader2, Sparkles, Tag } from "lucide-react";
 import { useState } from "react";
-import type { AskResult } from "../../shared/types.ts";
+import type { AskResult, Evidence } from "../../shared/types.ts";
 import { askApi } from "../api.ts";
 import { KIND } from "./ui.tsx";
 
 const md = (iso: string) => `${+iso.slice(5, 7)}월 ${+iso.slice(8, 10)}일`;
 
 /** Question page head (Perplexity / Glean structure): how it was read → answer with citations → numbered sources. */
-export default function AskHeader({ r: search, question, onOpen }: { r: AskResult; question: string; onOpen: (id: string) => void }) {
+export default function AskHeader({ r: search, question, onOpen }: { r: AskResult; question: string; onOpen: (e: Evidence) => void }) {
   const [generated, setGenerated] = useState<AskResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -63,7 +63,7 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
               const m = part.match(/^\[(\d+)\]$/);
               const e = m && byN.get(+m[1]);
               return e ? (
-                <button key={i} onClick={() => onOpen(e.item.id)} title={e.item.title} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-[11px] font-medium text-foreground/70 hover:border-hl hover:bg-hl hover:text-zinc-900">
+                <button key={i} onClick={() => onOpen(e)} title={e.item.title} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-[11px] font-medium text-foreground/70 hover:border-hl hover:bg-hl hover:text-zinc-900">
                   {e.n}
                 </button>
               ) : (
@@ -103,7 +103,7 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
           </div>
           <div className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1" style={{ scrollbarWidth: "none" }}>
             {r.evidence.map((e) => (
-              <button key={e.n} onClick={() => onOpen(e.item.id)} className="flex w-60 shrink-0 items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm hover:bg-accent/50">
+              <button key={e.n} onClick={() => onOpen(e)} className="flex w-60 shrink-0 items-start gap-2.5 rounded-lg border border-border bg-card p-2.5 text-left shadow-sm hover:bg-accent/50">
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted text-[11px] font-semibold">{e.n}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium">{e.item.title}</span>

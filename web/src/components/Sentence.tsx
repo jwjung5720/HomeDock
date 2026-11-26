@@ -1,9 +1,10 @@
-import { FileText, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { FileText, FolderOpen, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Hit } from "../../shared/locate.ts";
 import type { LocateDoc, LocateResponse } from "../../shared/types.ts";
 import { locateApi } from "../api.ts";
-import { KIND, Source } from "./ui.tsx";
+import { distinguish } from "../../shared/distinguish.ts";
+import { KIND, placeLabel, Source } from "./ui.tsx";
 
 export interface Place {
   itemId: string;
@@ -31,11 +32,11 @@ function merge(a: Found, b: LocateResponse): Found {
   return { docs, places: docs.reduce((n, d) => n + d.total, 0), checked, failed, next: b.next };
 }
 
-const lines = (h: Hit) => (h.line === h.lineEnd ? `${h.line}줄` : `${h.line}–${h.lineEnd}줄`);
+const at = (h: Hit) => [h.page ? `PDF ${h.page}쪽` : "", placeLabel({ line: h.line, lineEnd: h.lineEnd })].filter(Boolean).join(" · ");
 const flat = (s: string) => s.replace(/\s+/g, " ");
 
 /** Results of "문장으로 찾기": one row per place, grouped by document (rows ≠ documents). */
-export default function Sentence({ q, onPick, lastKey }: { q: string; onPick: (p: Place, key: string) => void; lastKey: string | null }) {
+export default function Sentence({ q, onPick }: { q: string; onPick: (p: Place) => void }) {
   const [r, setR] = useState<Found | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,10 +77,9 @@ export default function Sentence({ q, onPick, lastKey }: { q: string; onPick: (p
       ctl.current?.abort();
     };
   }, [q]);
-  // coming back from a document: put focus back on the place you opened
-  useEffect(() => {
-    if (r && lastKey) box.current?.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(lastKey)}"]`)?.focus();
-  }, [r, lastKey]);
+  // Coming back from a document, App puts focus back on the place that was opened (this list stays mounted meanwhile).
+  // Refocusing here on every new batch would pull the page back while more candidates are still being checked.
+  const tells = useMemo(() => distinguish(r?.docs.map((d) => d.item) ?? []), [r]);
   const move = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const all = [...(box.current?.querySelectorAll<HTMLButtonElement>("[data-key]") || [])];
@@ -137,25 +137,28 @@ export default function Sentence({ q, onPick, lastKey }: { q: string; onPick: (p
         </div>
       )}
       <div className="mt-5 space-y-4">
-        {r?.docs.map((d) => <DocBlock key={d.item.id} d={d} onPick={onPick} />)}
+        {r?.docs.map((d) => <DocBlock key={d.item.id} d={d} tell={tells.get(d.item.id)} onPick={onPick} />)}
       </div>
     </div>
   );
 }
 
-function DocBlock({ d, onPick }: { d: LocateDoc; onPick: (p: Place, key: string) => void }) {
+function DocBlock({ d, tell, onPick }: { d: LocateDoc; tell?: string; onPick: (p: Place) => void }) {
   const { Icon } = KIND[d.item.kind] || { Icon: FileText };
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex items-center gap-2.5 border-b border-border px-4 py-2.5">
-        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm" aria-label={d.item.title}>
+      <div className="flex items-start gap-2.5 border-b border-border px-4 py-2.5">
+        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{d.item.title}</div>
-          <div className="text-xs text-muted-foreground">
-            <Source item={d.item} />
-          </div>
+          <h2 className="line-clamp-2 break-keep text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{d.item.title}</h2>
+          {tell && (
+            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-foreground/75" title={d.item.where.detail}>
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{tell}</span>
+            </p>
+          )}
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground">
+        <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">
           {d.total}곳{d.total > d.hits.length ? ` · 앞 ${d.hits.length}곳만 보여요` : ""}
         </span>
       </div>
@@ -163,15 +166,15 @@ function DocBlock({ d, onPick }: { d: LocateDoc; onPick: (p: Place, key: string)
         {d.hits.map((h) => {
           const key = `${d.item.id}:${h.start}`;
           return (
-            <button key={key} data-key={key} onClick={() => onPick({ itemId: d.item.id, revision: d.revision, hit: h }, key)} className="flex w-full gap-3 px-4 py-3 text-left hover:bg-accent/60 focus:bg-accent/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground">
-              <span className="w-16 shrink-0 pt-0.5 text-xs font-medium tabular-nums text-muted-foreground">
-                {lines(h)}
-                {h.page ? <span className="block font-normal">{h.page}쪽</span> : null}
-              </span>
-              <span className="min-w-0 flex-1 text-[13px] leading-6">
+            <button key={key} data-key={key} onClick={() => onPick({ itemId: d.item.id, revision: d.revision, hit: h })} className="block w-full px-4 py-3 text-left hover:bg-accent/60 focus:bg-accent/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+              <span className="block text-[13px] leading-6">
                 <span className="text-muted-foreground">…{flat(h.prefix)}</span>
                 <mark>{flat(h.quote)}</mark>
                 <span className="text-muted-foreground">{flat(h.suffix)}…</span>
+              </span>
+              <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span className="shrink-0 rounded bg-hl/25 px-1.5 py-0.5 font-medium tabular-nums text-foreground">{at(h)}</span>
+                <Source item={d.item} className="max-w-[70%]" />
               </span>
             </button>
           );

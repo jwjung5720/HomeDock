@@ -1,5 +1,5 @@
 import { BookOpen, CalendarDays, FolderTree, HardDrive, House, Library, Loader2, Menu, NotebookPen, Orbit, Plus, Search, SquarePen, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
@@ -7,7 +7,8 @@ import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
 import Notes, { focusNewNote, NoteHits, NotesStrip } from "./components/Notes.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
-import type { ViewerNotice } from "./components/Detail.tsx";
+import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
+import { distinguish } from "../shared/distinguish.ts";
 import AskHeader from "./components/AskHeader.tsx";
 import Folders from "./components/Folders.tsx";
 import Projects from "./components/Projects.tsx";
@@ -17,8 +18,8 @@ import Detail from "./components/Detail.tsx";
 import Compare from "./components/Compare.tsx";
 import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
-import ResultCard from "./components/ResultCard.tsx";
-import { KIND } from "./components/ui.tsx";
+import ResultCard, { ResultRow } from "./components/ResultCard.tsx";
+import { KIND, useMedia } from "./components/ui.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
 const views = ["home", "all", "folders", "projects", "notes", "calendar", "map"] as const;
@@ -82,7 +83,6 @@ export default function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [compare, setCompare] = useState<{ a: string; b: string } | null>(null); // 비슷한 글 근거
   const [mapFocus, setMapFocus] = useState<string | null>(null);
-  const [lastKey, setLastKey] = useState<string | null>(null);
   const [loc, setLoc] = useState(init.loc);
   const [nas, setNas] = useState<NasStatus | null>(null);
   const [q, setQ] = useState(init.q); // submitted query
@@ -104,11 +104,37 @@ export default function App() {
   });
   const [drawer, setDrawer] = useState(false);
   const qRef = useRef<HTMLInputElement>(null);
+  const [hint, setHint] = useState<OpenHint | null>(null);
+  // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
+  const opener = useRef<HTMLElement | null>(null);
   const closeDetail = useCallback(() => {
+    opener.current = null;
     setOpen(null);
     setPlace(null);
+    setHint(null);
     setNotice(null);
   }, []);
+  /** Open an item from a list; `at` is where the word search found it, `p` an exact place. */
+  const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null }) => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el !== document.body) opener.current = el;
+    setPlace(at?.place ?? null);
+    setHint(at?.hint ?? null);
+    setNotice(null);
+    setOpen(id);
+  }, []);
+  const [returning, setReturning] = useState<HTMLElement | null>(null);
+  const back = useCallback(() => {
+    const el = opener.current;
+    closeDetail();
+    setReturning(el);
+  }, [closeDetail]);
+  // after the lists are shown again (scroll restored first, in a layout effect), focus the result that was opened
+  useEffect(() => {
+    if (!returning) return;
+    setReturning(null);
+    if (returning.isConnected && returning.getClientRects().length) returning.focus({ preventScroll: true });
+  }, [returning]);
 
   const [noteId, setNoteIdRaw] = useState<string | null>(init.note);
   const [noteSearch, setNoteSearch] = useState(false);
@@ -120,6 +146,9 @@ export default function App() {
   /** Open a place (note evidence or an address) after checking it against the document as it is now. */
   const openRef = useCallback(async (r: EvidenceRef, from: "note" | "link") => {
     const label = from === "note" ? "메모의 근거 링크" : "주소의 위치";
+    const el = document.activeElement;
+    opener.current = from === "note" && el instanceof HTMLElement && el !== document.body ? el : null;
+    setHint(null);
     let t: { text: string | null; revision: string };
     try {
       t = await locateApi.text(r.itemId);
@@ -173,25 +202,41 @@ export default function App() {
       setCreating(false);
     }
   }, [creating, openNote]);
-  const [wideEditor, setWideEditor] = useState(() => matchMedia("(min-width: 1280px)").matches);
-  useEffect(() => {
-    const media = matchMedia("(min-width: 1280px)");
-    const change = () => setWideEditor(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
-  }, []);
+  // memo and original side by side once there is room for both (narrower: the original takes the screen)
+  const wideEditor = useMedia("(min-width: 1280px)");
   const dockOriginal = wideEditor && view === "notes" && !!noteId && !!open && !restoring;
-  const showNoteSearch = view === "notes" && !!noteId && noteSearch && !open;
+  // the note's search panel stays mounted while an original is open over it, so going back keeps
+  // its query, results (no reload), scroll position and the result that had focus
+  const noteSearchOpen = view === "notes" && !!noteId && noteSearch;
+  const showNoteSearch = noteSearchOpen && !open;
   const closeSearchRef = useRef<HTMLButtonElement>(null);
+  const searchScroll = useRef<HTMLDivElement>(null);
+  const searchTop = useRef(0);
+  useEffect(() => {
+    if (noteSearchOpen && !wideEditor) closeSearchRef.current?.focus({ preventScroll: true });
+  }, [noteSearchOpen, wideEditor]);
+  useEffect(() => {
+    searchTop.current = 0;
+    if (searchScroll.current) searchScroll.current.scrollTop = 0;
+  }, [q, mode]);
+  useLayoutEffect(() => {
+    if (showNoteSearch && searchScroll.current) searchScroll.current.scrollTop = searchTop.current;
+  }, [showNoteSearch]);
+  const closeNoteSearch = useCallback(() => {
+    // focus was inside the panel that is going away: on a desk, back to the search box it came from
+    // (on a phone that would pop the keyboard up, so it is left alone)
+    const inside = !!document.activeElement?.closest("[data-note-search]");
+    setNoteSearch(false);
+    if (inside && wideEditor) qRef.current?.focus({ preventScroll: true });
+  }, [wideEditor]);
   useEffect(() => {
     if (!showNoteSearch) return;
-    if (!wideEditor) closeSearchRef.current?.focus();
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setNoteSearch(false);
+      if (event.key === "Escape") closeNoteSearch();
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [showNoteSearch, wideEditor]);
+  }, [showNoteSearch, closeNoteSearch]);
   // NAS status: often while indexing, rarely otherwise
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
@@ -207,26 +252,33 @@ export default function App() {
     return () => clearTimeout(t);
   }, []);
 
-  const [asked, setAsked] = useState<AskResult | null>(null);
+  const [askResponse, setAskResponse] = useState<{ query: string; result: AskResult } | null>(null);
+  const asked = mode === "word" && askResponse?.query === q ? askResponse.result : null;
+  const searchRequest = useRef(0);
   const load = useCallback(() => {
+    const request = ++searchRequest.current;
     setErr("");
     const fail = (e: Error) => {
+      if (request !== searchRequest.current) return;
       setItems([]);
       setErr(e.message);
     };
     if (q && mode === "sentence") {
-      setAsked(null);
+      setAskResponse(null);
       setItems([]);
       return; // the Sentence view loads its own results
     }
     if (!q) {
-      setAsked(null);
-      api.items("").then(setItems, fail);
+      setAskResponse(null);
+      api.items("").then((result) => {
+        if (request === searchRequest.current) setItems(result);
+      }, fail);
       return;
     }
     // a search box query is read as a question: terms + filters → numbered evidence
     askApi(q).then((r) => {
-      setAsked(r);
+      if (request !== searchRequest.current) return;
+      setAskResponse({ query: q, result: r });
       setItems(r.evidence.map((e) => e.item));
     }, fail);
   }, [q, mode]);
@@ -284,6 +336,16 @@ export default function App() {
   }, [toggleSide]);
 
   const shown = (items || []).filter((i) => !kind || i.kind === kind);
+  const evidenceOf = useMemo(() => new Map(asked?.evidence.map((e) => [e.item.id, e]) ?? []), [asked]);
+  const tells = useMemo(() => distinguish(items ?? []), [items]);
+  /** A word-search result, opened where it matched. */
+  const resultRow = (it: Item) => {
+    const e = evidenceOf.get(it.id);
+    const page = e?.page ?? it.passage?.page ?? null;
+    const line = e?.line ?? null;
+    return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} tell={tells.get(it.id)} onOpen={() => openItem(it.id, { hint: { page, line } })} />;
+  };
+  const pickPlace = (p: Place) => openItem(p.itemId, { place: p });
   const counts = (items || []).reduce<Record<string, number>>((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {});
   const isRail = rail && !drawer;
 
@@ -452,26 +514,18 @@ export default function App() {
         <div className="flex min-h-0 flex-1">
         <main className={`scroll-thin min-h-0 min-w-0 flex-1 ${view === "home" ? "bg-background" : "bg-page"} ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
-            <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={setOpen} />
+            <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
             <Notes noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} compact={dockOriginal || (wideEditor && showNoteSearch)} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
-            <Sentence
-              q={q}
-              lastKey={lastKey}
-              onPick={(p, key) => {
-                setLastKey(key);
-                setPlace(p);
-                setOpen(p.itemId);
-              }}
-            />
+            <Sentence q={q} onPick={pickPlace} />
           ) : view === "calendar" ? (
-            <Calendar day={day} setDay={setDay} onOpen={setOpen} selected={open} />
+            <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage selected={mapFocus ?? open} onOpen={setOpen} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage selected={mapFocus ?? open} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <NotesStrip onNew={newNote} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
@@ -486,7 +540,7 @@ export default function App() {
                 </span>
               )}
             </div>
-            {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={setOpen} />}
+            {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
             {q && <NoteHits q={q} onOpen={openNote} />}
             {err && <p className="mt-6 rounded-lg border border-bad/40 bg-bad/5 p-4 text-sm text-bad">{err}</p>}
             {!items && (
@@ -512,34 +566,42 @@ export default function App() {
                 )}
               </div>
             )}
-            {!!shown.length && (
+            {!!shown.length && q && (
+              <div className="mt-5 max-w-3xl space-y-2.5" aria-label="검색 결과">
+                {shown.map(resultRow)}
+              </div>
+            )}
+            {!!shown.length && !q && (
               <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {shown.map((it, i) => (
-                  <ResultCard key={it.id} item={it} n={asked?.evidence.find((e) => e.item.id === it.id)?.n} onOpen={() => setOpen(it.id)} />
+                {shown.map((it) => (
+                  <ResultCard key={it.id} item={it} onOpen={() => openItem(it.id)} />
                 ))}
               </div>
             )}
           </div>
           )}
         </main>
-        {showNoteSearch && (
-          <section role={wideEditor ? "complementary" : "dialog"} aria-modal={wideEditor ? undefined : true} aria-label="자료 검색 결과" className={`${wideEditor ? "w-[min(38vw,510px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
-            <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-              <h2 className="min-w-0 flex-1 truncate font-semibold">자료 검색</h2>
+        {noteSearchOpen && (
+          <section data-note-search role={wideEditor ? "complementary" : "dialog"} aria-modal={wideEditor ? undefined : true} aria-label="자료 검색 결과" className={`${wideEditor ? "w-[min(42vw,600px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} ${showNoteSearch ? "flex" : "hidden"} min-h-0 flex-col bg-background`}>
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5 sm:px-4">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm font-semibold">자료 검색</h2>
+                {q && <p className="truncate text-xs text-muted-foreground" title={q}>“{q}”{mode === "word" && items ? ` · ${items.length}개` : ""}</p>}
+              </div>
               <select aria-label="검색 방식" value={mode} onChange={(e) => setMode(e.target.value === "sentence" ? "sentence" : "word")} className="h-9 rounded-lg border border-border bg-background px-2 text-sm">
                 <option value="word">단어</option><option value="sentence">정확한 문장</option>
               </select>
-              <button ref={closeSearchRef} onClick={() => setNoteSearch(false)} aria-label="검색 결과 닫기" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-accent"><X className="h-4 w-4" /></button>
+              <button ref={closeSearchRef} onClick={closeNoteSearch} aria-label="검색 결과 닫기" title="검색 결과 닫기 (Esc)" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-accent"><X className="h-4 w-4" /></button>
             </div>
-            <div className="min-h-0 overflow-auto">
+            <div ref={searchScroll} onScroll={(e) => (searchTop.current = e.currentTarget.scrollTop)} className="scroll-thin min-h-0 flex-1 overflow-auto">
               {mode === "sentence" ? (
-                <Sentence q={q} lastKey={lastKey} onPick={(p, key) => { setLastKey(key); setPlace(p); setOpen(p.itemId); }} />
+                <Sentence q={q} onPick={pickPlace} />
               ) : (
-                <div className="space-y-3 p-4">
+                <div className="space-y-2.5 p-3 sm:p-4" aria-label="검색 결과">
                   {err && <p role="alert" className="text-sm text-bad">{err}</p>}
                   {!items && <p role="status" className="text-sm text-muted-foreground">검색 중…</p>}
                   {items?.length === 0 && !err && <p className="text-sm text-muted-foreground">일치하는 자료가 없어요.</p>}
-                  {items?.map((item) => <ResultCard key={item.id} item={item} onOpen={() => setOpen(item.id)} />)}
+                  {items?.map(resultRow)}
                 </div>
               )}
             </div>
@@ -553,9 +615,10 @@ export default function App() {
           activeNoteId={view === "notes" ? noteId : null}
           q={hl}
           place={place}
+          hint={hint}
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}
           onOpenNote={openNote}
-          onClose={closeDetail}
+          onClose={back}
           onMap={(id) => {
             closeDetail();
             setView("map");

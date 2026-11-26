@@ -8,12 +8,15 @@ import { api, locateApi, similarApi, todosApi } from "../api.ts";
 import { isoDay } from "./Calendar.tsx";
 import { MarkList } from "./Marks.tsx";
 import AttachNote from "./AttachNote.tsx";
-import { fmtDate, KIND, Segs, Source } from "./ui.tsx";
+import { fmtDate, KIND, placeLabel, Segs, Source, useMedia } from "./ui.tsx";
 
 const SOURCE_LABEL = { ocr: "이미지에서 읽은 글자 (OCR)", pdf: "PDF에서 뽑은 글자", page: "페이지 본문", note: "본문" } as const;
 
 const PAGE = /-{6,}Page \((\d+)\) Break-{6,}/g;
 const show = (t: string) => t.replace(PAGE, (_m, n) => `\n— ${+n + 1}쪽 끝 —\n`).replace(/\r\n?/g, "\n");
+/** past this, the document itself needs the room: info and tools stay folded until asked for */
+const LONG_PAGES = 5;
+const LONG_CHARS = 20_000;
 
 /** How an evidence link from a note matched today's original (shown above everything else). */
 export interface ViewerNotice {
@@ -25,12 +28,19 @@ export interface ViewerNotice {
   quote?: string | null;
 }
 
+/** Where a word search found the item (page or line), so the viewer opens there instead of at the first match. */
+export interface OpenHint {
+  page: number | null;
+  line: number | null;
+}
+
 export default function Detail({
   id,
   docked = false,
   activeNoteId,
   q,
   place,
+  hint,
   notice,
   onClose,
   onMap,
@@ -42,6 +52,7 @@ export default function Detail({
   activeNoteId?: string | null;
   q: string;
   place?: Place | null;
+  hint?: OpenHint | null;
   notice?: ViewerNotice | null;
   onClose: () => void;
   onMap?: (id: string) => void;
@@ -62,6 +73,13 @@ export default function Detail({
   const [marks, setMarks] = useState<SavedMark[]>([]);
   const [err, setErr] = useState("");
   const textRef = useRef<HTMLDivElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const backRef = useRef<HTMLButtonElement>(null);
+  // wide screens show the original and its info side by side; phones and the docked pane get one column
+  const wide = useMedia("(min-width: 1024px)");
+  const split = wide && !docked;
+  // keyboard users land on "돌아가기"; going back returns focus to the result that was opened (App)
+  useEffect(() => backRef.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     let live = true;
     setD(null);
@@ -121,194 +139,262 @@ export default function Detail({
     ];
   }, [active, raw]);
   const segs = useMemo(() => exact ?? (d?.text ? highlightAll(d.text, q) : []), [exact, d, q]);
+  // word search: the match nearest the line (or PDF page) the result pointed at, otherwise the first one
+  const target = useMemo(() => {
+    const want = hint?.line ? { by: "line" as const, n: hint.line } : hint?.page ? { by: "page" as const, n: hint.page } : null;
+    if (exact || !want) return 0;
+    let line = 1;
+    let page = 1;
+    let k = -1;
+    let best = 0;
+    let gap = Infinity;
+    for (const s of segs) {
+      if (s.hit) {
+        k++;
+        const g = Math.abs((want.by === "line" ? line : page) - want.n);
+        if (g < gap) {
+          gap = g;
+          best = k;
+        }
+      }
+      for (let i = s.t.indexOf("\n"); i >= 0; i = s.t.indexOf("\n", i + 1)) line++;
+      for (const m of s.t.matchAll(PAGE)) page = Number(m[1]) + 2; // the marker ends page n+1
+    }
+    return best;
+  }, [segs, exact, hint]);
   useEffect(() => {
     // scroll only inside the text box, never the page (keeps the original in view)
     const box = textRef.current;
-    const mk = box?.querySelector("mark");
-    if (box && mk) box.scrollTop = Math.max(0, mk.offsetTop - box.clientHeight / 2);
-    // on a phone the text box sits below the fold of the dialog: bring it into view too
-    if (box && mk && exact && innerWidth < 1024) box.scrollIntoView({ block: "nearest" });
-  }, [segs, d, exact]); // d: the box only exists once the document has loaded
+    const all = box ? [...box.querySelectorAll("mark")] : [];
+    const mk = all[target] ?? all[0];
+    all.forEach((m) => m.removeAttribute("data-current"));
+    if (!box || !mk) return;
+    mk.setAttribute("data-current", "");
+    box.scrollTop = Math.max(0, mk.offsetTop - box.clientHeight / 2);
+  }, [segs, d, target, split, toolsOpen]); // the box only exists once the document has loaded, moves with the layout, and is hidden while the tools are folded
 
-  const page = active?.page ?? d?.passage?.page;
+  const page = active?.page ?? d?.passage?.page ?? hint?.page ?? null;
   const openHref = d?.original ? d.original + (d.kind === "pdf" && page ? `#page=${page}` : "") : null;
+  const pages = d?.text ? (d.text.match(PAGE)?.length ?? 0) + 1 : 0;
+  const long = !!d && ((d.kind === "pdf" && pages >= LONG_PAGES) || (d.text?.length ?? 0) > LONG_CHARS);
+  // the place shown in the bar / side panel
+  const at = active ? placeLabel({ page: active.page, line: active.page ? null : active.line }) : placeLabel({ page, line: page ? null : hint?.line });
+
+  const place_ = (compact: boolean) => {
+    const box = compact ? "" : "rounded-lg border-l-[3px] border-hl bg-muted/60 p-3";
+    const chip = "shrink-0 rounded bg-hl/30 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-foreground";
+    return (
+      <>
+        {notice && (
+          <div role="status" data-notice={notice.tone} className={`rounded-lg border text-xs leading-relaxed ${compact ? "px-2.5 py-1.5" : "p-3"} ${notice.tone === "ok" ? "border-ok/40 bg-ok/5" : "border-hl/70 bg-hl/10"}`}>
+            <p className="flex items-start gap-2">
+              {notice.tone === "warn" && <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+              <span>
+                <b className="font-semibold">{notice.label}</b> · {notice.text}
+              </span>
+            </p>
+            {notice.quote && (
+              <p className={`mt-2 whitespace-pre-line border-l-2 border-border pl-2 text-muted-foreground ${compact ? "line-clamp-3" : ""}`}>
+                <span className="font-medium text-foreground">인용했던 문장</span>
+                {"\n"}
+                {notice.quote}
+              </p>
+            )}
+          </div>
+        )}
+        {stale && (
+          <p className={`flex items-start gap-2 rounded-lg border border-hl/60 bg-hl/10 text-xs ${compact ? "px-2.5 py-1.5" : "p-3"}`}>
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            찾은 뒤에 문서가 바뀌어서 그 위치를 칠하지 않았어요. 문장으로 다시 찾아 주세요.
+          </p>
+        )}
+        {active && !stale && (
+          <div className={box}>
+            <div className={compact ? "flex items-start gap-2" : ""}>
+              {compact ? (
+                <span className={chip}>{at || "고른 원문"}</span>
+              ) : (
+                <div className="mb-1 text-xs font-medium text-muted-foreground">{at || "고른 원문"}</div>
+              )}
+              <p className={`min-w-0 whitespace-pre-line text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
+                <mark>{active.quote.replace(/\r/g, "")}</mark>
+              </p>
+            </div>
+            {notice?.label !== "메모의 근거 링크" && raw?.text && raw.text.slice(active.start, active.end) && d && (
+              <AttachNote
+                itemId={d.id}
+                title={d.title}
+                revision={raw.revision}
+                hit={{ start: active.start, end: active.end, quote: raw.text.slice(active.start, active.end), page: active.page ?? null, line: active.line }}
+                activeNoteId={activeNoteId}
+                onOpenNote={onOpenNote}
+              />
+            )}
+          </div>
+        )}
+        {d?.passage && !active && (
+          <div className={box}>
+            <div className={compact ? "flex items-start gap-2" : ""}>
+              {compact ? (
+                <span className={chip}>{at || "여기서 찾았어요"}</span>
+              ) : (
+                <div className="mb-1 text-xs font-medium text-muted-foreground">여기서 찾았어요{at ? ` · ${at}` : ""}</div>
+              )}
+              <p className={`min-w-0 text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
+                <Segs segs={d.passage.segs} />
+              </p>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const viewer = d && (
+    <>
+      {d.where.state !== "ok" && (
+        <div className="max-w-sm text-center text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">{d.where.state === "offline" ? "NAS 연결이 끊겨서 원본을 열 수 없어요" : "NAS에서 이 파일이 사라졌어요"}</p>
+          <p className="mt-1">{d.where.state === "offline" ? `NAS가 다시 연결되면 열려요. 읽어 둔 글자는 ${split ? "오른쪽" : "아래 ‘자료 정보와 도구’"}에 있어요.` : "옮기거나 지운 것 같아요. 기록과 읽어 둔 글자는 남겨 뒀어요."}</p>
+        </div>
+      )}
+      {d.where.state === "ok" && (
+        <>
+          {d.kind === "image" && d.original && <img src={d.original} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />}
+          {d.kind === "pdf" && d.original && <iframe title={d.title} src={openHref!} className="h-full w-full rounded bg-white shadow-sm ring-1 ring-black/10" />}
+          {d.kind === "link" &&
+            (d.thumb ? (
+              <img src={d.thumb} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />
+            ) : (
+              <p className="text-sm text-muted-foreground">페이지 화면이 아직 없어요</p>
+            ))}
+          {d.kind === "file" && <p className="text-sm text-muted-foreground">이 형식은 아직 미리 볼 수 없어요. ‘원본 열기’로 열어 보세요.</p>}
+          {d.kind === "text" && (
+            <div ref={textRef} className={`scroll-thin relative h-full w-full max-w-2xl overflow-auto whitespace-pre-wrap rounded-lg bg-card text-[15px] leading-7 shadow-sm ring-1 ring-black/10 ${split ? "p-6" : "p-4"}`}>
+              <Segs segs={segs} />
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+
+  const tools = d && (
+    <div className="space-y-5">
+      {!split && (
+        <div>
+          <h2 className="break-keep text-base font-semibold leading-snug [overflow-wrap:anywhere]">{d.title}</h2>
+          {onMap && (
+            <button onClick={() => onMap(d.id)} className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent">
+              <Orbit className="h-3.5 w-3.5" />
+              지도에서 보기
+            </button>
+          )}
+        </div>
+      )}
+      {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
+      <MakeTodo id={d.id} title={d.title} />
+      {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
+      <div>
+        <div className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground">정보</div>
+        <div className="space-y-3.5">
+          <Row icon={<Calendar className="h-4 w-4" />} a={`${fmtDate(d.createdAt)} ${d.where.type === "nas" ? "수정" : "넣음"}`} b={new Date(d.createdAt).toLocaleString("ko-KR")} />
+          <Row icon={<FileText className="h-4 w-4" />} a={KIND[d.kind].label + (d.kind === "pdf" && pages > 1 ? ` · ${pages}쪽` : "")} b={d.fileName || d.url || "—"} />
+          <Row icon={<HardDrive className="h-4 w-4" />} a={<Source item={d} />} b={d.where.detail + (d.where.type === "nas" ? " · 읽기 전용" : "")} />
+        </div>
+      </div>
+      <div>
+        <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">AI 요약</div>
+        <p className="text-sm leading-relaxed text-muted-foreground">{d.summary || "AI 연결 전이라 요약이 없어요"}</p>
+      </div>
+      {d.kind !== "text" && (
+        <div>
+          <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">{d.textSource ? SOURCE_LABEL[d.textSource] : "읽어낸 글자"}</div>
+          {d.text ? (
+            <div ref={textRef} className="scroll-thin relative max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-[13px] leading-6">
+              <Segs segs={segs} />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">{d.processing ? "아직 읽는 중이에요" : "읽어낸 글자가 없어요"}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  const hasPlace = !!(notice || stale || active || d?.passage);
 
   return (
-    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "w-[min(38vw,510px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
+    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "w-[min(42vw,600px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:px-3">
-        <button onClick={onClose} className="rounded-md p-2 hover:bg-accent" aria-label="닫기">
+        <button ref={backRef} onClick={onClose} className="inline-flex h-10 shrink-0 items-center gap-1 rounded-md pl-1.5 pr-2.5 text-sm font-medium hover:bg-accent" title="돌아가기 (Esc)">
           <ArrowLeft className="h-5 w-5" />
+          돌아가기
         </button>
-        <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{d?.title}</span>
-        {onMap && d && !docked && (
+        <span className="line-clamp-2 min-w-0 flex-1 break-keep px-1 text-[13px] font-medium leading-tight [overflow-wrap:anywhere] sm:text-sm">{d?.title}</span>
+        {onMap && d && split && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
             <Orbit className="h-4 w-4" />
-            <span className="hidden sm:inline">지도에서 보기</span>
+            <span>지도에서 보기</span>
           </button>
         )}
         {openHref && d!.where.state === "ok" && (
-          <a
-            href={openHref}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-2 inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground"
-          >
+          <a href={openHref} target="_blank" rel="noreferrer" title={d!.kind === "link" ? "웹에서 열기" : "원본 열기 (새 탭)"} aria-label={d!.kind === "link" ? "웹에서 열기" : "원본 열기"} className="ml-1 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 text-sm font-medium text-primary-foreground sm:px-3">
             <ExternalLink className="h-4 w-4" />
-            <span className="hidden sm:inline">{d!.kind === "link" ? "웹에서 열기" : "원본 열기"}</span>
+            <span className={docked ? "hidden" : "hidden sm:inline"}>{d!.kind === "link" ? "웹에서 열기" : "원본 열기"}</span>
           </a>
         )}
       </div>
-      {notice?.tone === "warn" && (
-        <p className="flex shrink-0 items-start gap-2 border-b border-hl/60 bg-hl/15 px-4 py-2 text-xs leading-relaxed lg:hidden" data-notice-strip>
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {notice.text}
-        </p>
-      )}
       {err && <p className="p-8 text-center text-sm text-bad">{err}</p>}
       {!d && !err && (
         <div className="grid flex-1 place-items-center text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
       )}
-      {d && (
-        <div className={`flex min-h-0 flex-1 flex-col overflow-auto ${docked ? "" : "lg:flex-row lg:overflow-hidden"}`}>
-          <div className={`relative flex shrink-0 items-center justify-center bg-page ${docked ? "order-2 border-y border-border p-4" : "min-h-[55vh] p-4 sm:p-8 lg:min-h-0 lg:flex-1"}`}>
-            {d.where.state !== "ok" && (
-              <div className="max-w-sm text-center text-sm text-muted-foreground">
-                <p className="font-medium text-foreground">{d.where.state === "offline" ? "NAS 연결이 끊겨서 원본을 열 수 없어요" : "NAS에서 이 파일이 사라졌어요"}</p>
-                <p className="mt-1">{d.where.state === "offline" ? "NAS가 다시 연결되면 열려요. 읽어 둔 글자는 오른쪽에 있어요." : "옮기거나 지운 것 같아요. 기록과 읽어 둔 글자는 남겨 뒀어요."}</p>
-              </div>
-            )}
-            {d.where.state === "ok" && <>
-            {d.kind === "image" && d.original && (
-              <img src={d.original} alt={d.title} className="max-h-full max-w-full rounded shadow-lg ring-1 ring-black/10" />
-            )}
-            {d.kind === "pdf" && d.original && (
-              <iframe title={d.title} src={openHref!} className={`w-full rounded bg-white ring-1 ring-black/10 ${docked ? "h-[48vh]" : "h-[70vh] shadow-lg lg:h-full"}`} />
-            )}
-            {d.kind === "link" &&
-              (d.thumb ? (
-                <img src={d.thumb} alt={d.title} className="max-h-full max-w-full rounded shadow-lg ring-1 ring-black/10" />
-              ) : (
-                <p className="text-sm text-muted-foreground">페이지 화면이 아직 없어요</p>
-              ))}
-            {d.kind === "file" && <p className="text-sm text-muted-foreground">이 형식은 아직 미리 볼 수 없어요. ‘원본 열기’로 열어 보세요.</p>}
-            {d.kind === "text" && (
-              <div ref={textRef} className="scroll-thin relative h-full max-h-[75vh] w-full max-w-2xl overflow-auto whitespace-pre-wrap rounded-lg bg-card p-6 text-[15px] leading-7 shadow-lg ring-1 ring-black/10 lg:max-h-full">
-                <Segs segs={segs} />
-              </div>
-            )}
-            </>}
-          </div>
-          <aside className={`scroll-thin w-full shrink-0 border-border ${docked ? "order-1" : "border-t lg:w-[380px] lg:overflow-auto lg:border-l lg:border-t-0"}`}>
+      {d && split && (
+        <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-w-0 flex-1 items-center justify-center bg-page p-6 xl:p-8">{viewer}</div>
+          <aside className="scroll-thin w-[380px] shrink-0 overflow-auto border-l border-border">
             <div className="space-y-6 p-5">
-              {!docked && <div>
-                <h2 className="text-lg font-semibold tracking-tight">{d.title}</h2>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {d.tags.length ? (
-                    d.tags.map((t) => (
-                      <span key={t.name} className="rounded border border-border px-1.5 py-0.5 text-[11px]">
-                        {t.name}
+              <div>
+                <h2 className="break-keep text-lg font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]">{d.title}</h2>
+                {!long && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {d.tags.length ? (
+                      d.tags.map((t) => (
+                        <span key={t.name} className="rounded border border-border px-1.5 py-0.5 text-[11px]">
+                          {t.name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded border border-dashed border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <Tag className="h-3 w-3" />
+                        AI 분류 · 연결 전
                       </span>
-                    ))
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded border border-dashed border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                      <Tag className="h-3 w-3" />
-                      AI 분류 · 연결 전
-                    </span>
-                  )}
-                </div>
-              </div>}
-              {notice && (
-                <div role="status" data-notice={notice.tone} className={`rounded-lg border p-3 text-xs leading-relaxed ${notice.tone === "ok" ? "border-ok/40 bg-ok/5" : "border-hl/70 bg-hl/10"}`}>
-                  <p className="flex items-start gap-2">
-                    {notice.tone === "warn" && <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
-                    <span>
-                      <b className="font-semibold">{notice.label}</b> · {notice.text}
-                    </span>
-                  </p>
-                  {notice.quote && (
-                    <p className="mt-2 whitespace-pre-line border-l-2 border-border pl-2 text-muted-foreground">
-                      <span className="font-medium text-foreground">인용했던 문장</span>
-                      {"\n"}
-                      {notice.quote}
-                    </p>
-                  )}
-                </div>
-              )}
-              {stale && (
-                <p className="flex items-start gap-2 rounded-lg border border-hl/60 bg-hl/10 p-3 text-xs">
-                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  찾은 뒤에 문서가 바뀌어서 그 위치를 칠하지 않았어요. 문장으로 다시 찾아 주세요.
-                </p>
-              )}
-              {active && !stale && (
-                <div className="rounded-lg border-l-[3px] border-hl bg-muted/60 p-3">
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    {active.page ? `PDF ${active.page}쪽` : active.line ? `원문 ${active.line}줄` : "고른 원문"}
+                    )}
                   </div>
-                  <p className="whitespace-pre-line text-sm leading-relaxed">
-                    <mark>{active.quote.replace(/\r/g, "")}</mark>
-                  </p>
-                  {notice?.label !== "메모의 근거 링크" && raw?.text && raw.text.slice(active.start, active.end) && (
-                    <AttachNote
-                      itemId={d.id}
-                      title={d.title}
-                      revision={raw.revision}
-                      hit={{ start: active.start, end: active.end, quote: raw.text.slice(active.start, active.end), page: active.page ?? null, line: active.line }}
-                      activeNoteId={activeNoteId}
-                      onOpenNote={onOpenNote}
-                    />
-                  )}
-                </div>
-              )}
-              {d.passage && !active && (
-                <div className="rounded-lg border-l-[3px] border-hl bg-muted/60 p-3">
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    여기서 찾았어요{page ? ` · ${page}쪽` : ""}
-                  </div>
-                  <p className="text-sm leading-relaxed">
-                    <Segs segs={d.passage.segs} />
-                  </p>
-                </div>
-              )}
-              <details open={!docked} className={docked ? "rounded-lg border border-border" : ""}>
-                <summary className="cursor-pointer px-3 py-2 text-sm text-muted-foreground">자료 정보와 도구</summary>
-                <div className="space-y-5 px-3 pb-3 pt-2">
-              {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
-              <MakeTodo id={d.id} title={d.title} />
-              {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
-              <div>
-                <div className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground">정보</div>
-                <div className="space-y-3.5">
-                  <Row icon={<Calendar className="h-4 w-4" />} a={`${fmtDate(d.createdAt)} ${d.where.type === "nas" ? "수정" : "넣음"}`} b={new Date(d.createdAt).toLocaleString("ko-KR")} />
-                  <Row icon={<FileText className="h-4 w-4" />} a={KIND[d.kind].label} b={d.fileName || d.url || "—"} />
-                  <Row icon={<HardDrive className="h-4 w-4" />} a={<Source item={d} />} b={d.where.detail + (d.where.type === "nas" ? " · 읽기 전용" : "")} />
-                </div>
+                )}
               </div>
-              <div>
-                <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">AI 요약</div>
-                <p className="text-sm leading-relaxed text-muted-foreground">{d.summary || "AI 연결 전이라 요약이 없어요"}</p>
-              </div>
-              {d.kind !== "text" && (
-                <div>
-                  <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
-                    {d.textSource ? SOURCE_LABEL[d.textSource] : "읽어낸 글자"}
-                  </div>
-                  {d.text ? (
-                    <div ref={textRef} className="scroll-thin relative max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-[13px] leading-6">
-                      <Segs segs={segs} />
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">{d.processing ? "아직 읽는 중이에요" : "읽어낸 글자가 없어요"}</p>
-                  )}
-                </div>
-              )}
-                </div>
+              {hasPlace && <div className="space-y-3">{place_(false)}</div>}
+              <details open={!long} onToggle={(e) => setToolsOpen(e.currentTarget.open)}>
+                <summary className="cursor-pointer text-sm text-muted-foreground">자료 정보와 도구{long ? ` · 긴 ${d.kind === "pdf" ? "PDF" : "문서"}라 접어 뒀어요` : ""}</summary>
+                <div className="pt-4">{tools}</div>
               </details>
             </div>
           </aside>
         </div>
+      )}
+      {d && !split && (
+        <>
+          {hasPlace && <div className="scroll-thin max-h-[38%] shrink-0 space-y-2 overflow-auto border-b border-border bg-background px-3 py-2.5" data-place-bar>{place_(true)}</div>}
+          <div className={`relative flex min-h-0 flex-1 items-center justify-center bg-page ${d.kind === "pdf" || d.kind === "text" ? "p-1.5 sm:p-3" : "p-4"}`}>{viewer}</div>
+          <details onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="shrink-0 border-t border-border bg-background">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm text-muted-foreground">
+              자료 정보와 도구
+              <span className="ml-1 text-xs">· {KIND[d.kind].label}{d.kind === "pdf" && pages > 1 ? ` ${pages}쪽` : ""}</span>
+            </summary>
+            <div className="scroll-thin max-h-[50vh] overflow-auto px-4 pb-4 pt-1">{tools}</div>
+          </details>
+        </>
       )}
     </div>
   );
