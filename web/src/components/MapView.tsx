@@ -21,15 +21,6 @@ function rng(seed: number) {
   };
 }
 
-export function webglOk(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
-
 /** Positions: clusters on a sphere, documents scattered around their cluster (stable per id). */
 function layout(data: MapData) {
   const G = data.groups.length;
@@ -65,6 +56,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   const [focus, setFocus] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [count, setCount] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   const groupColor = useMemo(() => new Map(data.groups.map((g, i) => [g.id, PALETTE[i % PALETTE.length]])), [data]);
 
   useEffect(() => {
@@ -75,7 +67,13 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const index = new Map(nodes.map((n, i) => [n.id, i]));
     const byId = new Map(nodes.map((n) => [n.id, n]));
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setFailed(true);
+      return;
+    }
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     host.prepend(renderer.domElement);
     renderer.domElement.className = "absolute inset-0 h-full w-full touch-none";
@@ -84,15 +82,12 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const home = new THREE.Vector3(0, R * 0.55, R * 2.6);
     camera.position.copy(home);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableZoom = false; // plain wheel scrolls the page; Ctrl+wheel zooms (below)
-    controls.enablePan = false;
+    controls.enableZoom = true; // includes pinch zoom; wheel handling stays below
+    controls.enablePan = true;
     controls.enableDamping = true;
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.5;
-    controls.addEventListener("start", () => (controls.autoRotate = false));
 
     // documents
-    const geo = new THREE.SphereGeometry(0.075, 16, 12);
+    const geo = new THREE.SphereGeometry(0.11, 16, 12);
     const mat = new THREE.MeshBasicMaterial();
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, nodes.length));
     mesh.count = nodes.length;
@@ -102,7 +97,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     let match: Set<string> | null = null;
     let hover: number | null = null;
     let sel: string | null = null;
+    let dirty = true;
     const paint = () => {
+      dirty = true;
       nodes.forEach((n, i) => {
         const on = (!match || match.has(n.id)) && (!focusG || n.group === focusG);
         const c = on ? base[i] : base[i].clone().lerp(dim, 0.85);
@@ -125,6 +122,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     const hot = new THREE.LineSegments(hotGeo, new THREE.LineBasicMaterial({ color: 0x18181b, transparent: true, opacity: 0.8 }));
     scene.add(hot);
     const showLinks = (id: string | null) => {
+      dirty = true;
       const ls = id ? data.links.filter((l) => l.a === id || l.b === id) : [];
       hotGeo.setFromPoints(ls.flatMap((l) => [pos.get(l.a)!, pos.get(l.b)!]));
       return ls;
@@ -134,7 +132,6 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     let focusG: string | null = null;
     let fly: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number } | null = null;
     const flyTo = (target: THREE.Vector3, dist: number) => {
-      controls.autoRotate = false;
       const dir = camera.position.clone().sub(controls.target).normalize();
       fly = { from: camera.position.clone(), to: target.clone().add(dir.multiplyScalar(dist)), tFrom: controls.target.clone(), tTo: target.clone(), t: 0 };
     };
@@ -164,6 +161,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
 
     let W = 0, H = 0;
     const resize = () => {
+      dirty = true;
       W = host.clientWidth;
       H = host.clientHeight;
       renderer.setSize(W, H, false);
@@ -176,6 +174,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
 
     let raf = 0;
     const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const flying = !!fly;
       if (fly) {
         fly.t = Math.min(1, fly.t + 0.05);
         const e = 1 - Math.pow(1 - fly.t, 3);
@@ -183,7 +183,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         controls.target.lerpVectors(fly.tFrom, fly.tTo, e);
         if (fly.t >= 1) fly = null;
       }
-      controls.update();
+      const moved = controls.update();
+      if (!flying && !moved && !dirty) return;
+      dirty = false;
       renderer.render(scene, camera);
       // cluster labels, with simple overlap avoidance
       const placed: { x: number; y: number; w: number }[] = [];
@@ -222,7 +224,6 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         s.classList.remove("hidden");
       }
       for (; k < pool.length; k++) pool[k].classList.add("hidden");
-      raf = requestAnimationFrame(tick);
     };
 
     // picking
@@ -310,15 +311,16 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       }
       down = null;
     });
-    // Ctrl/⌘ + wheel zooms; a plain wheel keeps scrolling the page
+    // Capture before OrbitControls: a plain wheel scrolls the page. Pinch remains available on touchscreens.
     el.addEventListener(
       "wheel",
       (e) => {
+        e.stopImmediatePropagation();
         if (!(e.ctrlKey || e.metaKey)) return;
         e.preventDefault();
         api3.current!.zoom(e.deltaY > 0 ? 1.12 : 0.89);
       },
-      { passive: false },
+      { capture: true, passive: false },
     );
 
     api3.current = {
@@ -328,7 +330,6 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         paint();
         if (g) flyTo(centers.get(g)!, 1.6 + Math.sqrt(data.groups.find((x) => x.id === g)!.count) * 0.45);
         else {
-          controls.autoRotate = false;
           fly = { from: camera.position.clone(), to: home.clone(), tFrom: controls.target.clone(), tTo: new THREE.Vector3(), t: 0 };
         }
       },
@@ -341,7 +342,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         flyTo(p, 3.2);
       },
       zoom: (f) => {
-        controls.autoRotate = false;
+        dirty = true;
         const d = camera.position.clone().sub(controls.target);
         const len = THREE.MathUtils.clamp(d.length() * f, 0.6, R * 6);
         camera.position.copy(controls.target).add(d.setLength(len));
@@ -361,6 +362,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       mat.dispose();
       allLines.dispose();
       hotGeo.dispose();
+      faint.material.dispose();
+      hot.material.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       lab.innerHTML = "";
@@ -391,6 +394,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     return () => clearTimeout(t);
   }, [filter, data]);
 
+  if (failed) return <p role="status" className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">이 기기에서 3D 보기를 열지 못했어요. 위의 ‘목록’에서 자료를 확인할 수 있어요.</p>;
+
   const btn = "pointer-events-auto grid h-10 w-10 place-items-center bg-background/90 hover:bg-accent";
   return (
     <section ref={wrap} className="relative h-[440px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:h-[600px]" aria-label="3D 자료 지도">
@@ -402,14 +407,12 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="지도에서 찾기 · 제목, 글자" aria-label="지도에서 찾기" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
           {count != null && <span className="text-xs tabular-nums text-muted-foreground">{count}개</span>}
         </label>
-        {focus && (
-          <button onClick={() => api3.current?.focusGroup(null)} className="pointer-events-auto inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background/90 px-3 text-sm shadow-sm backdrop-blur hover:bg-accent">
+          <button onClick={() => api3.current?.focusGroup(null)} aria-label="시점 초기화" title="시점 초기화" className="pointer-events-auto inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background/90 px-2.5 text-sm shadow-sm backdrop-blur hover:bg-accent sm:px-3">
             <Maximize2 className="h-4 w-4" />
-            전체 보기
+            <span className="hidden sm:inline">{focus ? "전체 보기" : "시점 초기화"}</span>
           </button>
-        )}
         <span className="hidden flex-1 sm:block" />
-        <div className="pointer-events-auto hidden overflow-hidden rounded-lg border border-border shadow-sm sm:flex">
+        <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-lg border border-border shadow-sm">
           <button onClick={() => api3.current?.zoom(0.8)} className={btn} aria-label="확대">
             <Plus className="h-4 w-4" />
           </button>
@@ -419,37 +422,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         </div>
       </div>
       <div className="pointer-events-none absolute bottom-3 left-4 right-4 hidden items-center justify-between text-xs text-muted-foreground sm:flex">
-        <span>끌어서 돌리기 · Ctrl + 휠로 확대 · 이름을 누르면 들어가요 · 점을 누르면 열려요</span>
+        <span>끌어서 돌리기 · Ctrl + 휠 또는 두 손가락으로 확대 · 점을 눌러 자료 열기</span>
         <span>덩어리 = 있는 곳 · 선 = 같은 파일 / 비슷한 글 · 선을 누르면 근거</span>
-      </div>
-    </section>
-  );
-}
-
-/** Without WebGL: the same documents and groups as a plain list (same ids, same opening). */
-export function MapFallback({ data, onOpen }: { data: MapData; onOpen: (id: string) => void }) {
-  return (
-    <section className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-label="자료 지도 (목록)">
-      <p className="text-xs text-muted-foreground">이 브라우저에서는 3D를 그릴 수 없어서 같은 묶음을 목록으로 보여 드려요.</p>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {data.groups.map((g, i) => (
-          <div key={g.id}>
-            <div className="flex items-center gap-1.5 text-sm font-medium">
-              <span className="h-2 w-2 rounded-full" style={{ background: PALETTE[i % PALETTE.length] }} />
-              {g.id} <span className="text-xs font-normal text-muted-foreground">{g.count}</span>
-            </div>
-            <div className="mt-1">
-              {data.nodes
-                .filter((n) => n.group === g.id)
-                .slice(0, 12)
-                .map((n) => (
-                  <button key={n.id} onClick={() => onOpen(n.id)} className="block w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-accent">
-                    {n.title}
-                  </button>
-                ))}
-            </div>
-          </div>
-        ))}
       </div>
     </section>
   );

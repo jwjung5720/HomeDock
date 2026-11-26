@@ -367,6 +367,19 @@ export default function App() {
     setView(next);
     setDrawer(false);
   };
+  const openHome = () => {
+    setQ("");
+    setInput("");
+    setKind(null);
+    navigate("home");
+  };
+  const brand = (className: string) => (
+    <a href="/" aria-label="ReFind 홈" className={className} onClick={(event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openHome();
+    }}>ReFind</a>
+  );
   const navBtn = (on: boolean, label: string, Icon: typeof Search, onClick: () => void, extra?: React.ReactNode) =>
     isRail ? (
       <button key={label} onClick={onClick} title={label} aria-label={label} className={`grid h-10 w-10 place-items-center rounded-md ${on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent"}`}>
@@ -388,10 +401,10 @@ export default function App() {
       >
         <div className="flex h-14 shrink-0 items-center gap-2 px-3">
           {menuBtn(isRail ? "메뉴 펼치기" : "메뉴 접기")}
-          {!isRail && <span className="text-[15px] font-semibold tracking-tight">ReFind</span>}
+          {!isRail && brand("rounded-md px-1 py-2 text-[15px] font-semibold tracking-tight hover:text-primary")}
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-3"}`}>
-          {navBtn(view === "home", "홈", House, () => navigate("home"))}
+          {navBtn(view === "home", "홈", House, openHome)}
           {navBtn(view === "notes", "메모", NotebookPen, () => navigate("notes"))}
           {navBtn(view === "all" && !kind && !q, "모든 자료", Library, () => {
             setQ("");
@@ -401,7 +414,7 @@ export default function App() {
           {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
-          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
+          {navBtn(view === "map", "자료 지도", Orbit, () => {
             setMapFocus(null);
             navigate("map");
           })}
@@ -446,6 +459,7 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3 sm:px-4">
           <span className="md:hidden">{menuBtn("메뉴 열기")}</span>
+          {brand("shrink-0 rounded-md py-2 text-sm font-semibold tracking-tight hover:text-primary md:hidden")}
           <form
             role="search"
             className="relative max-w-2xl flex-1"
@@ -525,7 +539,7 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage selected={mapFocus ?? open} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage selected={mapFocus} onOpen={openItem} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <NotesStrip onNew={newNote} onOpen={openNote} onAll={() => navigate("notes")} creating={creating} />
