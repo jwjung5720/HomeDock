@@ -1,72 +1,105 @@
-import { Maximize2, Minus, Plus, ScanSearch } from "lucide-react";
+import { ArrowUpRight, Focus, Minus, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { KIND } from "./ui.tsx";
 
-const PALETTE = ["#e2734a", "#4f7fd9", "#2aa198", "#d4a72c", "#9b6bd3", "#7b8794", "#d9534f", "#3c9d5d", "#c75b9b", "#5b8ba8"];
+const COLORS = ["#387a62", "#527ac7", "#b56149", "#8d62a2", "#9b742f", "#3f8590", "#ad5784", "#69774c"];
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
 
-function hash(s: string) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
-function rng(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+function mapLayout(data: MapData) {
+  const groups = new Map(data.groups.map((group, i) => [group.id, {
+    center: new THREE.Vector3(),
+    color: COLORS[i % COLORS.length],
+    radius: Math.max(0.9, Math.sqrt(group.count) * 0.33 + 0.45),
+  }]));
+  const columns = Math.ceil(Math.sqrt(groups.size));
+  const rows = Math.ceil(groups.size / columns);
+  const spacing = Math.max(...[...groups.values()].map((group) => group.radius)) * 2 + 1.65;
+  const positions = new Map<string, THREE.Vector3>();
+  const order = new Map<string, number>();
 
-/** Positions: clusters on a sphere, documents scattered around their cluster (stable per id). */
-function layout(data: MapData) {
-  const G = data.groups.length;
-  const R = 2.6 + G * 0.35;
-  const centers = new Map<string, THREE.Vector3>();
-  data.groups.forEach((g, i) => {
-    const y = G === 1 ? 0 : 1 - (i / (G - 1)) * 2;
-    const r = Math.sqrt(1 - y * y);
-    const a = i * 2.39996;
-    centers.set(g.id, new THREE.Vector3(Math.cos(a) * r * R, y * R * 0.7, Math.sin(a) * r * R));
+  [...groups.values()].forEach((group, i) => {
+    const row = Math.floor(i / columns);
+    const inRow = Math.min(columns, groups.size - row * columns);
+    group.center.set(((i % columns) - (inRow - 1) / 2) * spacing, 0, (row - (rows - 1) / 2) * spacing);
   });
-  const pos = new Map<string, THREE.Vector3>();
-  for (const n of data.nodes) {
-    const c = centers.get(n.group)!;
-    const count = data.groups.find((g) => g.id === n.group)!.count;
-    const rad = 0.35 + Math.sqrt(count) * 0.18;
-    const r = rng(hash(n.id));
-    const u = r() * Math.PI * 2;
-    const v = Math.acos(2 * r() - 1);
-    const d = Math.cbrt(r()) * rad;
-    pos.set(n.id, new THREE.Vector3(c.x + d * Math.sin(v) * Math.cos(u), c.y + d * Math.cos(v), c.z + d * Math.sin(v) * Math.sin(u)));
+  // Even spacing remains readable from above, with a shallow variation in depth when rotated.
+  for (const node of data.nodes) {
+    const group = groups.get(node.group);
+    if (!group) continue;
+    const i = order.get(node.group) ?? 0;
+    order.set(node.group, i + 1);
+    const angle = i * GOLDEN_ANGLE;
+    const distance = Math.sqrt(i) * 0.33;
+    positions.set(node.id, group.center.clone().add(new THREE.Vector3(Math.cos(angle) * distance, 0.17 + (i % 4) * 0.075, Math.sin(angle) * distance)));
   }
-  return { centers, pos, R };
+  const span = Math.max(...[...groups.values()].map(({ center, radius }) => center.length() + radius), 2.6);
+  return { groups, positions, span };
 }
 
-export default function MapView({ data, selected, onOpen, onCompare }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare?: (a: string, b: string) => void }) {
-  const wrap = useRef<HTMLDivElement>(null);
-  const labels = useRef<HTMLDivElement>(null);
-  const tip = useRef<HTMLDivElement>(null);
-  const api3 = useRef<{ focusGroup: (g: string | null) => void; focusNode: (id: string) => void; zoom: (f: number) => void; setMatch: (ids: Set<string> | null) => void } | null>(null);
-  const compareRef = useRef(onCompare); // not a scene dependency: rebuilding the 3D scene on every render would be wasteful
-  compareRef.current = onCompare;
-  const [focus, setFocus] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [count, setCount] = useState<number | null>(null);
+function mapConnections(data: MapData) {
+  const links = new Map<string, MapLink[]>();
+  for (const link of data.links) {
+    for (const id of [link.a, link.b]) {
+      const existing = links.get(id);
+      if (existing) existing.push(link);
+      else links.set(id, [link]);
+    }
+  }
+  return links;
+}
+
+type Viewport = {
+  group: (id: string | null) => void;
+  node: (id: string | null, center?: boolean) => void;
+  matches: (ids: Set<string> | null) => void;
+  zoom: (factor: number) => void;
+  lines: (visible: boolean) => void;
+  frameLinks: () => void;
+};
+
+export default function MapView({ data, selected, onOpen, onCompare }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const viewport = useRef<Viewport | null>(null);
   const [failed, setFailed] = useState(false);
-  const groupColor = useMemo(() => new Map(data.groups.map((g, i) => [g.id, PALETTE[i % PALETTE.length]])), [data]);
+  const [contextLost, setContextLost] = useState(false);
+  const [group, setGroup] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
+  const [showLines, setShowLines] = useState(true);
+  const [query, setQuery] = useState("");
+  const [remote, setRemote] = useState<{ query: string; ids: string[] } | null>(null);
+  const [suggest, setSuggest] = useState(false);
+  const layout = useMemo(() => mapLayout(data), [data]);
+  const byId = useMemo(() => new Map(data.nodes.map((node) => [node.id, node])), [data]);
+  const connections = useMemo(() => mapConnections(data), [data]);
+  const active = id ? byId.get(id) : undefined;
+  const q = query.trim();
+  const matches = useMemo(() => {
+    if (!q) return [];
+    const terms = fold(q).split(/\s+/);
+    const local = data.nodes.filter((node) => {
+      const text = fold([node.title, node.group, node.where.detail].join(" "));
+      return terms.every((term) => text.includes(term));
+    }).map((node) => node.id);
+    return [...new Set([...local, ...(remote?.query === q ? remote.ids : [])])];
+  }, [data, q, remote]);
+  const related = (id ? connections.get(id) ?? [] : []).map((link) => ({
+    link,
+    node: byId.get(link.a === id ? link.b : link.a),
+  })).filter((entry): entry is { link: MapLink; node: MapNode } => !!entry.node);
 
   useEffect(() => {
-    const host = wrap.current!;
-    const lab = labels.current!;
-    const { centers, pos, R } = layout(data);
-    const nodes = data.nodes;
-    const index = new Map(nodes.map((n, i) => [n.id, i]));
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-
+    const host = hostRef.current;
+    const labels = labelRef.current;
+    if (!host || !labels) return;
+    const { groups, positions, span } = layout;
+    const nodes = data.nodes.filter((node) => positions.has(node.id));
+    const validLinks = data.links.filter((link) => positions.has(link.a) && positions.has(link.b));
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -74,361 +107,426 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       setFailed(true);
       return;
     }
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    host.prepend(renderer.domElement);
-    renderer.domElement.className = "absolute inset-0 h-full w-full touch-none";
+    const canvas = renderer.domElement;
+    canvas.className = "absolute inset-0 h-full w-full touch-none";
+    canvas.style.cursor = "grab";
+    host.prepend(canvas);
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
-    const home = new THREE.Vector3(0, R * 0.55, R * 2.6);
-    camera.position.copy(home);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableZoom = true; // includes pinch zoom; wheel handling stays below
-    controls.enablePan = true;
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, Math.max(120, span * 12));
+    camera.position.set(0, span * 2, span * 1.5);
+    const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;
+    controls.dampingFactor = 0.16;
+    controls.minPolarAngle = 0.12;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.minDistance = 0.8;
+    controls.maxDistance = span * 8;
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // documents
-    const geo = new THREE.SphereGeometry(0.11, 16, 12);
-    const mat = new THREE.MeshBasicMaterial();
-    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, nodes.length));
-    mesh.count = nodes.length;
-    const m4 = new THREE.Matrix4();
-    const base = nodes.map((n) => new THREE.Color(groupColor.get(n.group)));
-    const dim = new THREE.Color(0.75, 0.75, 0.78);
-    let match: Set<string> | null = null;
-    let hover: number | null = null;
-    let sel: string | null = null;
+    const pointGeo = new THREE.SphereGeometry(0.115, 12, 8);
+    const pointMat = new THREE.MeshBasicMaterial();
+    const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const floor = new THREE.CircleGeometry(1, 64);
+    const surfaces = [...groups.values()].map((g) => {
+      const material = new THREE.MeshBasicMaterial({ color: g.color, opacity: 0.085, transparent: true, depthWrite: false });
+      const surface = new THREE.Mesh(floor, material);
+      surface.rotation.x = -Math.PI / 2;
+      surface.scale.setScalar(g.radius);
+      surface.position.copy(g.center);
+      scene.add(surface);
+      return material;
+    });
+    const pointsFor = (links: MapLink[]) => links.flatMap((link) => [positions.get(link.a)!, positions.get(link.b)!]);
+    const faint = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(pointsFor(validLinks)),
+      new THREE.LineBasicMaterial({ color: 0x768980, opacity: 0.32, transparent: true }),
+    );
+    const strong = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x467963, opacity: 0.9, transparent: true }));
+    strong.frustumCulled = false;
+    scene.add(faint, strong);
+    const colors = nodes.map((node) => new THREE.Color(groups.get(node.group)!.color));
+    const neutral = new THREE.Color(0x9eafa6);
+    const matrix = new THREE.Matrix4();
+
+    let activeGroup: string | null = null;
+    let activeId: string | null = null;
+    let hotId: string | null = null;
+    let searchMatches: Set<string> | null = null;
+    let lines = true;
+    let neighbors = new Set<string>();
     let dirty = true;
+    const selectable = (node: MapNode) => node.id === activeId || neighbors.has(node.id)
+      || (!activeGroup || node.group === activeGroup) && (!searchMatches || searchMatches.has(node.id));
+
     const paint = () => {
       dirty = true;
-      nodes.forEach((n, i) => {
-        const on = (!match || match.has(n.id)) && (!focusG || n.group === focusG);
-        const c = on ? base[i] : base[i].clone().lerp(dim, 0.85);
-        mesh.setColorAt(i, c);
-        const s = n.id === sel ? 2.2 : i === hover ? 1.7 : match?.has(n.id) ? 1.4 : 1;
-        m4.makeScale(s, s, s).setPosition(pos.get(n.id)!);
-        mesh.setMatrixAt(i, m4);
+      faint.visible = lines && !activeId && !activeGroup && !searchMatches;
+      strong.visible = lines && !!activeId;
+      nodes.forEach((node, i) => {
+        const shown = selectable(node);
+        const scale = node.id === activeId ? 2.5 : node.id === hotId ? 1.75 : neighbors.has(node.id) ? 1.45 : shown ? 1 : 0.38;
+        mesh.setMatrixAt(i, matrix.makeScale(scale, scale, scale).setPosition(positions.get(node.id)!));
+        mesh.setColorAt(i, shown ? colors[i] : neutral);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     };
-    scene.add(mesh);
 
-    // relations: faint for all, strong for the hovered/selected document
-    const allLines = new THREE.BufferGeometry();
-    allLines.setFromPoints(data.links.flatMap((l) => [pos.get(l.a)!, pos.get(l.b)!]));
-    const faint = new THREE.LineSegments(allLines, new THREE.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: 0.18 }));
-    scene.add(faint);
-    const hotGeo = new THREE.BufferGeometry();
-    const hot = new THREE.LineSegments(hotGeo, new THREE.LineBasicMaterial({ color: 0x18181b, transparent: true, opacity: 0.8 }));
-    scene.add(hot);
-    const showLinks = (id: string | null) => {
+    let width = 1, height = 1;
+    let flight: { from: THREE.Vector3; to: THREE.Vector3; targetFrom: THREE.Vector3; targetTo: THREE.Vector3; start: number } | null = null;
+    let fitted = true;
+    const direction = new THREE.Vector3(0, 0.82, 0.57).normalize();
+    const overviewDistance = () => span * 2.25 / Math.min(1, camera.aspect);
+    const move = (target: THREE.Vector3, distance: number, overview = false) => {
+      fitted = overview;
+      const angle = overview ? direction : camera.position.clone().sub(controls.target).normalize();
+      const destination = target.clone().addScaledVector(angle, distance);
+      if (reduceMotion) {
+        camera.position.copy(destination);
+        controls.target.copy(target);
+        flight = null;
+      } else {
+        flight = { from: camera.position.clone(), to: destination, targetFrom: controls.target.clone(), targetTo: target.clone(), start: performance.now() };
+      }
       dirty = true;
-      const ls = id ? data.links.filter((l) => l.a === id || l.b === id) : [];
-      hotGeo.setFromPoints(ls.flatMap((l) => [pos.get(l.a)!, pos.get(l.b)!]));
-      return ls;
     };
-
-    // camera moves
-    let focusG: string | null = null;
-    let fly: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t: number } | null = null;
-    const flyTo = (target: THREE.Vector3, dist: number) => {
-      const dir = camera.position.clone().sub(controls.target).normalize();
-      fly = { from: camera.position.clone(), to: target.clone().add(dir.multiplyScalar(dist)), tFrom: controls.target.clone(), tTo: target.clone(), t: 0 };
+    const choose = (nodeId: string | null, center = false) => {
+      activeId = nodeId;
+      setId(nodeId);
+      const edges = nodeId ? (connections.get(nodeId) ?? []).filter((link) => positions.has(link.a) && positions.has(link.b)) : [];
+      neighbors = new Set(edges.map((link) => link.a === nodeId ? link.b : link.a));
+      strong.geometry.dispose();
+      strong.geometry = new THREE.BufferGeometry().setFromPoints(pointsFor(edges));
+      if (nodeId && positions.has(nodeId)) {
+        const node = byId.get(nodeId);
+        if (center && activeGroup && node?.group !== activeGroup) {
+          activeGroup = null;
+          setGroup(null);
+        }
+        move(positions.get(nodeId)!, center ? 2.7 : camera.position.distanceTo(controls.target));
+      }
+      paint();
     };
+    const chooseGroup = (groupId: string | null) => {
+      const selectedGroup = groupId ? groups.get(groupId) : null;
+      activeGroup = selectedGroup ? groupId : null;
+      setGroup(activeGroup);
+      choose(null);
+      if (selectedGroup) move(selectedGroup.center, selectedGroup.radius * 2.65 / Math.min(1, camera.aspect) + 0.75);
+      else move(new THREE.Vector3(), overviewDistance(), true);
+    };
+    const zoom = (factor: number) => {
+      fitted = false;
+      flight = null;
+      const delta = camera.position.clone().sub(controls.target);
+      delta.setLength(THREE.MathUtils.clamp(delta.length() * factor, controls.minDistance, controls.maxDistance));
+      camera.position.copy(controls.target).add(delta);
+      dirty = true;
+    };
+    viewport.current = {
+      group: chooseGroup,
+      node: choose,
+      zoom,
+      matches: (ids) => { searchMatches = ids; paint(); },
+      lines: (visible) => { lines = visible; paint(); },
+      frameLinks: () => {
+        if (!activeId || !neighbors.size) return;
+        const bounds = new THREE.Box3().setFromPoints([activeId, ...neighbors].map((id) => positions.get(id)!));
+        const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        move(sphere.center, Math.max(2.7, (sphere.radius + 0.35) * 2.8 / Math.min(1, camera.aspect)));
+      },
+    };
+    controls.addEventListener("start", () => {
+      if (flight) flight = null;
+      fitted = false;
+    });
+    const size = () => {
+      width = Math.max(1, host.clientWidth);
+      height = Math.max(1, host.clientHeight);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      if (fitted) {
+        flight = null;
+        camera.position.copy(direction).multiplyScalar(overviewDistance());
+        controls.target.set(0, 0, 0);
+      }
+      dirty = true;
+    };
+    const observer = new ResizeObserver(size);
+    observer.observe(host);
+    size();
 
-    // HTML labels (crisp text, clickable cluster names)
-    lab.innerHTML = "";
-    const groupEls = data.groups.map((g) => {
+    const groupButtons = [...groups].map(([groupId, g]) => {
       const b = document.createElement("button");
-      b.className = "pointer-events-auto absolute left-0 top-0 whitespace-nowrap rounded-full border border-border bg-background/90 px-2.5 py-1 text-xs font-medium shadow-sm backdrop-blur hover:bg-accent";
-      b.innerHTML = `<span class="mr-1 inline-block h-2 w-2 rounded-full" style="background:${groupColor.get(g.id)}"></span>${escapeHtml(g.id)} <span class="text-muted-foreground">${g.count}</span>`;
-      b.onclick = () => api3.current!.focusGroup(g.id);
-      lab.appendChild(b);
+      b.type = "button";
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[170px] truncate rounded-lg border border-border bg-background/95 px-2.5 py-1.5 text-xs font-semibold shadow-sm hover:bg-accent focus-visible:outline-primary";
+      b.style.borderLeft = "3px solid " + g.color;
+      b.textContent = groupId;
+      b.title = groupId;
+      b.dataset.mapGroup = groupId;
+      b.onclick = () => chooseGroup(groupId === activeGroup ? null : groupId);
+      labels.appendChild(b);
       return b;
     });
-    const pool = Array.from({ length: 40 }, () => {
-      const s = document.createElement("span");
-      s.className = "absolute left-0 top-0 hidden max-w-[200px] truncate rounded bg-background/90 px-1.5 py-0.5 text-[11px] shadow-sm ring-1 ring-border";
-      lab.appendChild(s);
-      return s;
+    const pool = Array.from({ length: 24 }, () => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.hidden = true;
+      b.className = "pointer-events-auto absolute left-0 top-0 max-w-[160px] truncate rounded-md border border-border bg-background/95 px-2 py-1 text-xs shadow-sm hover:bg-accent focus-visible:outline-primary";
+      labels.appendChild(b);
+      return b;
     });
-
-    const v = new THREE.Vector3();
-    const project = (p: THREE.Vector3, w: number, h: number) => {
-      v.copy(p).project(camera);
-      return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, front: v.z < 1 };
+    const vector = new THREE.Vector3();
+    const project = (point: THREE.Vector3) => {
+      vector.copy(point).project(camera);
+      return { x: (vector.x * 0.5 + 0.5) * width, y: (0.5 - vector.y * 0.5) * height, visible: vector.z >= -1 && vector.z <= 1 };
     };
-
-    let W = 0, H = 0;
-    const resize = () => {
-      dirty = true;
-      W = host.clientWidth;
-      H = host.clientHeight;
-      renderer.setSize(W, H, false);
-      camera.aspect = W / Math.max(1, H);
-      camera.updateProjectionMatrix();
-    };
-    const ro = new ResizeObserver(resize);
-    ro.observe(host);
-    resize();
-
-    let raf = 0;
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const flying = !!fly;
-      if (fly) {
-        fly.t = Math.min(1, fly.t + 0.05);
-        const e = 1 - Math.pow(1 - fly.t, 3);
-        camera.position.lerpVectors(fly.from, fly.to, e);
-        controls.target.lerpVectors(fly.tFrom, fly.tTo, e);
-        if (fly.t >= 1) fly = null;
-      }
-      const moved = controls.update();
-      if (!flying && !moved && !dirty) return;
-      dirty = false;
-      renderer.render(scene, camera);
-      // cluster labels, with simple overlap avoidance
-      const placed: { x: number; y: number; w: number }[] = [];
-      data.groups.forEach((g, i) => {
-        const p = project(centers.get(g.id)!.clone().add(new THREE.Vector3(0, 0.9, 0)), W, H);
-        const el = groupEls[i];
-        const w = el.offsetWidth || 100;
-        let y = p.y;
-        for (const dy of [0, 28, -28, 56, -56]) if (!placed.some((q) => Math.abs(q.x - p.x) < (q.w + w) / 2 && Math.abs(q.y - (p.y + dy)) < 26)) { y = p.y + dy; break; }
-        placed.push({ x: p.x, y, w });
-        el.style.transform = `translate(${p.x - w / 2}px, ${y - 12}px)`;
-        const inside = p.front && p.x > 0 && p.x < W && y > 0 && y < H;
-        el.style.visibility = inside ? "visible" : "hidden"; // never clickable outside the visible map
-        el.style.opacity = focusG && focusG !== g.id ? "0.35" : "1";
-      });
-      // document titles: inside the focused cluster, or for search matches
-      const show = nodes.filter((n) => (focusG ? n.group === focusG : false) || (match && match.has(n.id)) || n.id === sel);
-      const used: { x: number; y: number; w: number }[] = [];
-      let k = 0;
-      for (const n of show) {
-        if (k >= pool.length) break;
-        const p = project(pos.get(n.id)!, W, H);
-        if (!p.front || p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue;
-        const w = Math.min(200, n.title.length * 7 + 14);
-        const x = p.x + 9;
-        let y: number | null = null;
-        for (const dy of [0, 18, -18, 36]) {
-          const ty = p.y - 9 + dy;
-          if (!used.some((q) => x < q.x + q.w && q.x < x + w && Math.abs(q.y - ty) < 17)) { y = ty; break; }
+    const inside = (p: ReturnType<typeof project>) => p.visible && p.x > 4 && p.x < width - 4 && p.y > 4 && p.y < height - 4;
+    let screenNodes: { node: MapNode; x: number; y: number }[] = [];
+    const drawLabels = () => {
+      const occupied: { left: number; top: number; right: number; bottom: number }[] = [];
+      const place = (button: HTMLButtonElement, x: number, y: number) => {
+        const w = button.offsetWidth;
+        const h = button.offsetHeight;
+        const left = Math.max(5, Math.min(x, width - w - 5));
+        for (const dy of [0, -30, 30, -60, 60]) {
+          const top = y + dy;
+          if (top < 5 || top + h > height - 5) continue;
+          const rect = { left, top, right: left + w, bottom: top + h };
+          if (occupied.some((o) => rect.left < o.right + 5 && rect.right + 5 > o.left && rect.top < o.bottom + 4 && rect.bottom + 4 > o.top)) continue;
+          occupied.push(rect);
+          button.style.transform = `translate(${left}px, ${top}px)`;
+          return true;
         }
-        if (y == null) continue;
-        used.push({ x, y, w });
-        const s = pool[k++];
-        s.textContent = n.title;
-        s.style.transform = `translate(${x}px, ${y}px)`;
-        s.classList.remove("hidden");
+        return false;
+      };
+      const matchingGroups = searchMatches && new Set([...searchMatches].map((id) => byId.get(id)?.group));
+      const ordered = [...groups.keys()].map((key, i) => ({ key, i }));
+      // Keep the selected group label ahead of surrounding labels.
+      ordered.sort((a, b) => Number(b.key === activeGroup) - Number(a.key === activeGroup));
+      for (const { key, i } of ordered) {
+        const g = groups.get(key)!;
+        const point = project(g.center.clone().add(new THREE.Vector3(0, 0.15, -g.radius * 0.8)));
+        const b = groupButtons[i];
+        b.hidden = !inside(point) || (!!activeGroup && key !== activeGroup) || (!!matchingGroups && !matchingGroups.has(key));
+        if (b.hidden) continue;
+        b.setAttribute("aria-pressed", String(key === activeGroup));
+        b.hidden = !place(b, point.x - b.offsetWidth / 2, point.y - 24);
       }
-      for (; k < pool.length; k++) pool[k].classList.add("hidden");
+      screenNodes = nodes.filter(selectable).map((node) => ({ node, ...project(positions.get(node.id)!) })).filter(inside);
+      const labelsToShow = screenNodes.filter(({ node }) => node.id === activeId || node.id === hotId || neighbors.has(node.id) || !!activeGroup || !!searchMatches || screenNodes.length <= 9);
+      labelsToShow.sort((a, b) => Number(b.node.id === activeId) - Number(a.node.id === activeId)
+        || Number(b.node.id === hotId) - Number(a.node.id === hotId)
+        || Number(neighbors.has(b.node.id)) - Number(neighbors.has(a.node.id)));
+      let i = 0;
+      const maxLabels = width < 500 ? 10 : pool.length;
+      for (const point of labelsToShow) {
+        if (i >= maxLabels) break;
+        const b = pool[i];
+        b.textContent = point.node.title;
+        b.title = point.node.title;
+        b.dataset.mapNode = point.node.id;
+        b.setAttribute("aria-pressed", String(point.node.id === activeId));
+        b.style.fontWeight = point.node.id === activeId ? "600" : "";
+        b.onclick = () => choose(point.node.id);
+        b.hidden = false;
+        if (!place(b, point.x + 9, point.y - 11)) continue;
+        i++;
+      }
+      for (; i < pool.length; i++) pool[i].hidden = true;
     };
 
-    // picking
-    const ray = new THREE.Raycaster();
-    const ndc = new THREE.Vector2();
-    let down: { x: number; y: number } | null = null;
-    const pick = (e: PointerEvent): MapNode | null => {
-      const r = renderer.domElement.getBoundingClientRect();
-      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, camera);
-      const hit = ray.intersectObject(mesh)[0];
-      return hit?.instanceId != null ? nodes[hit.instanceId] : null;
-    };
-    const el = renderer.domElement;
-    el.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
-    // a relation line under the pointer (screen distance, so thin lines are easy to hit)
-    let hoverLink: MapLink | null = null;
-    const pickLink = (e: PointerEvent): MapLink | null => {
-      const r = renderer.domElement.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      const y = e.clientY - r.top;
-      let best: MapLink | null = null;
-      let bestD = 7; // px
-      for (const l of data.links) {
-        const p = project(pos.get(l.a)!, W, H);
-        const q = project(pos.get(l.b)!, W, H);
-        if (!p.front || !q.front) continue;
-        const dx = q.x - p.x;
-        const dy = q.y - p.y;
-        const len2 = dx * dx + dy * dy || 1;
-        const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / len2));
-        if (t < 0.08 || t > 0.92) continue; // near a dot: that's the dot
-        const d = Math.hypot(p.x + t * dx - x, p.y + t * dy - y);
-        if (d < bestD) (bestD = d), (best = l);
+    const pointers = new Set<number>();
+    let press: { x: number; y: number } | null = null;
+    const pick = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      const x = event.clientX - bounds.left;
+      const y = event.clientY - bounds.top;
+      let best: MapNode | null = null;
+      let distance = event.pointerType === "touch" ? 23 : 14;
+      for (const point of screenNodes) {
+        const d = Math.hypot(point.x - x, point.y - y);
+        if (d < distance) { best = point.node; distance = d; }
       }
       return best;
     };
-    const moveTip = (e: PointerEvent) => {
-      const r = host.getBoundingClientRect();
-      tip.current!.style.transform = `translate(${Math.min(e.clientX - r.left + 14, W - 260)}px, ${e.clientY - r.top + 14}px)`;
-    };
-    el.addEventListener("pointermove", (e) => {
-      const n = pick(e);
-      const i = n ? index.get(n.id)! : null;
-      const l = n || !compareRef.current ? null : pickLink(e);
-      const t = tip.current!;
-      if (i !== hover || l !== hoverLink) {
-        hover = i;
-        hoverLink = l;
-        paint();
-        if (l) {
-          hotGeo.setFromPoints([pos.get(l.a)!, pos.get(l.b)!]);
-          const A = byId.get(l.a)!;
-          const B = byId.get(l.b)!;
-          t.innerHTML = `<b class="font-medium">${l.type === "same" ? "같은 파일" : `비슷한 글 ${l.score}`}</b><br>${escapeHtml(A.title)}<br>↔ ${escapeHtml(B.title)}<div class="mt-1 border-t border-white/20 pt-1 opacity-90">누르면 어떤 문단이 비슷한지 보여요</div>`;
-          t.classList.remove("hidden");
-        } else {
-          const ls = showLinks(n?.id ?? sel);
-          if (n) {
-            const rel = ls.map((lk) => {
-              const o = byId.get(lk.a === n.id ? lk.b : lk.a)!;
-              return `${lk.type === "same" ? "같은 파일" : `비슷한 글 ${lk.score}`} · ${escapeHtml(o.title)}`;
-            });
-            t.innerHTML = `<b class="font-medium">${escapeHtml(n.title)}</b><br><span class="opacity-75">${escapeHtml(n.where.label)} · 누르면 열기</span>${rel.length ? `<div class="mt-1 border-t border-white/20 pt-1 opacity-90">${rel.slice(0, 4).join("<br>")}</div>` : ""}`;
-            t.classList.remove("hidden");
-          } else t.classList.add("hidden");
-        }
-      }
-      if (n || l) moveTip(e);
-      el.style.cursor = n || l ? "pointer" : "grab";
+    canvas.addEventListener("pointerdown", (event) => {
+      pointers.add(event.pointerId);
+      press = pointers.size === 1 && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
     });
-    el.addEventListener("pointerleave", () => {
-      hover = null;
-      hoverLink = null;
-      showLinks(sel);
-      tip.current?.classList.add("hidden");
+    canvas.addEventListener("pointerup", (event) => {
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) {
+        const node = pick(event);
+        if (node) choose(node.id);
+      }
+      press = null;
+      pointers.delete(event.pointerId);
+    });
+    canvas.addEventListener("pointercancel", (event) => { press = null; pointers.delete(event.pointerId); });
+    canvas.addEventListener("pointermove", (event) => {
+      if (pointers.size || event.pointerType === "touch") return;
+      const node = pick(event);
+      canvas.style.cursor = node ? "pointer" : "grab";
+      if (hotId === (node?.id ?? null)) return;
+      hotId = node?.id ?? null;
       paint();
     });
-    el.addEventListener("pointerup", (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
-        const n = pick(e);
-        const l = n || !compareRef.current ? null : pickLink(e);
-        if (n) onOpen(n.id);
-        else if (l) compareRef.current?.(l.a, l.b);
-      }
-      down = null;
+    canvas.addEventListener("pointerleave", () => {
+      if (!hotId) return;
+      hotId = null;
+      paint();
     });
-    // Capture before OrbitControls: a plain wheel scrolls the page. Pinch remains available on touchscreens.
-    el.addEventListener(
-      "wheel",
-      (e) => {
-        e.stopImmediatePropagation();
-        if (!(e.ctrlKey || e.metaKey)) return;
-        e.preventDefault();
-        api3.current!.zoom(e.deltaY > 0 ? 1.12 : 0.89);
-      },
-      { capture: true, passive: false },
-    );
+    // Preserve page scrolling for the wheel and pinch-to-zoom for touch.
+    canvas.addEventListener("wheel", (event) => {
+      event.stopImmediatePropagation();
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      zoom(event.deltaY > 0 ? 1.12 : 0.89);
+    }, { capture: true, passive: false });
+    canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); setContextLost(true); });
+    canvas.addEventListener("webglcontextrestored", () => { setContextLost(false); dirty = true; });
 
-    api3.current = {
-      focusGroup: (g) => {
-        focusG = g;
-        setFocus(g);
-        paint();
-        if (g) flyTo(centers.get(g)!, 1.6 + Math.sqrt(data.groups.find((x) => x.id === g)!.count) * 0.45);
-        else {
-          fly = { from: camera.position.clone(), to: home.clone(), tFrom: controls.target.clone(), tTo: new THREE.Vector3(), t: 0 };
-        }
-      },
-      focusNode: (id) => {
-        const p = pos.get(id);
-        if (!p) return;
-        sel = id;
-        showLinks(id);
-        paint();
-        flyTo(p, 3.2);
-      },
-      zoom: (f) => {
+    let raf = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (flight) {
+        const t = Math.min(1, (now - flight.start) / 260);
+        const ease = 1 - Math.pow(1 - Math.max(0, t), 3);
+        camera.position.lerpVectors(flight.from, flight.to, ease);
+        controls.target.lerpVectors(flight.targetFrom, flight.targetTo, ease);
         dirty = true;
-        const d = camera.position.clone().sub(controls.target);
-        const len = THREE.MathUtils.clamp(d.length() * f, 0.6, R * 6);
-        camera.position.copy(controls.target).add(d.setLength(len));
-      },
-      setMatch: (ids) => {
-        match = ids;
-        paint();
-      },
+        if (t >= 1) flight = null;
+      }
+      if (!controls.update() && !dirty) return;
+      dirty = false;
+      renderer.render(scene, camera);
+      drawLabels();
     };
     paint();
-    tick();
+    raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      ro.disconnect();
+      observer.disconnect();
       controls.dispose();
-      geo.dispose();
-      mat.dispose();
-      allLines.dispose();
-      hotGeo.dispose();
+      pointGeo.dispose();
+      pointMat.dispose();
+      mesh.dispose();
+      floor.dispose();
+      surfaces.forEach((material) => material.dispose());
+      faint.geometry.dispose();
       faint.material.dispose();
-      hot.material.dispose();
+      strong.geometry.dispose();
+      strong.material.dispose();
       renderer.dispose();
-      renderer.domElement.remove();
-      lab.innerHTML = "";
-      api3.current = null;
+      canvas.remove();
+      labels.replaceChildren();
+      viewport.current = null;
     };
-  }, [data, groupColor, onOpen]);
+  }, [data, layout, byId, connections]);
 
-  // the document opened from a list / "지도에서 보기" is highlighted here too (same id)
   useEffect(() => {
-    if (selected) api3.current?.focusNode(selected);
-  }, [selected, data]);
+    if (selected && byId.has(selected)) viewport.current?.node(selected, true);
+  }, [selected, byId]);
 
-  // 지도에서 찾기: the real search engine decides what matches
   useEffect(() => {
-    const q = filter.trim();
-    if (!q) {
-      api3.current?.setMatch(null);
-      setCount(null);
-      return;
-    }
-    const t = setTimeout(() => {
+    if (q.length < 2) return;
+    let live = true;
+    const timer = setTimeout(() => {
       api.items(q).then((items) => {
-        const ids = new Set(items.map((i) => i.id));
-        api3.current?.setMatch(ids);
-        setCount(data.nodes.filter((n) => ids.has(n.id)).length);
+        if (live) setRemote({ query: q, ids: items.map((item) => item.id).filter((id) => byId.has(id)) });
       }, () => {});
     }, 300);
-    return () => clearTimeout(t);
-  }, [filter, data]);
+    return () => { live = false; clearTimeout(timer); };
+  }, [q, byId]);
 
-  if (failed) return <p role="status" className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">이 기기에서 3D 보기를 열지 못했어요. 위의 ‘목록’에서 자료를 확인할 수 있어요.</p>;
+  useEffect(() => {
+    viewport.current?.matches(q ? new Set(matches) : null);
+  }, [q, matches]);
+  useEffect(() => { viewport.current?.lines(showLines); }, [showLines, data]);
 
-  const btn = "pointer-events-auto grid h-10 w-10 place-items-center bg-background/90 hover:bg-accent";
+  if (failed) return <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">이 브라우저에서 3D 지도를 그릴 수 없어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.</p>;
+
+  const jump = (id: string) => {
+    setSuggest(false);
+    viewport.current?.node(id, true);
+  };
+  const cameraButton = "grid h-10 w-10 place-items-center rounded-lg hover:bg-accent focus-visible:outline-primary";
   return (
-    <section ref={wrap} className="relative h-[440px] overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:h-[600px]" aria-label="3D 자료 지도">
-      <div ref={labels} className="pointer-events-none absolute inset-0" />
-      <div ref={tip} className="pointer-events-none absolute left-0 top-0 z-10 hidden max-w-[260px] rounded-md bg-primary px-2.5 py-1.5 text-xs text-primary-foreground shadow-lg" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-3 sm:p-4">
-        <label className="pointer-events-auto flex h-10 min-w-0 max-w-sm flex-1 items-center gap-2 rounded-lg border border-border bg-background/90 px-3 shadow-sm backdrop-blur">
-          <ScanSearch className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="지도에서 찾기 · 제목, 글자" aria-label="지도에서 찾기" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
-          {count != null && <span className="text-xs tabular-nums text-muted-foreground">{count}개</span>}
-        </label>
-          <button onClick={() => api3.current?.focusGroup(null)} aria-label="시점 초기화" title="시점 초기화" className="pointer-events-auto inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-background/90 px-2.5 text-sm shadow-sm backdrop-blur hover:bg-accent sm:px-3">
-            <Maximize2 className="h-4 w-4" />
-            <span className="hidden sm:inline">{focus ? "전체 보기" : "시점 초기화"}</span>
-          </button>
-        <span className="hidden flex-1 sm:block" />
-        <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-lg border border-border shadow-sm">
-          <button onClick={() => api3.current?.zoom(0.8)} className={btn} aria-label="확대">
-            <Plus className="h-4 w-4" />
-          </button>
-          <button onClick={() => api3.current?.zoom(1.25)} className={`${btn} border-l border-border`} aria-label="축소">
-            <Minus className="h-4 w-4" />
-          </button>
+    <section aria-label="3D 자료 지도" className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="relative z-20 grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)_auto] sm:items-center">
+        <div className="relative min-w-0" onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
+        }}>
+          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+          <input value={query} onChange={(e) => { setQuery(e.target.value); setSuggest(true); }} onFocus={() => setSuggest(true)} onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) jump(matches[0]);
+            if (e.key === "Escape") setSuggest(false);
+          }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-10 text-sm outline-none focus:border-primary" />
+          {query && <button onClick={() => { setQuery(""); setSuggest(false); }} aria-label="검색어 지우기" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>}
+          {suggest && q && (
+            <div className="absolute inset-x-0 top-full mt-1 rounded-lg border border-border bg-background p-1 shadow-lg">
+              {matches.length ? matches.slice(0, 6).map((match) => {
+                const node = byId.get(match)!;
+                return <button key={match} onClick={() => jump(match)} className="block min-h-10 w-full truncate rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent">{node.title}<span className="ml-2 text-xs text-muted-foreground">{node.group}</span></button>;
+              }) : <p className="p-2.5 text-sm text-muted-foreground">지도에 일치하는 자료가 없어요.</p>}
+              {matches.length > 6 && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">일치 {matches.length}개 · 지도에 강조했어요.</p>}
+            </div>
+          )}
         </div>
+        <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-10 min-w-0 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-primary">
+          <option value="">전체 저장 위치</option>
+          {data.groups.map((entry) => <option value={entry.id} key={entry.id}>{entry.id} ({entry.count})</option>)}
+        </select>
+        <label className="flex min-h-8 w-fit items-center gap-2 px-1 text-sm text-muted-foreground">
+          <input type="checkbox" checked={showLines} onChange={(e) => setShowLines(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />연결선
+        </label>
       </div>
-      <div className="pointer-events-none absolute bottom-3 left-4 right-4 hidden items-center justify-between text-xs text-muted-foreground sm:flex">
-        <span>끌어서 돌리기 · Ctrl + 휠 또는 두 손가락으로 확대 · 점을 눌러 자료 열기</span>
-        <span>덩어리 = 있는 곳 · 선 = 같은 파일 / 비슷한 글 · 선을 누르면 근거</span>
+      <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px]" : ""}>
+        <div className="relative h-[clamp(290px,51svh,480px)] overflow-hidden bg-page sm:h-[clamp(420px,66svh,650px)]">
+          <div ref={hostRef} className="absolute inset-0" onPointerDown={() => setSuggest(false)}>
+            <div ref={labelRef} className="pointer-events-none absolute inset-0" />
+          </div>
+          {contextLost && <p role="status" className="absolute left-3 top-3 rounded-lg border border-border bg-background p-2 text-sm">3D 그래픽이 잠시 중단됐어요.</p>}
+          <div className="absolute bottom-3 right-3 flex gap-0.5 rounded-xl border border-border bg-background/95 p-0.5 shadow-sm" role="group" aria-label="지도 시점 조작">
+            <button onClick={() => viewport.current?.zoom(0.78)} aria-label="확대" title="확대" className={cameraButton}><Plus className="h-4 w-4" /></button>
+            <button onClick={() => viewport.current?.zoom(1.28)} aria-label="축소" title="축소" className={cameraButton}><Minus className="h-4 w-4" /></button>
+            <button onClick={() => { setQuery(""); setSuggest(false); viewport.current?.group(null); }} aria-label="전체 보기" title="전체 보기" className={cameraButton}><Focus className="h-4 w-4" /></button>
+          </div>
+        </div>
+        {active && (
+          <aside aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(420px,66svh,650px)] lg:overflow-auto lg:border-l lg:border-t-0">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-muted-foreground">{KIND[active.kind].label} · {active.group}</p>
+                <h2 className="mt-1 break-words text-base font-semibold leading-snug">{active.title}</h2>
+              </div>
+              <button onClick={() => viewport.current?.node(null)} aria-label="선택 해제" className="grid h-9 w-9 shrink-0 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>
+            </div>
+            <button onClick={() => onOpen(active.id)} className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90">원본 열기<ArrowUpRight className="h-4 w-4" /></button>
+            {related.length > 0 && (
+              <div className="mt-4 border-t border-border pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-muted-foreground">연결 {related.length}개</h3>
+                  <button onClick={() => viewport.current?.frameLinks()} className="min-h-9 rounded-md px-2 text-xs font-medium text-primary hover:bg-accent">연결 모아 보기</button>
+                </div>
+                <div className="mt-1 divide-y divide-border">
+                  {related.map(({ link, node }) => (
+                    <div key={node.id} className="flex items-center gap-2 py-1">
+                      <button onClick={() => jump(node.id)} className="min-h-10 min-w-0 flex-1 truncate rounded-md text-left text-sm hover:text-primary" title={node.title}>{node.title}</button>
+                      <button onClick={() => onCompare(active.id, node.id)} className="min-h-9 shrink-0 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent" aria-label={node.title + " 연결 근거 보기"}>{link.type === "same" ? "같은 파일" : "근거 보기"}</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
+      <p className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· Ctrl/⌘ + 휠 또는 두 손가락으로 확대</span></p>
     </section>
   );
-}
-
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

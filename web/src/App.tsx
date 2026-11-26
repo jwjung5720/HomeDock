@@ -414,7 +414,7 @@ export default function App() {
           {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
           {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
           {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
-          {navBtn(view === "map", "자료 지도", Orbit, () => {
+          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
             setMapFocus(null);
             navigate("map");
           })}
