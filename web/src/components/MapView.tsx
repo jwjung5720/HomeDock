@@ -111,6 +111,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   const currentQuery = useRef("");
   const [remote, setRemote] = useState<{ query: string; ids: string[] } | null>(null);
   const [suggest, setSuggest] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const asideRef = useRef<HTMLElement>(null);
+  const cursor = useRef(-1);
   const layout = useMemo(() => mapLayout(data), [data]);
   const byId = useMemo(() => new Map(data.nodes.map((node) => [node.id, node])), [data]);
   const connections = useMemo(() => mapConnections(data), [data]);
@@ -357,6 +360,13 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       strongSimilar.computeLineDistances();
       paint();
     };
+    // the selected dot in the middle, far enough back that everything tied to it fits the current width
+    let following = false; // the camera keeps that framing when the view is resized (the side panel opening, say)
+    const selectionDistance = (nodeId: string) => {
+      const at = positions.get(nodeId)!;
+      const reach = Math.max(0, ...[...neighbors].map((id) => positions.get(id)?.distanceTo(at) ?? 0));
+      return Math.max(4.2, (reach + 0.6) * 2.6 / Math.min(1, camera.aspect));
+    };
     const choose = (nodeId: string | null, center = false) => {
       if (nodeId === activeId) return;
       remember();
@@ -368,15 +378,14 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           setGroup(null);
         }
         if (center) {
-          // show the selected dot together with what it is tied to, from a comfortable distance
-          const pts = [nodeId, ...neighbors].map((id) => positions.get(id)!).filter(Boolean);
-          const sphere = new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere());
-          move(positions.get(nodeId)!, Math.max(4.2, (sphere.radius + 0.6) * 3 / Math.min(1, camera.aspect)));
+          following = true;
+          move(positions.get(nodeId)!, selectionDistance(nodeId));
         } else move(positions.get(nodeId)!, camera.position.distanceTo(controls.target));
       }
       paint();
     };
     const chooseGroup = (groupId: string | null, reset = false) => {
+      following = false;
       const selectedGroup = groupId ? groups.get(groupId) : null;
       if (!reset && activeGroup === groupId && !activeId && !currentQuery.current) return;
       if (activeGroup || activeId || currentQuery.current || !fitted || selectedGroup) remember();
@@ -388,6 +397,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       else move(new THREE.Vector3(), overviewDistance(), true);
     };
     const back = () => {
+      following = false;
       const previous = history.pop();
       if (!previous) return;
       activeGroup = previous.group;
@@ -404,6 +414,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     };
     const zoom = (factor: number) => {
       fitted = false;
+      following = false;
       flight = null;
       const delta = camera.position.clone().sub(controls.target);
       delta.setLength(THREE.MathUtils.clamp(delta.length() * factor, controls.minDistance, controls.maxDistance));
@@ -423,6 +434,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         const bounds = new THREE.Box3().setFromPoints([activeId, ...neighbors].map((id) => positions.get(id)!));
         const sphere = bounds.getBoundingSphere(new THREE.Sphere());
         remember();
+        following = false;
         move(sphere.center, Math.max(4.5, (sphere.radius + 0.5) * 2.9 / Math.min(1, camera.aspect)));
       },
     };
@@ -436,6 +448,13 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         flight = null;
         camera.position.copy(direction).multiplyScalar(overviewDistance());
         controls.target.set(0, 0, 0);
+      } else if (following && activeId && positions.has(activeId)) {
+        // re-frame for the new width so the neighbours are not cut off by the panel
+        const at = positions.get(activeId)!;
+        const angle = (flight?.to ?? camera.position).clone().sub(flight?.targetTo ?? controls.target).normalize();
+        flight = null;
+        controls.target.copy(at);
+        camera.position.copy(at).addScaledVector(angle, selectionDistance(activeId));
       }
       dirty = true;
     };
@@ -519,8 +538,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         b.setAttribute("aria-pressed", String(n.id === activeId));
         // nearer names larger and stronger, farther ones smaller and fainter
         const f = camera.position.distanceTo(controls.target) / Math.max(0.1, camera.position.distanceTo(positions.get(n.id)!));
-        b.style.fontSize = `${n.id === activeId ? 14 : Math.round(Math.max(11, Math.min(14, 12.5 * f)))}px`;
-        b.style.opacity = n.id === activeId || n.id === hotId ? "1" : String(Math.max(0.6, Math.min(1, f)));
+        b.style.fontSize = `${n.id === activeId ? 14 : Math.round(Math.max(12, Math.min(14, 12.5 * f)))}px`;
+        b.style.opacity = n.id === activeId || n.id === hotId ? "1" : String(Math.max(0.82, Math.min(1, f)));
         b.style.maxWidth = n.id === hotId ? "320px" : "";
         b.onclick = () => choose(point.node.id);
         b.hidden = false;
@@ -562,6 +581,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
         if (!press || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 7) {
           flight = null;
           fitted = false;
+          following = false;
           press = null;
         }
         return;
@@ -651,6 +671,15 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   useEffect(() => {
     if (selected && byId.has(selected)) viewport.current?.node(selected, true);
   }, [selected, byId]);
+  // say what was selected (screen readers), and on phones bring the panel under the map into view
+  useEffect(() => {
+    const n = id ? byId.get(id) : null;
+    cursor.current = -1;
+    setAnnounce(n ? `${n.title} 선택 · ${kindName(n.kind)} · 이어진 자료 ${(connections.get(n.id) ?? []).length}개` : "");
+    if (!n || innerWidth >= 1024) return;
+    const t = setTimeout(() => asideRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" }), 350);
+    return () => clearTimeout(t);
+  }, [id, byId, connections]);
 
   useEffect(() => {
     if (q.length < 2) return;
@@ -674,10 +703,42 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
     setSuggest(false);
     viewport.current?.node(id, true);
   };
-  const cameraButton = "grid h-9 w-9 place-items-center rounded text-foreground hover:bg-accent disabled:text-muted-foreground/50 disabled:hover:bg-transparent";
+  const cameraButton = "grid h-9 w-9 place-items-center rounded text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary disabled:text-muted-foreground/50 disabled:hover:bg-transparent";
+  // keys while focus is anywhere in the map (not while typing): Esc deselect, +/− zoom, 0 overview, [ ] previous/next tied item, Backspace map back
+  const onKeys = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const v = viewport.current;
+    if (!v) return;
+    // [ ] point at the tied items one by one (lit on the map and read out), Enter goes to the one pointed at
+    const step = (dir: number) => {
+      if (!related.length) return;
+      const i = cursor.current < 0 ? (dir > 0 ? 0 : related.length - 1) : (cursor.current + dir + related.length) % related.length;
+      cursor.current = i;
+      const r = related[i];
+      v.hover(r.node.id);
+      setAnnounce(`${i + 1}/${related.length} · ${r.node.title} · ${why(r.link)} · Enter로 이동`);
+    };
+    const keys: Record<string, () => void> = {
+      Escape: () => id && v.node(null),
+      "+": () => v.zoom(0.78),
+      "=": () => v.zoom(0.78),
+      "-": () => v.zoom(1.28),
+      "0": () => { setSuggest(false); v.group(null); },
+      "]": () => step(1),
+      "[": () => step(-1),
+      Backspace: () => v.back(),
+      Enter: () => { if (cursor.current >= 0 && related[cursor.current]) jump(related[cursor.current].node.id); },
+    };
+    const run = keys[e.key];
+    if (!run || (e.key === "Enter" && cursor.current < 0) || (e.key === "Enter" && (e.target as HTMLElement).matches("button"))) return;
+    e.preventDefault();
+    if (e.key === "Escape") e.stopPropagation();
+    run();
+  };
   const palette = KIND_COLOR[dark ? "dark" : "light"];
   return (
-    <section aria-label="3D 자료 지도" className="overflow-hidden rounded-lg border border-border bg-background">
+    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="overflow-hidden rounded-lg border border-border bg-background">
+      <p className="sr-only" aria-live="polite">{announce}</p>
       <div className="relative z-20 grid gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)_auto] sm:items-center">
         <div className="relative min-w-0" onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
@@ -686,7 +747,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           <input value={query} onChange={(e) => { changeQuery(e.target.value); setSuggest(true); }} onFocus={() => setSuggest(true)} onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) jump(matches[0]);
             if (e.key === "Escape") setSuggest(false);
-          }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-9 w-full rounded border border-border bg-background pl-9 pr-10 text-sm outline-none focus:ring-2 focus:ring-primary/20" />
+          }} placeholder="지도에서 자료 찾기" aria-label="지도에서 자료 찾기" className="h-9 w-full rounded border border-border bg-background pl-9 pr-10 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/40" />
           {query && <button onClick={() => { changeQuery(""); setSuggest(false); }} aria-label="검색어 지우기" className="absolute right-1 top-1 grid h-8 w-8 place-items-center rounded-md hover:bg-accent"><X className="h-4 w-4" /></button>}
           {suggest && q && (
             <div className="absolute inset-x-0 top-full mt-1 rounded-lg border border-border bg-background p-1 shadow-lg">
@@ -698,7 +759,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             </div>
           )}
         </div>
-        <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-9 min-w-0 rounded border border-border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/20">
+        <select aria-label="지도에서 저장 위치로 이동" value={group ?? ""} onChange={(e) => { setSuggest(false); viewport.current?.group(e.target.value || null); }} className="h-9 min-w-0 rounded border border-border bg-background px-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/40">
           <option value="">전체 저장 위치</option>
           {data.groups.map((entry) => <option value={entry.id} key={entry.id}>{entry.id} ({entry.count})</option>)}
         </select>
@@ -708,7 +769,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
       </div>
       <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
         <div className="relative h-[clamp(320px,55svh,520px)] overflow-hidden bg-page sm:h-[clamp(440px,68svh,680px)]">
-          <div ref={hostRef} className="absolute inset-0"
+          <div ref={hostRef} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary" tabIndex={0} role="application" aria-label="3D 자료 지도 화면" aria-describedby="map-keys"
             onContextMenu={(event) => event.preventDefault()}
             onPointerDown={(event) => {
               setSuggest(false);
@@ -731,7 +792,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-180px)] rounded border border-border bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur-sm" aria-label="범례">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {(["pdf", "image", "text", "link", "note"] as NodeKind[]).filter((k) => kindCounts[k]).map((k) => (
-                <span key={k} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[k] }} />{kindName(k)} <span className="tabular-nums opacity-70">{kindCounts[k]}</span></span>
+                <span key={k} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[k] }} />{kindName(k)} <span className="tabular-nums">{kindCounts[k]}</span></span>
               ))}
             </div>
             <div className="mt-1 hidden flex-wrap items-center gap-x-3 sm:flex">
@@ -748,7 +809,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           </div>
         </div>
         {active && (
-          <aside aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(440px,68svh,680px)] lg:overflow-auto lg:border-l lg:border-t-0">
+          <aside ref={asideRef} aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(440px,68svh,680px)] lg:overflow-auto lg:border-l lg:border-t-0">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ background: palette[active.kind] }} />{kindName(active.kind)} · {active.group}</p>
@@ -787,7 +848,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           </aside>
         )}
       </div>
-      <p className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 우클릭으로 뒤로 · Ctrl/⌘ + 휠로 확대</span></p>
+      <p id="map-keys" className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 우클릭으로 뒤로 · Ctrl/⌘ + 휠로 확대 · 키보드: Esc 선택 해제, + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
     </section>
   );
 }

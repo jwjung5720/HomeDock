@@ -171,12 +171,6 @@ export default function App() {
   hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus });
   const popRef = useRef(() => {});
   popRef.current = () => {
-    if (compare) {
-      // the comparison sits on top of the original: Back closes only that, and the original keeps its entry
-      setCompare(null);
-      history.pushState(history.state, "", location.href);
-      return;
-    }
     viewerEntry.current = false;
     back(); // like "돌아가기": focus goes back to the result that opened it
   };
@@ -190,11 +184,29 @@ export default function App() {
       history.back();
     }
   }, [open]);
+  // the comparison (비슷한 글 근거) is a layer of its own too, whether it opened over the map or over an original,
+  // so Back closes just the comparison and the screen under it stays as it was
+  const compareEntry = useRef(false);
+  useEffect(() => {
+    if (compare && !compareEntry.current) {
+      history.pushState(history.state, "", location.href);
+      compareEntry.current = true;
+    } else if (!compare && compareEntry.current) {
+      compareEntry.current = false;
+      ownBack.current = true;
+      history.back();
+    }
+  }, [compare]);
   useEffect(() => {
     const pop = () => {
       if (ownBack.current) {
         ownBack.current = false;
         hashNow.current(); // the entry we landed on may still name the closed original
+        return;
+      }
+      if (compareEntry.current) {
+        compareEntry.current = false;
+        setCompare(null);
         return;
       }
       if (viewerEntry.current) popRef.current();
@@ -696,6 +708,14 @@ export default function App() {
           b={compare.b}
           onClose={() => setCompare(null)}
           onPlace={(p) => {
+            if (compareEntry.current) {
+              compareEntry.current = false;
+              if (viewerEntry.current) {
+                // an original is already open under it and has its own entry: drop the comparison's
+                ownBack.current = true;
+                history.back();
+              } else viewerEntry.current = true; // reuse the comparison's entry for the original about to open
+            }
             setCompare(null);
             setPlace(p);
             setOpen(p.itemId);
