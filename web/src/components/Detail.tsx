@@ -1,6 +1,6 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { highlightAll } from "../../shared/match.ts";
+import { highlightAll, pdfPageCount } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
 import type { Seg } from "../../shared/match.ts";
 import type { Place } from "./Sentence.tsx";
@@ -173,9 +173,12 @@ export default function Detail({
     box.scrollTop = Math.max(0, mk.offsetTop - box.clientHeight / 2);
   }, [segs, d, target, split, toolsOpen]); // the box only exists once the document has loaded, moves with the layout, and is hidden while the tools are folded
 
-  const page = active?.page ?? d?.passage?.page ?? hint?.page ?? null;
+  // A result may carry a more specific page (for example, an AI citation)
+  // than the passage independently chosen by the detail request.
+  const page = active?.page ?? hint?.page ?? d?.passage?.page ?? null;
+  const passage = d?.passage && (page === null || d.passage.page === page) ? d.passage : null;
   const openHref = d?.original ? d.original + (d.kind === "pdf" && page ? `#page=${page}` : "") : null;
-  const pages = d?.text ? (d.text.match(PAGE)?.length ?? 0) + 1 : 0;
+  const pages = d?.kind === "pdf" ? pdfPageCount(raw?.text ?? d.text) ?? 0 : 0;
   const long = !!d && ((d.kind === "pdf" && pages >= LONG_PAGES) || (d.text?.length ?? 0) > LONG_CHARS);
   // the place shown in the bar / side panel
   const at = active ? placeLabel({ page: active.page, line: active.page ? null : active.line }) : placeLabel({ page, line: page ? null : hint?.line });
@@ -232,7 +235,7 @@ export default function Detail({
             )}
           </div>
         )}
-        {d?.passage && !active && (
+        {passage && !active && (
           <div className={box}>
             <div className={compact ? "flex items-start gap-2" : ""}>
               {compact ? (
@@ -241,10 +244,13 @@ export default function Detail({
                 <div className="mb-1 text-xs font-medium text-muted-foreground">여기서 찾았어요{at ? ` · ${at}` : ""}</div>
               )}
               <p className={`min-w-0 text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
-                <Segs segs={d.passage.segs} />
+                <Segs segs={passage.segs} />
               </p>
             </div>
           </div>
+        )}
+        {!active && !passage && d?.kind === "pdf" && page !== null && at && (
+          <div className={box}><span className={chip}>{at}</span></div>
         )}
       </>
     );
@@ -261,7 +267,7 @@ export default function Detail({
       {d.where.state === "ok" && (
         <>
           {d.kind === "image" && d.original && <img src={d.original} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />}
-          {d.kind === "pdf" && d.original && <iframe title={d.title} src={openHref!} className="h-full w-full rounded bg-white shadow-sm ring-1 ring-black/10" />}
+          {d.kind === "pdf" && d.original && <iframe key={openHref} title={d.title} src={openHref!} className="h-full w-full rounded bg-white shadow-sm ring-1 ring-black/10" />}
           {d.kind === "link" &&
             (d.thumb ? (
               <img src={d.thumb} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />
@@ -342,7 +348,7 @@ export default function Detail({
       )}
     </div>
   );
-  const hasPlace = !!(notice || stale || active || d?.passage);
+  const hasPlace = !!(notice || stale || active || passage || (d?.kind === "pdf" && page !== null));
 
   return (
     <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "w-[min(42vw,600px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, findPassage, highlightAll, stripHtml } from "../shared/match.ts";
+import { cleanText, findPassage, highlightAll, pdfPageCount, stripHtml } from "../shared/match.ts";
 
 // Real text Karakeep 0.34.1 extracted from the test files on 2026-11-19
 const OCR = "orot.coffee - 211\n\n=\n\n한 잔 에\n한 잔\n\n=\n\nㅎ 르\not 그 그\n\n컵 홀더 10 개 를 모아 오시면\n나무 한 그 루 를 심 어 요\n";
@@ -15,6 +15,17 @@ describe("findPassage", () => {
   it("finds the PDF page of the match", () => {
     expect(findPassage(PDF, "수선 서비스")!.page).toBe(2);
     expect(findPassage(PDF, "마케팅원론")!.page).toBe(1);
+  });
+  it("does not borrow a match or snippet from an adjacent PDF page", () => {
+    const text = "겉표지의 백업\n----------------Page (0) Break----------------\n백업 복구 순서\n";
+    const p = findPassage(text, "백업 복구")!;
+    expect(p.page).toBe(2);
+    expect(p.segs.filter((s) => s.hit).map((s) => s.t)).toEqual(["백업", "복구"]);
+    expect(p.segs.map((s) => s.t).join("")).not.toContain("겉표지");
+  });
+  it("uses the end marker's absolute page in an extracted chunk", () => {
+    const p = findPassage("중간부터 시작하는 PDF 본문\n----------------Page (8) Break----------------\n", "본문")!;
+    expect(p.page).toBe(9);
   });
   it("prefers the window where most terms meet", () => {
     const t = "누리 하나. " + "가".repeat(300) + " 누리 아웃도어 수선";
@@ -59,6 +70,15 @@ describe("joined Korean compounds", () => {
   it("keeps the whole term when it occurs as is", () => {
     const p = findPassage("붙여쓰기 때문에 브랜드사례가 안 잡힘", "브랜드사례")!;
     expect(p.segs.filter((s) => s.hit).map((s) => s.t)).toEqual(["브랜드사례"]);
+  });
+});
+
+describe("pdfPageCount", () => {
+  it("does not count a final page-break marker as an extra page", () => {
+    expect(pdfPageCount(PDF)).toBe(2);
+    expect(pdfPageCount(PDF + "마지막 쪽의 본문")).toBe(3);
+    expect(pdfPageCount("본문 없는 텍스트 페이지 표기")).toBeNull();
+    expect(pdfPageCount("----".repeat(4) + "Page (0) Break" + "----".repeat(4))).toBe(1);
   });
 });
 

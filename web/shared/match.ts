@@ -46,17 +46,27 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
-function pageAt(text: string, index: number): number | null {
-  PAGE_BREAK.lastIndex = 0;
-  let seen = false;
-  let m: RegExpExecArray | null;
-  let page = 1;
-  while ((m = PAGE_BREAK.exec(text))) {
-    seen = true;
-    if (m.index >= index) return page;
-    page = Number(m[1]) + 2; // marker "Page (0) Break" ends page 1
+function* passagePages(text: string) {
+  let start = 0;
+  let lastPage: number | null = null;
+  for (const marker of text.matchAll(PAGE_BREAK)) {
+    lastPage = Number(marker[1]) + 1; // Page (0) Break ends page 1
+    yield { text: text.slice(start, marker.index), page: lastPage };
+    start = marker.index! + marker[0].length;
   }
-  return seen ? page : null;
+  yield { text: text.slice(start), page: lastPage === null ? null : lastPage + 1 };
+}
+
+/** Count known PDF pages from the extraction markers, including blank marked pages. */
+export function pdfPageCount(text: string | null | undefined): number | null {
+  if (!text) return null;
+  let page: number | null = null;
+  let end = 0;
+  for (const marker of text.matchAll(PAGE_BREAK)) {
+    page = Number(marker[1]) + 1;
+    end = marker.index! + marker[0].length;
+  }
+  return page === null ? null : page + (text.slice(end).trim() ? 1 : 0);
 }
 
 // A joined Korean compound ("브랜드사례") that doesn't occur as is: try it as two parts
@@ -90,32 +100,27 @@ export function findPassage(
   const src = text.normalize("NFC");
   const ts = expandTerms(src, terms(query));
   if (!ts.length) return null;
-  const hits: { start: number; end: number; term: number }[] = [];
-  ts.forEach((t, i) => {
-    for (const m of src.matchAll(termRegex(t)))
-      hits.push({ start: m.index!, end: m.index! + m[0].length, term: i });
-  });
-  if (!hits.length) return null;
-  // page markers become spaces (same length) so a window cut through one leaves no fragment
-  const shown = src.replace(PAGE_BREAK, (m) => " ".repeat(m.length));
-  hits.sort((a, b) => a.start - b.start);
-  // choose the anchor whose window covers the most distinct terms
-  let best = hits[0];
-  let bestScore = -1;
-  for (const h of hits) {
-    const covered = new Set(
-      hits
-        .filter((x) => x.start >= h.start && x.end <= h.start + radius * 2)
-        .map((x) => x.term),
-    ).size;
-    if (covered > bestScore) {
-      best = h;
-      bestScore = covered;
+  const patterns = ts.map(termRegex);
+  let best: { start: number; end: number; score: number; hits: { start: number; end: number; term: number }[]; text: string; page: number | null } | null = null;
+
+  // Score each page separately. Otherwise a window can include terms on the next
+  // page, jump to the previous page, and show a snippet from both.
+  for (const section of passagePages(src)) {
+    const hits = patterns.flatMap((pattern, term) =>
+      [...section.text.matchAll(pattern)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, term })),
+    ).sort((a, b) => a.start - b.start);
+    for (const h of hits) {
+      const score = new Set(
+        hits.filter((x) => x.start >= h.start && x.end <= h.start + radius * 2).map((x) => x.term),
+      ).size;
+      if (!best || score > best.score) best = { ...h, score, hits, ...section };
     }
   }
+  if (!best) return null;
+  const shown = best.text;
   const from = Math.max(0, best.start - radius);
-  const to = Math.min(src.length, best.end + radius);
-  const inWin = hits.filter((h) => h.start >= from && h.end <= to);
+  const to = Math.min(shown.length, best.end + radius);
+  const inWin = best.hits.filter((h) => h.start >= from && h.end <= to);
   const segs: Seg[] = [];
   let cur = from;
   for (const h of inWin) {
@@ -129,8 +134,8 @@ export function findPassage(
     .map((s) => ({ ...s, t: s.t.replace(/\s+/g, " ") }))
     .filter((s) => s.t.length);
   if (from > 0) clean.unshift({ t: "…", hit: false });
-  if (to < src.length) clean.push({ t: "…", hit: false });
-  return { segs: clean, page: pageAt(src, best.start) };
+  if (to < shown.length) clean.push({ t: "…", hit: false });
+  return { segs: clean, page: best.page };
 }
 
 /** Whole text split into plain and matched pieces, for highlighting every occurrence. */
