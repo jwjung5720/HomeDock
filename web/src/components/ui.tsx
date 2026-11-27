@@ -1,5 +1,5 @@
 import { File, FileText, Globe, HardDrive, Image as ImageIcon, Monitor, NotebookText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Seg } from "../../shared/match.ts";
 import type { Item, Kind } from "../../shared/types.ts";
 
@@ -36,6 +36,45 @@ export function useMedia(query: string) {
     return () => media.removeEventListener("change", change);
   }, [query]);
   return on;
+}
+
+export type ThemePref = "system" | "light" | "dark";
+const THEME_KEY = "refind-theme";
+export const readTheme = (): ThemePref => {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : "system";
+  } catch {
+    return "system";
+  }
+};
+/** Light / dark / follow the system. "system" removes the attribute so the media query decides. */
+export const applyTheme = (pref: ThemePref) => {
+  if (pref === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = pref;
+  try {
+    if (pref === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, pref);
+  } catch {}
+};
+/** Whether the page is dark right now: the chosen theme, else the system setting. */
+export function useDark() {
+  return useSyncExternalStore(
+    (notify) => {
+      const media = matchMedia("(prefers-color-scheme: dark)");
+      const watch = new MutationObserver(notify);
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      media.addEventListener("change", notify);
+      return () => {
+        watch.disconnect();
+        media.removeEventListener("change", notify);
+      };
+    },
+    () => {
+      const chosen = document.documentElement.dataset.theme;
+      return chosen ? chosen === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    },
+  );
 }
 
 /** Where in the document: "PDF 12쪽", "34줄", "34–36줄". */

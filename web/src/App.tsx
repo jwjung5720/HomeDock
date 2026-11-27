@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, NotebookPen, Plus, Search, X } from "lucide-react";
+import { BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -20,7 +20,8 @@ import Compare from "./components/Compare.tsx";
 import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
 import ResultCard, { ItemTable, ResultRow } from "./components/ResultCard.tsx";
-import { KIND, useMedia } from "./components/ui.tsx";
+import { applyTheme, KIND, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
+import SearchWorkspace from "./components/SearchWorkspace.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
 const views = ["home", "all", "folders", "projects", "notes", "calendar", "map"] as const;
@@ -61,7 +62,7 @@ function writeHash(s: { focus?: string | null; view: View; day: string; q: strin
     if (s.loc.dir) h.set("dir", s.loc.dir);
   }
   if (s.view === "calendar" && s.day !== isoDay(new Date())) h.set("day", s.day);
-  if (s.view === "map" && s.focus) h.set("focus", s.focus);
+  if ((s.view === "map" || (s.view === "all" && s.q && s.mode === "word")) && s.focus) h.set("focus", s.focus);
   if (s.view === "all" || s.open) {
     if (s.q) h.set("q", s.q);
     if (s.kind) h.set("kind", s.kind);
@@ -420,6 +421,15 @@ export default function App() {
   const pickPlace = (p: Place) => openItem(p.itemId, { place: p });
   const counts = (items || []).reduce<Record<string, number>>((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {});
   const isRail = rail && !drawer;
+  const workspace = view === "all" && !!q && mode === "word"; // results + map + source, in one screen
+  const [theme, setTheme] = useState<ThemePref>(readTheme);
+  const cycleTheme = () => {
+    const next: ThemePref = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+    applyTheme(next);
+    setTheme(next);
+  };
+  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  const themeLabel = theme === "dark" ? "어두운 화면" : theme === "light" ? "밝은 화면" : "기기 설정에 맞춤";
 
   const menuBtn = (label: string) => (
     <button onClick={toggleSide} title={`${label} (Ctrl B)`} aria-label={label} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -536,6 +546,10 @@ export default function App() {
               <span className={`h-2 w-2 rounded-full ${nas.roots.every((r) => r.online) ? "bg-ok" : "bg-bad"}`} />
             </button>
           )}
+          <button onClick={cycleTheme} title={`화면 색: ${themeLabel} (눌러서 바꾸기)`} aria-label={`화면 색: ${themeLabel}. 눌러서 바꾸기`} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-muted-foreground hover:bg-accent hover:text-foreground ${isRail ? "justify-center" : ""}`}>
+            <ThemeIcon className="h-4 w-4" />
+            {!isRail && <span className="flex-1 text-xs font-medium">{themeLabel}</span>}
+          </button>
           <div title={health?.karakeep ? "자료 저장소(Karakeep) 연결됨" : "자료 저장소(Karakeep) 연결 안 됨"} className={`flex items-center gap-2.5 rounded-md px-2 py-2 ${isRail ? "justify-center" : ""}`}>
             <HardDrive className="h-4 w-4 text-muted-foreground" />
             {!isRail && (
@@ -558,7 +572,7 @@ export default function App() {
         </header>
 
         <div className="flex min-h-0 flex-1">
-        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" ? "overflow-hidden" : "overflow-auto"}`}>
+        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
@@ -567,6 +581,30 @@ export default function App() {
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (
             <Sentence q={q} onPick={pickPlace} />
+          ) : workspace ? (
+            <SearchWorkspace
+              q={q}
+              items={items}
+              shown={shown}
+              err={err}
+              counts={counts}
+              kind={kind}
+              setKind={setKind}
+              sel={mapFocus}
+              setSel={setMapFocus}
+              evidenceOf={evidenceOf}
+              tells={tells}
+              onOpen={(id, h) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id, { hint: h }))}
+              onCompare={(a, b) => setCompare({ a, b })}
+              onFullMap={() => { closeDetail(); if (!mapFocus && shown[0]) setMapFocus(shown[0].id); setView("map"); }}
+              onEditSearch={() => setSearching(true)}
+              head={
+                <>
+                  {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
+                  <NoteHits q={q} onOpen={openNote} />
+                </>
+              }
+            />
           ) : view === "calendar" ? (
             <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
           ) : view === "map" ? (
