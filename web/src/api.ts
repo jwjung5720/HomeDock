@@ -29,7 +29,7 @@ export const api = {
 };
 
 const send = (method: string, url: string, body?: unknown) =>
-  fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  fetch(url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); // JSON type even without a body: the server refuses other POSTs (see server/guard.ts)
 const ok = async (r: Response) => {
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as any).error || `오류 ${r.status}`);
 };

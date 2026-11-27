@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, findPassage, highlightAll, pdfPageCount, stripHtml } from "../shared/match.ts";
+import { cleanText, findPassage, highlightAll, pdfPageCount, quoteForPlace, stripHtml } from "../shared/match.ts";
 
 // Real text Karakeep 0.34.1 extracted from the test files on 2026-11-19
 const OCR = "orot.coffee - 211\n\n=\n\n한 잔 에\n한 잔\n\n=\n\nㅎ 르\not 그 그\n\n컵 홀더 10 개 를 모아 오시면\n나무 한 그 루 를 심 어 요\n";
@@ -87,5 +87,30 @@ describe("ellipsis", () => {
     const p = findPassage("가".repeat(200) + " 수선", "수선", 10)!;
     expect(p.segs[0]).toEqual({ t: "…", hit: false });
     expect(p.segs.filter((s) => s.hit).every((s) => !s.t.includes("…"))).toBe(true);
+  });
+});
+
+describe("quoteForPlace", () => {
+  const passage = { page: 3 };
+  it("keeps the keyword preview when the citation points to the same page", () => {
+    expect(quoteForPlace(passage, 3, null, "인용문")).toBeNull();
+    expect(quoteForPlace(passage, null, null, "인용문")).toBeNull();
+  });
+  it("shows the cited words when the citation points to another page or a line", () => {
+    expect(quoteForPlace(passage, 7, null, "7쪽 인용문")).toBe("7쪽 인용문");
+    expect(quoteForPlace(passage, null, 12, "12번째 줄")).toBe("12번째 줄");
+    expect(quoteForPlace(null, 2, null, "미리보기 없는 결과")).toBe("미리보기 없는 결과");
+  });
+  it("has nothing to show without a quote", () => {
+    expect(quoteForPlace(passage, 7, 12, undefined)).toBeNull();
+    expect(quoteForPlace(passage, 7, null, "")).toBeNull();
+  });
+});
+
+describe("findPassage ties", () => {
+  it("keeps the earliest window when two cover the same terms", () => {
+    const t = "수선 접수. " + "가".repeat(400) + " 수선 완료";
+    const p = findPassage(t, "수선", 20)!;
+    expect(p.segs.map((s) => s.t).join("")).toContain("접수");
   });
 });

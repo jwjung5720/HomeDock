@@ -1,9 +1,11 @@
 // ReFind server: keeps the Karakeep API key out of the browser, adds ingest follow-up,
 // and serves the built web app in production.
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { allowedHostsFromEnv, hostAllowed, writeRefusal } from "./guard.ts";
+import { serveStatic } from "./static.ts";
+import { join } from "node:path";
 import { Jobs, MAX_BYTES, UserError } from "./ingest.ts";
 import { Store } from "./db.ts";
 import { KarakeepError, kk, kkJson, toDetail, toItem, type KK } from "./karakeep.ts";
@@ -255,8 +257,13 @@ async function body(req: IncomingMessage, limit: number): Promise<Uint8Array> {
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
+  if (!hostAllowed(req.headers.host, allowedHostsFromEnv())) return send(res, 403, { error: "이 주소로는 열 수 없어요. ALLOWED_HOSTS에 이름을 추가해 주세요" });
   const u = new URL(req.url || "/", "http://x");
   const p = u.pathname;
+  if (p.startsWith("/api/")) {
+    const refusal = writeRefusal(req.method, req.headers);
+    if (refusal) return send(res, refusal.status, { error: refusal.error });
+  }
   if (p === "/api/health") {
     let ok = true;
     try {
@@ -364,12 +371,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (p === "/api/ask" && (req.method === "GET" || req.method === "POST")) {
     const generate = req.method === "POST";
-    if (generate && req.headers["sec-fetch-site"] && !["same-origin", "none"].includes(req.headers["sec-fetch-site"])) {
-      return send(res, 403, { error: "다른 사이트에서 보낸 요청은 받지 않아요" });
-    }
-    if (generate && req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
-      return send(res, 415, { error: "JSON으로 보내 주세요" });
-    }
     const value = generate ? (await jsonBody(req))?.q : u.searchParams.get("q");
     const q = typeof value === "string" ? value.trim().slice(0, 300) : "";
     if (!q) throw new UserError("질문을 써 주세요");
@@ -510,11 +511,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
   // production: serve the built app
   if (process.env.NODE_ENV === "production") {
-    const f = normalize(join(dist, p === "/" ? "index.html" : p));
-    const file = f.startsWith(dist) && existsSync(f) && statSync(f).isFile() ? f : join(dist, "index.html");
-    const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
-    res.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });
-    return createReadStream(file).pipe(res);
+    return serveStatic(req, res, dist, p);
   }
   send(res, 404, { error: "개발 중에는 Vite 주소로 열어 주세요" });
 }

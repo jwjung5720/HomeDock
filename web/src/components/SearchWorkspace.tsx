@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Item, Kind, MapData, MapNode } from "../../shared/types.ts";
 import type { OpenHint } from "./Detail.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why } from "./mapShared.ts";
-import { quoteForPlace, ResultRow } from "./ResultCard.tsx";
+import { quoteForPlace } from "../../shared/match.ts";
+import { ResultRow } from "./ResultCard.tsx";
 import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark, useMedia } from "./ui.tsx";
 import { useMap } from "./useMap.ts";
 
@@ -82,7 +83,8 @@ export default function SearchWorkspace(p: Props) {
         </p>
       )}
       {!!shown.length && (
-        <div className="mt-2" aria-label="검색 결과">
+        <div className="mt-2">
+          <h2 className="sr-only">검색 결과 {shown.length}개</h2>
           {shown.map((it) => {
             const e = p.evidenceOf.get(it.id);
             const page = e?.page ?? it.passage?.page ?? null;
@@ -146,15 +148,28 @@ function Narrow({ header, results, mapPane, inspector, sel, setSel, onFullMap }:
   return (
     <div className="relative flex h-full min-h-0 flex-col" onKeyDown={(e) => { if (e.key === "Escape" && sel && !(e.target as HTMLElement).matches("input,select,textarea")) setSel(null); }}>
       {header}
-      <div role="tablist" aria-label="보기" className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+      <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+       <div
+        role="tablist"
+        aria-label="보기"
+        className="flex items-center gap-1"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+          e.preventDefault();
+          const next = e.key === "Home" ? "list" : e.key === "End" ? "map" : tab === "list" ? "map" : "list";
+          setTab(next);
+          e.currentTarget.querySelector<HTMLButtonElement>(`#ws-tab-${next}`)?.focus();
+        }}
+       >
         {([["list", "목록", ListFilter], ["map", "3D 지도", MapIcon]] as const).map(([id, label, Icon]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`inline-flex h-8 items-center gap-1.5 rounded px-3 text-sm ${tab === id ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+          <button key={id} id={`ws-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls="ws-tabpanel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} className={`inline-flex h-8 items-center gap-1.5 rounded px-3 text-sm ${tab === id ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
             <Icon className="h-4 w-4" />{label}
           </button>
         ))}
+       </div>
         <button onClick={onFullMap} className="ml-auto inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"><Orbit className="h-4 w-4" />전체 지도</button>
       </div>
-      <div role="tabpanel" className="relative min-h-0 flex-1">
+      <div id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`} className="relative min-h-0 flex-1">
         {tab === "list" ? <div className="scroll-thin h-full overflow-auto px-2 pb-24 pt-1">{results}</div> : <div className="absolute inset-0">{mapPane}</div>}
         {sel && inspector && (
           <section ref={sheet} aria-label="선택한 자료" className="scroll-thin absolute inset-x-0 bottom-0 z-20 max-h-[68%] overflow-auto rounded-t-lg border-t border-border bg-background shadow-[0_-8px_24px_rgba(0,0,0,0.18)]">
@@ -173,9 +188,9 @@ function MapPane({ map, error, retry, sel, inMap, hasSel, marked, onSelect, onOp
   map: MapData | null; error: boolean; retry: () => void; sel: string | null; inMap: boolean; hasSel: boolean; marked: string[];
   onSelect: (id: string | null) => void; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void; onFullMap: () => void;
 }) {
-  const note = "absolute left-3 top-3 z-10 max-w-[calc(100%-1.5rem)] rounded border border-border bg-background/90 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur-sm";
+  const note = "absolute left-3 top-14 z-10 max-w-[calc(100%-1.5rem)] rounded border border-border bg-background/90 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur-sm";
   return (
-    <div className="absolute inset-0 bg-page" role="region" aria-label="자료 지도">
+    <div className="rf-space absolute inset-0" role="region" aria-label="자료 지도">
       {error && <p role="alert" className="p-4 text-sm text-bad">자료 지도를 불러오지 못했어요. <button className="font-medium underline underline-offset-4" onClick={retry}>다시 시도</button></p>}
       {!map && !error && <p role="status" className="p-4 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}
       {map && !map.nodes.length && <p className="p-4 text-sm text-muted-foreground">지도에 표시할 자료가 아직 없어요.</p>}
@@ -186,7 +201,7 @@ function MapPane({ map, error, retry, sel, inMap, hasSel, marked, onSelect, onOp
       )}
       {map && !!map.nodes.length && hasSel && !inMap && <p className={note}>이 자료는 아직 지도에 없어요. 검색 결과 중 지도에 있는 자료는 밝게 보여요.</p>}
       {map && !!map.nodes.length && !sel && marked.length === 0 && <p className={note}>이 검색 결과 중 지도에 있는 자료가 없어요.</p>}
-      <button onClick={onFullMap} className="absolute right-3 top-3 z-10 hidden h-8 items-center gap-1.5 rounded border border-border bg-background/90 px-2.5 text-xs text-muted-foreground backdrop-blur-sm hover:text-foreground lg:inline-flex"><Orbit className="h-3.5 w-3.5" />전체 지도</button>
+      <button onClick={onFullMap} className="rf-chip rf-frost absolute right-3 top-3 z-10 hidden h-8 items-center gap-1.5 !shadow-none lg:inline-flex"><Orbit className="h-3.5 w-3.5" />전체 지도</button>
     </div>
   );
 }

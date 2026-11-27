@@ -1,5 +1,6 @@
 import { Calendar, FolderOpen, ScanText } from "lucide-react";
 import type { Item } from "../../shared/types.ts";
+import { quoteForPlace } from "../../shared/match.ts";
 import { fmtDate, KIND, placeLabel, Segs, Source, Thumb } from "./ui.tsx";
 
 /** Browsing card ("최근 넣은 것"): the picture first, because nothing was searched. */
@@ -46,11 +47,6 @@ export default function ResultCard({ item, n, onOpen }: { item: Item; n?: number
       </div>
     </button>
   );
-}
-
-/** A result can point to a different location than its keyword preview. */
-export function quoteForPlace(passage: Item["passage"] | undefined, page?: number | null, line?: number | null, quote?: string) {
-  return quote && (line != null || (page != null && page !== passage?.page)) ? quote : null;
 }
 
 /**

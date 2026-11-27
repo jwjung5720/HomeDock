@@ -79,6 +79,15 @@ function writeHash(s: { focus?: string | null; view: View; day: string; q: strin
   if (location.hash.slice(1) !== next) history.replaceState(null, "", next ? "#" + next : location.pathname);
 }
 
+/** Keep Tab and Shift+Tab inside a modal window. */
+function trapTab(e: React.KeyboardEvent<HTMLElement>) {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button, input, a[href], [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
+  if (!all.length) return;
+  const first = all[0], last = all[all.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
 export default function App() {
   const init = useMemo(readHash, []);
   const [view, setView] = useState<View>(init.view);
@@ -121,6 +130,25 @@ export default function App() {
     } catch {}
   };
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
+  // closing the search window puts focus back where it was opened from
+  // (remembered on every focus outside a modal window, because the search box takes focus as the window opens)
+  const searchOpener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const seen = (e: FocusEvent) => {
+      const el = e.target as HTMLElement;
+      if (el instanceof HTMLElement && !el.closest("[aria-modal=true]")) searchOpener.current = el;
+    };
+    document.addEventListener("focusin", seen);
+    return () => document.removeEventListener("focusin", seen);
+  }, []);
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    if (wasSearching.current && !searching) {
+      const back = searchOpener.current;
+      if (back?.isConnected && (document.activeElement === document.body || !document.activeElement)) back.focus();
+    }
+    wasSearching.current = searching;
+  }, [searching]);
   const [recentOpens, setRecentOpens] = useState<OpenedItem[]>([]);
   useEffect(() => {
     if (searching) todosApi.recent().then((r) => setRecentOpens(r.slice(0, 6)), () => setRecentOpens([]));
@@ -496,7 +524,7 @@ export default function App() {
         </div>
         <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-2"}`}>
           {navBtn(view === "home", "홈", House, openHome)}
-          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground/80 md:inline">Ctrl K</kbd>)}
+          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground md:inline">Ctrl K</kbd>)}
           {navBtn(false, "자료 넣기", Plus, () => { setAdding(true); setDrawer(false); })}
           {section("자료")}
           {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
@@ -572,7 +600,7 @@ export default function App() {
         </header>
 
         <div className="flex min-h-0 flex-1">
-        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
+        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
@@ -761,7 +789,19 @@ export default function App() {
         />
       )}
       {searching && (
-        <div className="fixed inset-0 z-50 bg-black/30" onMouseDown={(e) => e.target === e.currentTarget && setSearching(false)}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="검색"
+          className="fixed inset-0 z-50 bg-black/30"
+          onMouseDown={(e) => e.target === e.currentTarget && setSearching(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation(); // only the search window closes, not an original open under it
+              setSearching(false);
+            } else if (e.key === "Tab") trapTab(e);
+          }}
+        >
           <form
             role="search"
             aria-label="메모와 자료 검색"

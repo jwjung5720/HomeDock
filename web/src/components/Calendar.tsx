@@ -78,12 +78,13 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
       <button
         key={d}
         onClick={() => setDay(d)}
-        aria-label={`${md(d)}, 할 일 ${list.length}개${dayDocs[d] ? `, 자료 ${dayDocs[d].length}개` : ""}`}
         aria-pressed={on}
         className={`flex min-h-[52px] flex-col gap-1 bg-card p-1.5 text-left sm:min-h-[96px] sm:p-2 ${on ? "bg-primary/5 ring-1 ring-inset ring-primary/50" : "hover:bg-accent/50"}`}
       >
         <span className="flex w-full items-center justify-between">
-          <span className={`grid h-6 w-6 place-items-center rounded-full text-xs tabular-nums ${d === today ? "bg-primary font-semibold text-primary-foreground" : d < today ? "text-muted-foreground" : ""}`}>{n}</span>
+          <span aria-hidden="true" className={`grid h-6 w-6 place-items-center rounded-full text-xs tabular-nums ${d === today ? "bg-primary font-semibold text-primary-foreground" : d < today ? "text-muted-foreground" : ""}`}>{n}</span>
+          {/* the name read out: visible number stays its own text above (aria-hidden), the full date here */}
+          <span className="sr-only">{`${md(d)}, 할 일 ${list.length}개${dayDocs[d] ? `, 자료 ${dayDocs[d].length}개` : ""}`}</span>
           {dayDocs[d] && (
             <span className="inline-flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground" title={`이날 필요한 자료 ${dayDocs[d].length}개`}>
               <Paperclip className="h-3 w-3" />
@@ -220,7 +221,7 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                   {t.time && <span>{t.time}</span>}
                   {t.itemId && (
-                    <button onClick={() => onOpen(t.itemId!)} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-border bg-background px-1.5 py-px hover:text-foreground">
+                    <button onClick={() => onOpen(t.itemId!)} className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1 rounded border border-border bg-background px-1.5 py-px hover:text-foreground">
                       <FileSearch className="h-3 w-3 shrink-0" />
                       <span className="truncate">{t.itemTitle}</span>
                     </button>
@@ -362,12 +363,12 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
                     {md(s.date)} {wd(s.date)}
                     {s.time ? ` ${s.time}` : ""}
                   </span>
-                  <button onClick={() => onOpen(s.itemId)} className="inline-flex min-w-0 items-center gap-1 hover:text-foreground">
+                  <button onClick={() => onOpen(s.itemId)} className="-my-1 inline-flex min-h-6 min-w-0 items-center gap-1 py-1 hover:text-foreground">
                     <FileSearch className="h-3 w-3 shrink-0" />
                     <span className="truncate">{s.itemTitle}</span>
                   </button>
                 </div>
-                <p className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground/80">“{s.snippet}”</p>
+                <p className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">“{s.snippet}”</p>
               </div>
               <button onClick={() => resolve(s.id, true, s.date)} className="h-7 shrink-0 rounded px-2 text-xs font-medium text-primary hover:bg-primary/10">
                 추가
@@ -380,7 +381,7 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
         ))}
       </div>
       {sugs.length > 3 && (
-        <button onClick={() => setAll((a) => !a)} className="mt-1 text-xs text-muted-foreground hover:text-foreground">
+        <button onClick={() => setAll((a) => !a)} className="mt-1 min-h-6 py-1 text-xs text-muted-foreground hover:text-foreground">
           {all ? "접기" : `${sugs.length - 3}개 더 보기`}
         </button>
       )}

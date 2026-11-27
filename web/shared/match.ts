@@ -165,3 +165,12 @@ export function cleanText(text: string): string {
     .replace(/\r\n/g, "\n")
     .trim();
 }
+
+/**
+ * The words to show for a result. The keyword preview (passage) is chosen by the search words; an AI citation
+ * can point somewhere else — a line, or another PDF page. Then the cited quote is shown instead, so the words
+ * on screen belong to the place the "open" button goes to. null: show the keyword preview.
+ */
+export function quoteForPlace(passage: { page: number | null } | null | undefined, page?: number | null, line?: number | null, quote?: string): string | null {
+  return quote && (line != null || (page != null && page !== passage?.page)) ? quote : null;
+}

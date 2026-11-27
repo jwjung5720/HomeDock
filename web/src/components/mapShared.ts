@@ -1,4 +1,4 @@
-import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
+import type { MapNode } from "../../shared/types.ts";
 import { KIND } from "./ui.tsx";
 
 // Kept apart from MapView so the search workspace can use them without loading three.js up front.
@@ -10,17 +10,5 @@ export const KIND_COLOR: Record<"light" | "dark", Record<NodeKind, string>> = {
 };
 // on the map "메모" is a ReFind memo, so the text-file kind is just "텍스트" here
 export const kindName = (k: NodeKind) => (k === "note" ? "메모" : k === "text" ? "텍스트" : KIND[k].label);
-export const strength = (l: MapLink) => (l.type === "same" ? 1 : l.type === "evidence" ? 0.9 : l.score);
-export const why = (l: MapLink) => (l.type === "same" ? "같은 파일" : l.type === "evidence" ? "메모 근거" : `${Math.round(l.score * 100)}% 비슷`);
-
-export function mapConnections(data: MapData) {
-  const links = new Map<string, MapLink[]>();
-  for (const link of data.links) {
-    for (const id of [link.a, link.b]) {
-      const existing = links.get(id);
-      if (existing) existing.push(link);
-      else links.set(id, [link]);
-    }
-  }
-  return links;
-}
+// pure link helpers live in shared/ so server-side tests can use them too
+export { mapConnections, strength, why } from "../../shared/mapLinks.ts";
