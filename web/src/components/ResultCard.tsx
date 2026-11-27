@@ -48,12 +48,18 @@ export default function ResultCard({ item, n, onOpen }: { item: Item; n?: number
   );
 }
 
+/** A result can point to a different location than its keyword preview. */
+export function quoteForPlace(passage: Item["passage"] | undefined, page?: number | null, line?: number | null, quote?: string) {
+  return quote && (line != null || (page != null && page !== passage?.page)) ? quote : null;
+}
+
 /**
  * One search result, read top to bottom: title (two lines for long Korean titles) → the matching words → where it is.
  * `tell` is shown only when another result has a title that looks the same.
  */
-export function ResultRow({ item, n, page, line, tell, selected, onOpen }: { item: Item; n?: number; page?: number | null; line?: number | null; tell?: string; selected?: boolean; onOpen: () => void }) {
+export function ResultRow({ item, n, page, line, quote, tell, selected, onOpen }: { item: Item; n?: number; page?: number | null; line?: number | null; quote?: string; tell?: string; selected?: boolean; onOpen: () => void }) {
   const p = item.passage;
+  const excerpt = quoteForPlace(p, page, line, quote);
   const { Icon, label } = KIND[item.kind];
   const at = placeLabel({ page: page ?? p?.page, line });
   return (
@@ -74,9 +80,9 @@ export function ResultRow({ item, n, page, line, tell, selected, onOpen }: { ite
             <span className="truncate">{tell}</span>
           </p>
         )}
-        {p ? (
+        {excerpt || p ? (
           <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-muted-foreground">
-            <Segs segs={p.segs} />
+            {excerpt || (p && <Segs segs={p.segs} />)}
           </p>
         ) : item.processing ? (
           <p className="mt-1.5 text-sm text-muted-foreground">아직 글자를 읽는 중이에요</p>

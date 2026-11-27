@@ -416,7 +416,7 @@ export default function App() {
     const e = evidenceOf.get(it.id);
     const page = e?.page ?? it.passage?.page ?? null;
     const line = e?.line ?? null;
-    return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} tell={tells.get(it.id)} onOpen={() => openItem(it.id, { hint: { page, line } })} />;
+    return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={tells.get(it.id)} onOpen={() => openItem(it.id, { hint: { page, line } })} />;
   };
   const pickPlace = (p: Place) => openItem(p.itemId, { place: p });
   const counts = (items || []).reduce<Record<string, number>>((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {});

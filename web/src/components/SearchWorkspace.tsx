@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Item, Kind, MapData, MapNode } from "../../shared/types.ts";
 import type { OpenHint } from "./Detail.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why } from "./mapShared.ts";
-import { ResultRow } from "./ResultCard.tsx";
+import { quoteForPlace, ResultRow } from "./ResultCard.tsx";
 import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark, useMedia } from "./ui.tsx";
 import { useMap } from "./useMap.ts";
 
@@ -87,7 +87,7 @@ export default function SearchWorkspace(p: Props) {
             const e = p.evidenceOf.get(it.id);
             const page = e?.page ?? it.passage?.page ?? null;
             const line = e?.line ?? null;
-            return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} tell={p.tells.get(it.id)} selected={sel === it.id} onOpen={() => setSel(it.id)} />;
+            return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={p.tells.get(it.id)} selected={sel === it.id} onOpen={() => setSel(it.id)} />;
           })}
         </div>
       )}
@@ -217,6 +217,8 @@ function Inspector({ id, item, node, map, links, nodes, evidence, onOpen, onPick
     .sort((a, b) => strength(b.link) - strength(a.link));
   const at = placeLabel({ page: evidence?.page ?? item?.passage?.page, line: evidence?.line });
   const hint = item ? { page: evidence?.page ?? item.passage?.page ?? null, line: evidence?.line ?? null } : null;
+  const passage = item?.passage;
+  const excerpt = quoteForPlace(passage, evidence?.page, evidence?.line, evidence?.quote);
   const st = where ? STATE_LABEL[where.state] : "";
   return (
     <div className="p-4 sm:p-5">
@@ -230,10 +232,10 @@ function Inspector({ id, item, node, map, links, nodes, evidence, onOpen, onPick
         {isNote ? "메모 열기" : at ? `원문 ${at} 열기` : "원문 열기"}<ArrowUpRight className="h-4 w-4" />
       </button>
 
-      {item?.passage && (
+      {(excerpt || passage) && (
         <section aria-label="찾은 문장" className="mt-5">
           <h3 className="flex items-center justify-between text-xs font-medium text-muted-foreground"><span>찾은 문장</span>{at && <span className="tabular-nums text-foreground/80">{at}</span>}</h3>
-          <p className="mt-1.5 rounded border-l-2 border-primary bg-muted/60 px-3 py-2 text-sm leading-relaxed"><Segs segs={item.passage.segs} /></p>
+          <p className="mt-1.5 rounded border-l-2 border-primary bg-muted/60 px-3 py-2 text-sm leading-relaxed">{excerpt || (passage && <Segs segs={passage.segs} />)}</p>
         </section>
       )}
 
