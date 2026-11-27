@@ -52,7 +52,7 @@ export default function ResultCard({ item, n, onOpen }: { item: Item; n?: number
  * One search result, read top to bottom: title (two lines for long Korean titles) → the matching words → where it is.
  * `tell` is shown only when another result has a title that looks the same.
  */
-export function ResultRow({ item, n, page, line, tell, onOpen }: { item: Item; n?: number; page?: number | null; line?: number | null; tell?: string; onOpen: () => void }) {
+export function ResultRow({ item, n, page, line, tell, selected, onOpen }: { item: Item; n?: number; page?: number | null; line?: number | null; tell?: string; selected?: boolean; onOpen: () => void }) {
   const p = item.passage;
   const { Icon, label } = KIND[item.kind];
   const at = placeLabel({ page: page ?? p?.page, line });
@@ -60,7 +60,8 @@ export function ResultRow({ item, n, page, line, tell, onOpen }: { item: Item; n
     <button
       onClick={onOpen}
       data-open-id={item.id}
-      className="flex w-full gap-3 rounded px-2 py-3 text-left transition hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3"
+      aria-pressed={selected}
+      className={`flex w-full gap-3 rounded px-2 py-3 text-left transition hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3 ${selected ? "bg-accent shadow-[inset_2px_0_0_hsl(var(--primary))]" : ""}`}
     >
       <div className="min-w-0 flex-1">
         <h3 className="line-clamp-2 break-keep text-base font-semibold leading-snug [overflow-wrap:anywhere]">

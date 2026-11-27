@@ -4,24 +4,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { KIND, useMedia } from "./ui.tsx";
+import { useDark } from "./ui.tsx";
+import { KIND_COLOR, kindName, mapConnections, strength, why, type NodeKind } from "./mapShared.ts";
 import { titleKey } from "../../shared/distinguish.ts";
 
-type NodeKind = MapNode["kind"];
-// colour = what kind of thing it is (where it lives is already shown by the group it sits in)
-const KIND_COLOR: Record<"light" | "dark", Record<NodeKind, string>> = {
-  light: { pdf: "#c4443f", image: "#d9730d", text: "#448361", link: "#9065b0", file: "#8a8884", note: "#c14c8a" },
-  dark: { pdf: "#e06c66", image: "#e89a4f", text: "#6aa786", link: "#b08fd0", file: "#a5a3a0", note: "#de86b8" },
-};
-// on the map "메모" is a ReFind memo, so the text-file kind is just "텍스트" here
-const kindName = (k: NodeKind) => (k === "note" ? "메모" : k === "text" ? "텍스트" : KIND[k].label);
 /** "211 80% 45%" (a CSS token) → a colour three.js understands */
 const token = (name: string) => {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim().split(/\s+/);
   return v.length === 3 ? `hsl(${v[0]}, ${v[1]}, ${v[2]})` : "#888";
 };
-const strength = (l: MapLink) => (l.type === "same" ? 1 : l.type === "evidence" ? 0.9 : l.score);
-const why = (l: MapLink) => (l.type === "same" ? "같은 파일" : l.type === "evidence" ? "메모 근거" : `${Math.round(l.score * 100)}% 비슷`);
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
 
@@ -64,18 +55,6 @@ function mapLayout(data: MapData) {
   return { groups, positions, span };
 }
 
-function mapConnections(data: MapData) {
-  const links = new Map<string, MapLink[]>();
-  for (const link of data.links) {
-    for (const id of [link.a, link.b]) {
-      const existing = links.get(id);
-      if (existing) existing.push(link);
-      else links.set(id, [link]);
-    }
-  }
-  return links;
-}
-
 type Viewport = {
   group: (id: string | null) => void;
   node: (id: string | null, center?: boolean) => void;
@@ -96,8 +75,12 @@ type ViewState = {
   fitted: boolean;
 };
 
-export default function MapView({ data, selected, onOpen, onCompare }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void }) {
-  const dark = useMedia("(prefers-color-scheme: dark)");
+/**
+ * `embedded`: the map alone, filling its parent — the search workspace supplies its own search, selection panel and key help.
+ * `onSelect` reports every change of the selected dot (also when it is chosen on the map itself).
+ */
+export default function MapView({ data, selected, onOpen, onCompare, embedded = false, onSelect, marked }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void; embedded?: boolean; onSelect?: (id: string | null) => void; marked?: string[] }) {
+  const dark = useDark();
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const viewport = useRef<Viewport | null>(null);
@@ -676,7 +659,15 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
 
   useEffect(() => {
     if (selected && byId.has(selected)) viewport.current?.node(selected, true);
-  }, [selected, byId]);
+  }, [selected, byId, embedded && dark]); // the scene is rebuilt when the theme changes: put the selection back (embedded: the owner holds the truth)
+  const reported = useRef<string | null>(null);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  useEffect(() => {
+    if (id === reported.current) return;
+    reported.current = id;
+    onSelectRef.current?.(id);
+  }, [id]);
   // say what was selected (screen readers), and on phones bring the panel under the map into view
   useEffect(() => {
     const n = id ? byId.get(id) : null;
@@ -699,8 +690,8 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   }, [q, byId]);
 
   useEffect(() => {
-    viewport.current?.matches(q ? new Set(matches) : null);
-  }, [q, matches]);
+    viewport.current?.matches(q ? new Set(matches) : marked?.length ? new Set(marked) : null);
+  }, [q, matches, marked, dark]);
   useEffect(() => { viewport.current?.lines(showLines); }, [showLines, data]);
 
   if (failed) return <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">이 브라우저에서 3D 지도를 그릴 수 없어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.</p>;
@@ -743,9 +734,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
   };
   const palette = KIND_COLOR[dark ? "dark" : "light"];
   return (
-    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="overflow-hidden rounded-lg border border-border bg-background">
+    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className={embedded ? "h-full overflow-hidden bg-page" : "overflow-hidden rounded-lg border border-border bg-background"}>
       <p className="sr-only" aria-live="polite">{announce}</p>
-      <div className="relative z-20 grid grid-cols-[minmax(0,1fr)_minmax(0,38%)] items-center gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)]">
+      {!embedded && <div className="relative z-20 grid grid-cols-[minmax(0,1fr)_minmax(0,38%)] items-center gap-2 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(160px,240px)]">
         <div className="relative min-w-0" onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setSuggest(false);
         }}>
@@ -769,9 +760,9 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           <option value="">모든 위치</option>
           {data.groups.map((entry) => <option value={entry.id} key={entry.id}>{entry.id} ({entry.count})</option>)}
         </select>
-      </div>
-      <div className={active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
-        <div className="relative h-[clamp(320px,55svh,520px)] overflow-hidden bg-page sm:h-[clamp(440px,68svh,680px)]">
+      </div>}
+      <div className={embedded ? "h-full" : active ? "lg:grid lg:grid-cols-[minmax(0,1fr)_300px]" : ""}>
+        <div className={embedded ? "relative h-full overflow-hidden bg-page" : "relative h-[clamp(320px,55svh,520px)] overflow-hidden bg-page sm:h-[clamp(440px,68svh,680px)]"}>
           <div ref={hostRef} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary" tabIndex={0} role="application" aria-label="3D 자료 지도 화면" aria-describedby="map-keys"
             onContextMenu={(event) => event.preventDefault()}
             onPointerDown={(event) => {
@@ -814,7 +805,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
             <button onClick={() => setLegend((v) => !v)} aria-pressed={legend} aria-controls="map-legend" aria-label="범례 보기" title="범례" className={`${cameraButton} aria-pressed:bg-accent sm:hidden`}><Shapes className="h-4 w-4" /></button>
           </div>
         </div>
-        {active && (
+        {active && !embedded && (
           <aside ref={asideRef} aria-label="선택한 자료" className="border-t border-border bg-background p-4 lg:max-h-[clamp(440px,68svh,680px)] lg:overflow-auto lg:border-l lg:border-t-0">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
@@ -854,7 +845,7 @@ export default function MapView({ data, selected, onOpen, onCompare }: { data: M
           </aside>
         )}
       </div>
-      <p id="map-keys" className="border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 휠로 확대·축소 · 우클릭으로 뒤로 · 키보드: Esc 선택 해제, + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
+      <p id="map-keys" className={embedded ? "sr-only" : "border-t border-border px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"}>끌어서 회전 · 점이나 이름을 눌러 선택 <span className="hidden sm:inline">· 휠로 확대·축소 · 우클릭으로 뒤로 · 키보드: Esc 선택 해제, + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
     </section>
   );
 }
