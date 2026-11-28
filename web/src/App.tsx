@@ -157,7 +157,10 @@ export default function App() {
   const [hint, setHint] = useState<OpenHint | null>(null);
   // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
   const opener = useRef<HTMLElement | null>(null);
+  const pendingCitation = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingCitation.current?.abort(), []);
   const closeDetail = useCallback(() => {
+    pendingCitation.current?.abort();
     opener.current = null;
     setOpen(null);
     setPlace(null);
@@ -166,6 +169,7 @@ export default function App() {
   }, []);
   /** Open an item from a list; `at` is where the word search found it, `p` an exact place. */
   const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null }) => {
+    pendingCitation.current?.abort();
     const el = document.activeElement;
     if (el instanceof HTMLElement && el !== document.body) opener.current = el;
     setPlace(at?.place ?? null);
@@ -191,7 +195,14 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   // what the viewer says about a place opened from a note or an address; shown only while that place is open
   const [notice, setNotice] = useState<(ViewerNotice & { itemId: string; place: Place | null }) | null>(null);
-  useEffect(() => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus }), [view, day, q, kind, open, loc, mode, place, noteId, mapFocus]);
+  const renderedUrl = useRef(location.href);
+  const addressViewer = useRef(false);
+  const ignoreHashChange = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingCitation.current && !pendingCitation.current.signal.aborted) return;
+    writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus });
+    renderedUrl.current = location.href;
+  }, [view, day, q, kind, open, loc, mode, place, noteId, mapFocus]);
   // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
   // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
   const viewerEntry = useRef(false);
@@ -204,7 +215,8 @@ export default function App() {
     back(); // like "돌아가기": focus goes back to the result that opened it
   };
   useEffect(() => {
-    if (open && !viewerEntry.current) {
+    if (!open) addressViewer.current = false;
+    if (open && !addressViewer.current && !viewerEntry.current) {
       history.pushState(history.state, "", location.href);
       viewerEntry.current = true;
     } else if (!open && viewerEntry.current) {
@@ -228,16 +240,15 @@ export default function App() {
   }, [compare]);
   useEffect(() => {
     const pop = () => {
-      // when Back closes one of our layers, the hashchange that may follow belongs to that, not to an address to show
-      if (ownBack.current || compareEntry.current || viewerEntry.current) {
-        popped.current = true;
-        setTimeout(() => (popped.current = false), 150); // entries with the same address fire no hashchange
-      }
       if (ownBack.current) {
         ownBack.current = false;
-        hashNow.current(); // the entry we landed on may still name the closed original
+        ignoreHashChange.current = renderedUrl.current !== location.href ? location.href : null;
+        hashNow.current();
+        renderedUrl.current = location.href;
         return;
       }
+      // Traversal to a different fragment is handled by its hashchange event.
+      if (renderedUrl.current !== location.href) return;
       if (compareEntry.current) {
         compareEntry.current = false;
         setCompare(null);
@@ -249,13 +260,12 @@ export default function App() {
     return () => removeEventListener("popstate", pop);
   }, []);
   // An address typed or pasted into this tab (or a plain #link) changes only the hash; show what it names.
-  const popped = useRef(false);
   const applyHash = useRef(() => {});
   applyHash.current = () => {
-    if (popped.current) {
-      popped.current = false;
-      return;
-    }
+    renderedUrl.current = location.href;
+    pendingCitation.current?.abort();
+    viewerEntry.current = false;
+    compareEntry.current = false;
     const h = readHash();
     setCompare(null);
     setNoteSearch(false);
@@ -270,6 +280,9 @@ export default function App() {
     setKind(h.kind);
     if (h.note) setNoteId(h.note);
     else setNoteIdRaw(null);
+    addressViewer.current = !!h.open;
+    setHint(null);
+    setOpen(h.open);
     if (h.open && h.ref) void openRef(h.ref, "link");
     else {
       setPlace(null);
@@ -278,21 +291,32 @@ export default function App() {
     }
   };
   useEffect(() => {
-    const change = () => applyHash.current();
+    const change = (event: HashChangeEvent) => {
+      const ignore = ignoreHashChange.current === event.newURL;
+      ignoreHashChange.current = null;
+      if (!ignore) applyHash.current();
+    };
     addEventListener("hashchange", change);
     return () => removeEventListener("hashchange", change);
   }, []);
 
   /** Open a place (note evidence or an address) after checking it against the document as it is now. */
   const openRef = useCallback(async (r: EvidenceRef, from: "note" | "link") => {
+    pendingCitation.current?.abort();
+    const controller = new AbortController();
+    pendingCitation.current = controller;
     const label = from === "note" ? "메모의 근거 링크" : "주소의 위치";
     const el = document.activeElement;
     opener.current = from === "note" && el instanceof HTMLElement && el !== document.body ? el : null;
     setHint(null);
     let t: { text: string | null; revision: string };
     try {
-      t = await locateApi.text(r.itemId);
+      t = await locateApi.text(r.itemId, controller.signal);
+      if (controller.signal.aborted) return;
+      pendingCitation.current = null;
     } catch (e) {
+      if (controller.signal.aborted) return;
+      pendingCitation.current = null;
       setPlace(null);
       setNotice({ itemId: r.itemId, place: null, tone: "warn", label, text: `원문을 읽지 못해 위치를 확인하지 못했어요 (${(e as Error).message}).`, quote: r.quote });
       setOpen(r.itemId);
@@ -317,6 +341,7 @@ export default function App() {
   }, []);
   const openNote = useCallback(
     (id: string) => {
+      pendingCitation.current?.abort();
       setNoteSearch(false);
       setOpen(null);
       setPlace(null);
@@ -518,6 +543,7 @@ export default function App() {
     setDrawer(false);
   };
   const navigate = (next: View) => {
+    pendingCitation.current?.abort();
     closeDetail();
     setNoteSearch(false);
     setView(next);
@@ -823,6 +849,7 @@ export default function App() {
             }
             setCompare(null);
             setPlace(p);
+            pendingCitation.current?.abort();
             setOpen(p.itemId);
           }}
         />
