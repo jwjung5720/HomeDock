@@ -44,3 +44,29 @@ export function hostAllowed(host: string | undefined, extra: string[] = [], mach
 }
 
 export const allowedHostsFromEnv = () => (process.env.ALLOWED_HOSTS || "").split(",");
+
+/** Host names that only a program on this computer uses (tests, tools): no Tailscale identity needed. */
+const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/**
+ * Who may use the app when it is reached through Tailscale Serve. Serve adds `Tailscale-User-Login`
+ * (and removes any copy the client sent), so a request carrying a Tailscale name must come from one of
+ * the allowed logins. Requests without it are only accepted on a local address (the server listens on
+ * 127.0.0.1, so they come from this computer). An empty list switches the check off.
+ */
+export function identityRefusal(headers: IncomingHttpHeaders, allowed: string[], remote = "", lan: string[] = []): Refusal | null {
+  const logins = allowed.map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!logins.length) return null;
+  const login = headers["tailscale-user-login"];
+  const who = (Array.isArray(login) ? login[0] : login)?.trim().toLowerCase();
+  if (who) return logins.includes(who) ? null : { status: 403, error: "이 Tailscale 계정으로는 열 수 없어요" };
+  const host = hostOnly(String(headers.host || "")).replace(/\.$/, "");
+  if (LOCAL_NAMES.has(host)) return null;
+  // the home network, when the owner chose to open it (ALLOWED_LAN, e.g. "192.168.0.")
+  const from = remote.replace(/^::ffff:/, "");
+  if (lan.map((x) => x.trim()).some((prefix) => prefix && from.startsWith(prefix))) return null;
+  return { status: 403, error: "Tailscale 주소로 열어 주세요" };
+}
+
+export const allowedLoginsFromEnv = () => (process.env.ALLOWED_TAILSCALE_USERS || "").split(",");
+export const allowedLanFromEnv = () => (process.env.ALLOWED_LAN || "").split(",");

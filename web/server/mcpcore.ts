@@ -187,7 +187,7 @@ export function createMcp(index: DocIndex, log: AccessLog, notes: () => NoteStor
         }
       }
       default:
-        return rpcError(id, -32601, `Method not found: ${m.method}`);
+        return rpcError(id, -32601, "Method not found"); // the exact standard text: some clients treat other wording as a broken server
     }
   }
   return { handle };

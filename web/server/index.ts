@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { allowedHostsFromEnv, hostAllowed, writeRefusal } from "./guard.ts";
+import { allowedHostsFromEnv, allowedLanFromEnv, allowedLoginsFromEnv, hostAllowed, identityRefusal, writeRefusal } from "./guard.ts";
 import { serveStatic } from "./static.ts";
 import { join } from "node:path";
 import { Jobs, MAX_BYTES, UserError } from "./ingest.ts";
@@ -258,6 +258,8 @@ async function body(req: IncomingMessage, limit: number): Promise<Uint8Array> {
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
   if (!hostAllowed(req.headers.host, allowedHostsFromEnv())) return send(res, 403, { error: "이 주소로는 열 수 없어요. ALLOWED_HOSTS에 이름을 추가해 주세요" });
+  const stranger = identityRefusal(req.headers, allowedLoginsFromEnv(), req.socket.remoteAddress, allowedLanFromEnv());
+  if (stranger) return send(res, stranger.status, { error: stranger.error });
   const u = new URL(req.url || "/", "http://x");
   const p = u.pathname;
   if (p.startsWith("/api/")) {

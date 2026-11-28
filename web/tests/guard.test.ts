@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostAllowed, writeRefusal } from "../server/guard.ts";
+import { hostAllowed, identityRefusal, writeRefusal } from "../server/guard.ts";
 
 describe("writeRefusal", () => {
   it("lets reads through, whatever the site", () => {
@@ -33,5 +33,33 @@ describe("hostAllowed", () => {
     expect(hostAllowed("mypc.evil.example", [], "mypc")).toBe(false);
     expect(hostAllowed(undefined, [], "mypc")).toBe(false);
     expect(hostAllowed("refind.home:5180", ["refind.home"], "mypc")).toBe(true);
+  });
+});
+
+describe("identityRefusal", () => {
+  const me = ["me@example.com"];
+  const viaServe = (login?: string) => ({ host: "box.tail1234.ts.net", ...(login ? { "tailscale-user-login": login } : {}) });
+  it("is off when no login is configured", () => {
+    expect(identityRefusal(viaServe(), [])).toBeNull();
+    expect(identityRefusal(viaServe(), ["", " "])).toBeNull();
+  });
+  it("lets the owner in through Tailscale Serve (any letter case)", () => {
+    expect(identityRefusal(viaServe("Me@Example.com"), me)).toBeNull();
+  });
+  it("refuses another Tailscale user", () => {
+    expect(identityRefusal(viaServe("guest@example.com"), me)?.status).toBe(403);
+  });
+  it("refuses a request on the Tailscale name without an identity", () => {
+    expect(identityRefusal(viaServe(), me)?.status).toBe(403);
+    expect(identityRefusal({ host: "192.168.0.5:5180" }, me)?.status).toBe(403);
+  });
+  it("lets programs on this computer in on a local address", () => {
+    for (const host of ["127.0.0.1:5180", "localhost:5180", "[::1]:5180", "localhost"]) expect(identityRefusal({ host }, me), host).toBeNull();
+  });
+  it("lets the home network in only when it is listed", () => {
+    const lanHost = { host: "192.168.0.108:5180" };
+    expect(identityRefusal(lanHost, me, "::ffff:192.168.0.20", ["192.168.0."])).toBeNull();
+    expect(identityRefusal(lanHost, me, "192.168.0.20", [])?.status).toBe(403);
+    expect(identityRefusal(lanHost, me, "10.0.0.5", ["192.168.0."])?.status).toBe(403);
   });
 });
