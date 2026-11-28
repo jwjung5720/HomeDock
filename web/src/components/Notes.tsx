@@ -313,7 +313,7 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
 function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
@@ -403,11 +403,13 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
         {st.status === "conflict" && st.conflict && <Conflict st={st} onMine={() => void sync?.keepMine()} onTheirs={() => sync?.takeTheirs()} />}
         {st.restored && st.status !== "conflict" && <p className="mt-2 text-xs text-muted-foreground">이 탭에 남아 있던, 저장되지 않은 수정을 되살렸어요.</p>}
 
-        <input
+        {/* a long title wraps instead of running off under the source pane (one line of text; Enter goes to the body) */}
+        <textarea
           ref={titleRef}
+          rows={1}
           value={d.title}
           maxLength={200}
-          onChange={(e) => sync?.edit({ title: e.target.value })}
+          onChange={(e) => sync?.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -416,7 +418,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           }}
           placeholder="제목 없음"
           aria-label="제목"
-          className="w-full bg-transparent text-3xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/40 sm:text-4xl"
+          className="block w-full resize-none overflow-hidden bg-transparent text-3xl font-bold leading-tight tracking-tight outline-none [field-sizing:content] [overflow-wrap:anywhere] placeholder:text-muted-foreground/40 sm:text-4xl"
         />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {(projectChoices.length > 0 || d.project) && (

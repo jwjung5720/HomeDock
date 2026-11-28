@@ -1,0 +1,113 @@
+// Local acceptance test. A temporary application directory isolates all writes.
+// The existing Karakeep library supplies a real PDF; NAS scans remain disabled.
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, symlink, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve,join } from "node:path";
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { once } from "node:events";
+import { chromium } from "playwright-core";
+const root=process.cwd(), work=await mkdtemp(join(tmpdir(),"refind-workspace-"));
+const port=Number(process.env.TEST_PORT||15189), url="http://127.0.0.1:"+port;
+const shots=resolve(root,"../docs/workspace/screens");
+await mkdir(shots,{recursive:true});
+await symlink(join(root,"dist"),join(work,"dist"));
+await symlink(join(root,".env.local"),join(work,".env.local"));
+const server=spawn(process.execPath,[join(root,"build/server/index.js")],{cwd:work,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",PORT:String(port),NAS_ROOTS:"",REFIND_DATA_DIR:join(work,"notes")},stdio:["ignore","ignore","pipe"]});
+let errors="";server.stderr.on("data",c=>errors+=c);
+let browser;
+try{
+  for(let i=0;i<80;i++){
+    if(server.exitCode!==null)throw Error("Test server failed: "+errors);
+    if(await fetch(url+"/api/health").then(r=>r.ok,()=>false))break;
+    await delay(100);
+  }
+  const docs=await fetch(url+"/api/items").then(r=>r.json());
+  const pdf=docs.find(d=>d.kind==="pdf"&&d.original);
+  assert(pdf,"This acceptance test requires a searchable PDF in the local library");
+  browser=await chromium.connectOverCDP(process.env.CDP_URL||"http://127.0.0.1:9333");
+  for(const [width,height] of [[1280,800],[1440,900],[1920,1080],[390,844]]){
+    const context=await browser.newContext({viewport:{width,height},locale:"ko-KR",timezoneId:"Asia/Seoul"});
+    try{
+      const p=await context.newPage(),problems=[];
+      p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
+      p.on("console",m=>{if(m.type()==="error")problems.push(m.text())});
+      await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
+      const dock=p.getByRole("navigation",{name:"작업 공간"});
+      if(width>=1000){
+        const handle=p.getByRole("separator",{name:"파일 탐색 너비"});
+        await handle.focus();await p.keyboard.press("ArrowRight");assert.equal(await handle.getAttribute("aria-valuenow"),"244");
+        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();assert.equal(await handle.count(),0);
+        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();
+      }
+      await p.getByRole("button",{name:"새 메모 탭"}).click();
+      const title="재탐색 인터뷰 · "+width+" 해상도에서 긴 한글 제목을 기록한 작업 문서";
+      await p.getByPlaceholder("제목 없음",{exact:true}).fill(title);
+      const body="## 관찰 기록\n\n프로젝트 자료를 다시 찾을 때에는 파일명보다 읽었던 문장을 먼저 떠올렸다. 다음 인터뷰에서는 당시 기억한 단서와 실제 원문을 함께 살펴본다.\n\n- [ ] 원문과 대조하기\n- [ ] 인터뷰 질문 보완하기";
+      const saved=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/")&&r.ok());
+      const editor=p.getByRole("textbox",{name:"본문 (Markdown)"});
+      await editor.fill(body);await saved;
+      const id=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
+      assert.equal((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body,body);
+      await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
+      await query.fill(pdf.title.split(/[_ .]/)[0]);
+      const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor();
+      if(width===1440)await p.screenshot({path:join(shots,"search.png")});
+      await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
+      await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
+      const bytes=await p.request.get(new URL(await frame.getAttribute("src"),url).href);
+      assert.equal((await bytes.body()).subarray(0,5).toString(),"%PDF-");
+      if(width>=1000){
+        const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
+        assert.equal(await handle.getAttribute("aria-valuenow"),"526");
+        await p.getByRole("button",{name:"탭 전체로 보기"}).click();assert(await p.locator("main").isHidden());
+        await p.getByRole("button",{name:"분할 보기"}).click();assert(await p.locator("main").isVisible());
+      }
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await p.screenshot({path:join(shots,"workspace-"+width+".png")});
+      await p.getByRole("button",{name:"돌아가기",exact:true}).click();
+      const noteTab=p.getByRole("tab",{name:title});await noteTab.click();assert.equal(await editor.inputValue(),body);
+      await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+      const cal=p.getByRole("tab",{name:"캘린더"});const tabs=()=>p.getByRole("tab").allTextContents();
+      const prev=await tabs();await cal.focus();await cal.press("Alt+ArrowLeft");assert.notDeepEqual(await tabs(),prev);
+      await cal.press("Delete");assert.equal(await cal.count(),0);
+      await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space").first().waitFor();
+      if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.screenshot({path:join(shots,"map.png")})}
+      await noteTab.click();assert.equal(await editor.inputValue(),body);
+      // one search entry: no search button in the dock
+      assert.equal(await dock.getByRole("button",{name:"검색",exact:true}).count(),0);
+      if(width>=1000){
+        const tabCount=()=>p.getByRole("tab").count();
+        const before=await tabCount();
+        // dock icons switch what the side panel shows; they never open tabs
+        await dock.getByRole("button",{name:"자료함",exact:true}).click();
+        const lib=p.getByRole("complementary",{name:"자료함"});await lib.waitFor();
+        assert.equal(await tabCount(),before);
+        // plain click in the panel shows it in the current tab; Ctrl-click opens a new one
+        await lib.getByRole("button",{name:"PDF",exact:true}).click();
+        await p.waitForFunction(()=>location.hash.includes("kind=pdf"));
+        assert.equal(await tabCount(),before);
+        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();
+        const files=p.getByRole("complementary",{name:"파일 탐색"});
+        await files.getByRole("button",{name:"프로젝트 문서",exact:true}).click({modifiers:["Control"]});
+        await p.waitForFunction(n=>document.querySelectorAll("[role=tab]").length===n,before+1);
+        // the map keeps the left side to its own list
+        await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space").first().waitFor();
+        assert.equal(await p.getByRole("separator",{name:"파일 탐색 너비"}).count(),0);
+        // the palette offers actions before anything is typed
+        await p.keyboard.press("Control+k");await p.getByRole("button",{name:"새 메모",exact:true}).waitFor();
+        await p.keyboard.press("Escape");
+        // theme lives under settings
+        await dock.getByRole("button",{name:"설정"}).click();await p.getByRole("menuitemradio",{name:"어두운 화면"}).click();
+        assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"dark");
+        if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-map.png")});
+      }
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence, tabs, search, PDF, calendar, map and console OK");
+    }finally{await context.close()}
+  }
+}finally{
+  if(browser)await browser.close();
+  if(server.exitCode===null){const ended=once(server,"exit");server.kill();await ended}
+  await rm(work,{recursive:true,force:true});
+}

@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, House, Loader2, Menu, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
+import { PanelLeftClose, Settings, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -6,6 +6,10 @@ import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type Evide
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
 import Notes, { focusNewNote, NoteHits, SidebarNotes } from "./components/Notes.tsx";
+import QuickResults from "./components/QuickResults";
+import DeskDraft from "./components/DeskDraft";
+import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
+import "./workspace.css";
 import Home from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
 import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
@@ -24,7 +28,7 @@ import { applyTheme, KIND, readTheme, type ThemePref, useMedia } from "./compone
 import SearchWorkspace from "./components/SearchWorkspace.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
-const views = ["home", "all", "folders", "projects", "notes", "calendar", "map"] as const;
+const views = ["home", "all", "folders", "projects", "notes", "calendar", "map", "activity"] as const;
 type View = (typeof views)[number];
 
 // URL hash keeps the search, filter and open item across reloads: #q=...&kind=...&open=...
@@ -175,6 +179,7 @@ export default function App() {
     setPlace(at?.place ?? null);
     setHint(at?.hint ?? null);
     setNotice(null);
+    setSourceOnly(false);
     setOpen(id);
   }, []);
   const [returning, setReturning] = useState<HTMLElement | null>(null);
@@ -327,6 +332,7 @@ export default function App() {
     const n = evidenceNotice(c, r, from);
     setPlace(p);
     setNotice(n ? { ...n, label, itemId: r.itemId, place: p } : null);
+    setSourceOnly(false);
     setOpen(r.itemId);
   }, []);
   // reload with #open=…&at=start-end&rev=…(&quote=…) → rebuild the place only where today's text still holds it
@@ -368,8 +374,15 @@ export default function App() {
     }
   }, [creating, openNote]);
   // memo and original side by side once there is room for both (narrower: the original takes the screen)
-  const wideEditor = useMedia("(min-width: 1280px)");
-  const dockOriginal = wideEditor && view === "notes" && !!noteId && !!open && !restoring;
+  const wideEditor = useMedia("(min-width: 1000px)");
+  const [lead,setLead] = useState<{id:string;query:string;place:Place|null;hint:OpenHint|null}|null>(null);
+  useEffect(()=>{if(!open)setLead(null)},[open]);
+  const [sourceOnly,setSourceOnly] = useState(false);
+  const [panelWidth,setPanelWidth] = useState(228);
+  const [sourceWidth,setSourceWidth] = useState(510);
+  const [sourceFilter,setSourceFilter] = useState("");
+  const [tagFilter,setTagFilter] = useState("");
+  const dockOriginal = wideEditor && !!open && !restoring;
   // the note's search panel stays mounted while an original is open over it, so going back keeps
   // its query, results (no reload), scroll position and the result that had focus
   const noteSearchOpen = view === "notes" && !!noteId && noteSearch;
@@ -500,7 +513,7 @@ export default function App() {
     return () => removeEventListener("keydown", k);
   }, [toggleSide]);
 
-  const shown = (items || []).filter((i) => !kind || i.kind === kind);
+  const shown = (items || []).filter(i => (!kind || i.kind === kind) && (!sourceFilter || i.where.type === sourceFilter) && (!tagFilter || i.tags.some(t => t.name === tagFilter)));
   const evidenceOf = useMemo(() => new Map(asked?.evidence.map((e) => [e.item.id, e]) ?? []), [asked]);
   const tells = useMemo(() => distinguish(items ?? []), [items]);
   /** A word-search result, opened where it matched. */
@@ -512,29 +525,13 @@ export default function App() {
   };
   const pickPlace = (p: Place) => openItem(p.itemId, { place: p });
   const counts = (items || []).reduce<Record<string, number>>((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {});
-  const isRail = rail && !drawer;
   const workspace = view === "all" && !!q && mode === "word"; // results + map + source, in one screen
   const [theme, setTheme] = useState<ThemePref>(readTheme);
-  const cycleTheme = () => {
-    const next: ThemePref = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
-    applyTheme(next);
-    setTheme(next);
-  };
-  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
-  const themeLabel = theme === "dark" ? "어두운 화면" : theme === "light" ? "밝은 화면" : "기기 설정에 맞춤";
-
-  const menuBtn = (label: string) => (
-    <button onClick={toggleSide} title={`${label} (Ctrl B)`} aria-label={label} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
-      <Menu className="h-5 w-5" />
-    </button>
-  );
-  const pick = (k: Kind | null) => {
-    closeDetail();
-    setNoteSearch(false);
-    setKind(k);
-    setView("all");
-    setDrawer(false);
-  };
+  const [section, setSection] = useState<"files" | "library">("files");
+  const [mapPanel, setMapPanel] = useState(false);
+  useEffect(() => { if (view !== "map") setMapPanel(false); }, [view]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const pickTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
   const allNotes = () => {
     closeDetail();
     setNoteSearch(false);
@@ -555,118 +552,149 @@ export default function App() {
     setKind(null);
     navigate("home");
   };
-  const brand = (className: string) => (
-    <a href="/" aria-label="ReFind 홈" className={className} onClick={(event) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      openHome();
-    }}>ReFind</a>
-  );
-  const section = (label: string) =>
-    isRail ? <div className="my-2 h-px w-6 bg-border" /> : <div className="px-2 pb-1 pt-5 text-xs font-medium text-muted-foreground">{label}</div>;
-  const navBtn = (on: boolean, label: string, Icon: typeof Search, onClick: () => void, extra?: React.ReactNode) =>
-    isRail ? (
-      <button key={label} onClick={onClick} title={label} aria-label={label} className={`grid h-10 w-10 place-items-center rounded-md ${on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent"}`}>
-        <Icon className="h-5 w-5" />
-      </button>
-    ) : (
-      <button key={label} onClick={onClick} className={`flex h-8 w-full items-center gap-2.5 rounded px-2 text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-        <Icon className="h-4 w-4 shrink-0" />
-        <span className="flex-1 text-left">{label}</span>
-        {extra}
-      </button>
-    );
-
+  const [tabs, setTabs] = useState<DeskTab[]>([]);
+  // A plain click in the side panel shows the thing in the current tab (like Obsidian/VS Code preview);
+  // Ctrl/⌘-click opens a new tab. The panel records the key of the tab to replace just before navigating.
+  const replaceFrom = useRef<string | null>(null);
+  const newTabClick = useRef(false);
+  const [sourceNames, setSourceNames] = useState<Record<string,{title:string;kind:Kind}>>({});
+  const identify = useCallback((id:string,title:string,kind:Kind) => {
+    setSourceNames(prev => prev[id]?.title === title && prev[id]?.kind === kind ? prev : {...prev,[id]:{title,kind}});
+  },[]);
+  const tabKey = open ? "source:"+open : view === "notes" && noteId ? "note:"+noteId : view === "all" && q ? "query:"+mode+":"+q : view;
+  const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : view === "all" && q ? q : viewNames[view];
+  const snapshot = {view,day,mode,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
+  const historyByTab = useRef(new Map<string, typeof snapshot>());
+  useLayoutEffect(() => {historyByTab.current.set(tabKey,snapshot);});
+  useLayoutEffect(() => {
+    const row:DeskTab={key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined};
+    const replacing=replaceFrom.current;
+    setTabs(prev => {
+      const old=prev.find(t=>t.key===tabKey);
+      if (!old && replacing && replacing!==tabKey && prev.some(t=>t.key===replacing)) {
+        historyByTab.current.delete(replacing);
+        return prev.map(t=>t.key===replacing?row:t);
+      }
+      if (!old) return [...prev,row];
+      if(old.label===label && old.kind===row.kind && old.note===noteId && old.view===view)return prev;
+      return prev.map(t=>t.key===tabKey?row:t);
+    });
+  },[tabKey,label,view,noteId,open,sourceNames]);
+  const selectTab = (key:string) => {
+    const t=historyByTab.current.get(key);
+    if(!t || key===tabKey)return;
+    pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(t.view);setDay(t.day);setMode(t.mode);
+    setPlace(t.place);setMapFocus(t.mapFocus);setLoc(t.loc);setQ(t.q);setInput(t.q);setKind(t.kind);setOpen(t.open);
+    setNoteId(t.noteId);setHint(t.hint);setNotice(t.notice);setNoteSearch(t.noteSearch);setSourceOnly(t.sourceOnly);setLead(t.lead);
+    setSourceFilter(t.sourceFilter);setTagFilter(t.tagFilter);
+  };
+  const attachTab=(key:string)=>{
+    const target=historyByTab.current.get(key);
+    if(!target?.open||target.open===open)return;
+    if(open)setLead({id:open,query:hint?.query??hl,place,hint});
+    openItem(target.open,{place:target.place,hint:target.hint});
+  };
+  const closeTab=(key:string)=>{
+    const index=tabs.findIndex(t=>t.key===key);
+    const remaining=tabs.filter(t=>t.key!==key);
+    if(key===tabKey){
+      const next=remaining[Math.max(0,index-1)];
+      if(next)selectTab(next.key);
+      else if(key==="home")return;
+      else openHome();
+    }
+    historyByTab.current.delete(key);
+    setTabs(remaining);
+  };
+  const reorder=(from:string,to:string)=>{
+    if(from===to)return;
+    setTabs(old=>{
+      const item=old.find(t=>t.key===from),index=old.findIndex(t=>t.key===to);
+      if(!item || index<0)return old;
+      const next=old.filter(t=>t!==item);next.splice(index,0,item);return next;
+    });
+  };
+  const dockButton=(name:string,Icon:typeof Search,action:()=>void,active=false)=><button type="button" title={name} aria-label={name} aria-pressed={active} onClick={action}><Icon size={21} strokeWidth={1.65}/></button>;
+  const filters=<div className="desk-filters"><select aria-label="자료 출처" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}>
+    <option value="">모든 출처</option><option value="stored">저장한 자료</option><option value="web">웹</option><option value="nas">NAS</option>
+    </select><select aria-label="자료 태그" value={tagFilter} onChange={e=>setTagFilter(e.target.value)}><option value="">모든 태그</option>
+    {[...new Set([...(items||[]).flatMap(i=>i.tags.map(t=>t.name)),...(tagFilter?[tagFilter]:[])])].sort().map(t=><option key={t}>{t}</option>)}</select></div>;
+  const fromPanel=(go:()=>void)=>{
+    if(!newTabClick.current){replaceFrom.current=tabKey;setTimeout(()=>{replaceFrom.current=null;},0);}
+    newTabClick.current=false;
+    go();
+  };
+  // the map has its own list on the left, so the side panel stays out of its way unless asked for
+  const panelOpen=(drawer||!rail)&&(view!=="map"||mapPanel||drawer);
+  const showPanel=(next:"files"|"library")=>{
+    if(innerWidth<768){setSection(next);setDrawer(d=>!(d&&section===next));return;}
+    if(panelOpen&&section===next){if(view==="map")setMapPanel(false);else toggleSide();return;}
+    setSection(next);
+    if(rail)toggleSide();
+    if(view==="map")setMapPanel(true);
+  };
+  const tags=[...new Set([...(items||[]).flatMap(i=>i.tags.map(t=>t.name)),...(tagFilter?[tagFilter]:[])])].sort();
+  const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>fromPanel(()=>{
+    setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
+  });
   return (
-    <div className="flex h-full">
-      {drawer && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
-      <aside
-        className={`${drawer ? "fixed inset-y-0 left-0 z-40 flex w-72 shadow-xl" : "hidden md:flex"} ${isRail ? "w-[60px]" : drawer ? "" : "w-60"} shrink-0 flex-col border-r border-border bg-page`}
-      >
-        <div className="flex h-12 shrink-0 items-center gap-1 px-2">
-          {menuBtn(isRail ? "메뉴 펼치기" : "메뉴 접기")}
-          {!isRail && brand("rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
+    <div className="desk-shell flex h-full">
+      <nav className="desk-dock" aria-label="작업 공간">
+        <a href="/" aria-label="ReFind 홈" title="작성 데스크" onClick={e=>{if(!e.ctrlKey&&!e.metaKey){e.preventDefault();openHome();}}}>R<span>.</span></a>
+        {/* above the line: what the side panel shows. below it: views that live in one tab each */}
+        {dockButton("파일 탐색",Files,()=>showPanel("files"),panelOpen&&section==="files")}
+        {dockButton("자료함",Layers,()=>showPanel("library"),panelOpen&&section==="library")}
+        <i className="desk-dock-rule" aria-hidden/>
+        {dockButton("캘린더",CalendarDays,()=>navigate("calendar"),view==="calendar")}
+        {dockButton("3D 자료 지도",Orbit,()=>{setMapFocus(null);navigate("map");},view==="map")}
+        <div className="desk-dock-bottom"/>
+        <div className="relative">
+          <button type="button" title="설정" aria-label="설정" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(o=>!o)}><Settings size={21} strokeWidth={1.65}/></button>
+          {settingsOpen && <div className="desk-menu" role="menu" aria-label="설정" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setSettingsOpen(false);}}}>
+            <p>화면 색</p>
+            {([["system","기기 설정에 맞춤",Monitor],["light","밝은 화면",Sun],["dark","어두운 화면",Moon]] as const).map(([v,l,I])=>
+              <button key={v} role="menuitemradio" aria-checked={theme===v} onClick={()=>{pickTheme(v);setSettingsOpen(false);}}><I size={15}/>{l}</button>)}
+          </div>}
         </div>
-        <nav className={`scroll-thin flex-1 overflow-auto pb-4 ${isRail ? "flex flex-col items-center gap-1 px-2" : "px-2"}`}>
-          {navBtn(view === "home", "홈", House, openHome)}
-          {navBtn(false, "검색", Search, () => { setSearching(true); setDrawer(false); }, <kbd className="hidden text-xs text-muted-foreground md:inline">Ctrl K</kbd>)}
-          {navBtn(false, "자료 넣기", Plus, () => { setAdding(true); setDrawer(false); })}
-          {section("자료")}
-          {navBtn(view === "folders", "폴더", FolderTree, () => navigate("folders"))}
-          {navBtn(view === "projects", "프로젝트 문서", BookOpen, () => navigate("projects"))}
-          {navBtn(view === "calendar", "캘린더", CalendarDays, () => navigate("calendar"))}
-          {section("도구")}
-          {navBtn(view === "map", "3D 자료 지도", Orbit, () => {
-            setMapFocus(null);
-            navigate("map");
-          })}
-          {isRail ? (
-            <>
-              <div className="my-2 h-px w-6 bg-border" />
-              {navBtn(view === "notes", "메모", NotebookPen, allNotes)}
-            </>
-          ) : (
-            <>
-              <div className="group/m flex items-center pt-5">
-                <button onClick={allNotes} title="모든 메모" className={`flex h-6 flex-1 items-center rounded px-2 text-left text-xs font-medium ${view === "notes" && !noteId ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>메모</button>
-                <button onClick={() => void newNote()} disabled={creating} title="새 메모" aria-label="새 메모" className="grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <SidebarNotes activeId={view === "notes" ? noteId : null} onPick={openNote} />
-            </>
-          )}
-        </nav>
-        <div className={`space-y-1 border-t border-border ${isRail ? "p-2" : "p-3"}`}>
-          {nas?.configured && (
-            <button
-              onClick={() => {
-                setView("folders");
-                setDrawer(false);
-              }}
-              title={nas.roots.every((r) => r.online) ? "NAS 연결됨" : "NAS 연결 끊김"}
-              className={`flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left hover:bg-accent ${isRail ? "justify-center" : ""}`}
-            >
-              <HardDrive className="h-4 w-4 text-muted-foreground" />
-              {!isRail && (
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium">NAS · {nas.roots.map((r) => r.name).join(", ")}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {nas.working ? `읽는 중 ${nas.working.done}/${nas.working.total}` : `${nas.roots.reduce((a, r) => a + r.indexed, 0).toLocaleString()}개 · 읽기 전용`}
-                  </span>
-                </span>
-              )}
-              <span className={`h-2 w-2 rounded-full ${nas.roots.every((r) => r.online) ? "bg-ok" : "bg-bad"}`} />
-            </button>
-          )}
-          <button onClick={cycleTheme} title={`화면 색: ${themeLabel} (눌러서 바꾸기)`} aria-label={`화면 색: ${themeLabel}. 눌러서 바꾸기`} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-muted-foreground hover:bg-accent hover:text-foreground ${isRail ? "justify-center" : ""}`}>
-            <ThemeIcon className="h-4 w-4" />
-            {!isRail && <span className="flex-1 text-xs font-medium">{themeLabel}</span>}
-          </button>
-          <div title={health?.karakeep ? "자료 저장소(Karakeep) 연결됨" : "자료 저장소(Karakeep) 연결 안 됨"} className={`flex items-center gap-2.5 rounded-md px-2 py-2 ${isRail ? "justify-center" : ""}`}>
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-            {!isRail && (
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs font-medium">저장소</span>
-                <span className="block text-xs text-muted-foreground">{health ? (health.karakeep ? "연결됨" : "연결 안 됨") : "확인 중"}</span>
-              </span>
-            )}
-            <span className={`h-2 w-2 rounded-full ${health?.karakeep ? "bg-ok" : "bg-bad"}`} />
-          </div>
+      </nav>
+      {settingsOpen && <button className="desk-menu-scrim" aria-label="설정 닫기" tabIndex={-1} onClick={()=>setSettingsOpen(false)}/>}
+      {drawer && <button className="desk-scrim" aria-label="파일 탐색 닫기" onClick={()=>setDrawer(false)}/>}
+      {panelOpen && <aside className={"desk-explorer"+(drawer?" drawer":"")} style={{width:panelWidth}} aria-label={section==="files"?"파일 탐색":"자료함"}
+        onPointerDownCapture={e=>{newTabClick.current=e.ctrlKey||e.metaKey;}} onKeyDownCapture={e=>{if(e.key==="Enter")newTabClick.current=e.ctrlKey||e.metaKey;}}>
+        <div className="desk-panel-head"><b>{section==="files"?"파일 탐색":"자료함"}</b>
+          <span className="flex items-center gap-1">
+            {section==="library" && <button title="자료 넣기" aria-label="자료 넣기" onClick={()=>setAdding(true)}><Plus size={16}/></button>}
+            <button title="패널 접기 (Ctrl B)" aria-label="패널 접기" onClick={()=>{if(view==="map")setMapPanel(false);else toggleSide();}}><PanelLeftClose size={16}/></button>
+          </span></div>
+        <div className="desk-explorer-scroll">
+        {section==="files" ? <>
+          <h2>보관 위치</h2>
+          <button aria-current={view==="folders"||undefined} onClick={()=>fromPanel(()=>navigate("folders"))}><FolderTree/>NAS 폴더</button>
+          <button aria-current={view==="projects"||undefined} onClick={()=>fromPanel(()=>navigate("projects"))}><BookOpen/>프로젝트 문서</button>
+          <button aria-current={view==="activity"||undefined} onClick={()=>fromPanel(()=>navigate("activity"))}><History/>최근 활동과 할 일</button>
+          <div className="desk-explorer-title"><button onClick={()=>fromPanel(allNotes)}>내 메모</button><button aria-label="새 메모" title="새 메모" onClick={()=>void newNote()} disabled={creating}><Plus size={15}/></button></div>
+          <SidebarNotes activeId={view==="notes"?noteId:null} onPick={id=>fromPanel(()=>openNote(id))}/>
+        </> : <>
+          <button aria-current={view==="all"&&!q&&!kind&&!sourceFilter&&!tagFilter||undefined} onClick={()=>showLibrary({})}><Layers/>전체 자료</button>
+          <h2>종류</h2>
+          {Object.entries(KIND).map(([k,v])=><button key={k} aria-current={view==="all"&&kind===k||undefined} onClick={()=>showLibrary({kind:k as Kind})}><v.Icon/>{v.label}</button>)}
+          <h2>출처</h2>
+          {([["stored","저장한 자료",HardDrive],["web","웹에서 저장",Layers],["nas","NAS",FolderTree]] as const).map(([k,l,I])=><button key={k} aria-current={view==="all"&&sourceFilter===k||undefined} onClick={()=>showLibrary({source:k})}><I/>{l}</button>)}
+          {tags.length>0 && <><h2>태그</h2>{tags.map(t=><button key={t} aria-current={view==="all"&&tagFilter===t||undefined} onClick={()=>showLibrary({tag:t})}><span className="desk-tag">#</span>{t}</button>)}</>}
+        </>}
         </div>
-      </aside>
-
+        <div className="desk-connections"><HardDrive size={15}/> {health ? health.karakeep ? "저장소 연결됨" : "저장소 연결 끊김" : "저장소 확인 중"}
+        {nas?.configured && <button title="NAS 색인 상태" onClick={()=>fromPanel(()=>navigate("folders"))}>NAS · {nas.roots.reduce((n,r)=>n+r.indexed,0)}개</button>}</div>
+      </aside>}
+      {panelOpen && <div className="desk-panel-handle"><Resizer label="파일 탐색 너비" min={175} max={360} value={panelWidth} change={setPanelWidth}/></div>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border bg-background px-2 md:hidden">
-          {menuBtn("메뉴 열기")}
-          {brand("shrink-0 rounded px-1 py-1 text-sm font-semibold tracking-tight hover:text-primary")}
-          <span className="flex-1" />
-          <button onClick={() => setSearching(true)} aria-label="검색" className="grid h-9 w-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"><Search className="h-5 w-5" /></button>
-        </header>
-
-        <div className="flex min-h-0 flex-1">
-        <main className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
-          {view === "folders" ? (
+        <TabStrip tabs={tabs} active={tabKey} select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} create={()=>void newNote()} search={()=>setSearching(true)}/>
+        <div className="desk-panes flex min-h-0 flex-1">
+        <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
+          {lead && open && lead.id!==open && wideEditor ? (
+            <div className="flex h-full flex-col"><Detail id={lead.id} key={lead.id} q={lead.query} place={lead.place} hint={lead.hint}
+              docked passive onClose={()=>setLead(null)} onOpenNote={openNote} onCompare={(a,b)=>setCompare({a,b})}/></div>
+          ) : view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
             <Notes onSearch={() => setSearching(true)} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
@@ -694,7 +722,7 @@ export default function App() {
               head={
                 <>
                   {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
-                  <NoteHits q={q} onOpen={openNote} />
+                  {filters}<NoteHits q={q} onOpen={openNote} />
                 </>
               }
             />
@@ -705,6 +733,8 @@ export default function App() {
               <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
+            <DeskDraft onNew={newNote} creating={creating} search={()=>setSearching(true)}/>
+          ) : view === "activity" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
           ) : (
           <div className={`mx-auto px-4 pb-16 pt-8 sm:px-12 sm:pt-12 ${q ? "max-w-[900px]" : "max-w-6xl"}`}>
@@ -714,7 +744,7 @@ export default function App() {
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-1.5">
             <div role="group" aria-label="종류" className="flex flex-wrap gap-1.5">
-              {([null, "image", "pdf", "text", "link"] as (Kind | null)[]).map((k) => (
+              {([null, "image", "pdf", "text", "link", "file"] as (Kind | null)[]).map((k) => (
                 <button key={k ?? "all"} onClick={() => setKind(k)} aria-pressed={kind === k} className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm ${kind === k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
                   {k ? KIND[k].label : "전체"}
                   <span className="text-xs tabular-nums opacity-70">{k ? counts[k] || 0 : (items || []).length}</span>
@@ -805,19 +835,23 @@ export default function App() {
                   {err && <p role="alert" className="text-sm text-bad">{err}</p>}
                   {!items && <p role="status" className="text-sm text-muted-foreground">검색 중…</p>}
                   {items?.length === 0 && !err && <p className="text-sm text-muted-foreground">일치하는 자료가 없어요.</p>}
-                  {items?.map(resultRow)}
+                  {filters}<select aria-label="검색 결과 종류" value={kind || ""} onChange={e=>setKind(e.target.value as Kind || null)}><option value="">모든 종류</option>{Object.entries(KIND).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select>
+                  {shown.map(resultRow)}
                 </div>
               )}
             </div>
           </section>
         )}
       {open && !restoring && (
-        <Detail
+        <div className={dockOriginal?"desk-source":"contents"} style={dockOriginal?{width:sourceOnly?"100%":`min(${sourceWidth}px, 58%)`}:undefined}>
+          {dockOriginal && !sourceOnly && <div className="desk-source-handle"><Resizer label="원문 너비" min={300} max={1000} value={sourceWidth} change={setSourceWidth} reverse/></div>}
+          {dockOriginal && <div className="desk-source-head"><span>참고 원문</span><button onClick={()=>setSourceOnly(!sourceOnly)}>{sourceOnly?<Columns2 size={14}/>:<Maximize2 size={14}/>} {sourceOnly?"분할 보기":"탭 전체로 보기"}</button></div>}
+        <Detail onIdentify={identify}
           key={open}
           id={open}
           docked={dockOriginal}
           activeNoteId={view === "notes" ? noteId : null}
-          q={hl}
+          q={hint?.query ?? hl}
           place={place}
           hint={hint}
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}
@@ -830,6 +864,7 @@ export default function App() {
           }}
           onCompare={(a, b) => setCompare({ a, b })}
         />
+        </div>
       )}
         </div>
       </div>
@@ -878,6 +913,7 @@ export default function App() {
               setSearching(false);
               closeDetail();
               setQ(query);
+              setSourceFilter("");setTagFilter("");setKind(null);
               if (view === "notes" && noteId) setNoteSearch(!!query);
               else setView("all");
             }}
@@ -933,28 +969,49 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {!input.trim() && recentOpens.length > 0 && (
-              <div className="border-t border-border px-2 pb-2 pt-2">
-                <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">최근에 연 자료</p>
-                <ul
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") { e.stopPropagation(); setSearching(false); return; }
-                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-                    e.preventDefault();
-                    const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-recent]")];
-                    const i = all.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
-                    (i < 0 ? qRef.current : all[Math.min(i, all.length - 1)])?.focus();
-                  }}
-                >
-                  {recentOpens.map((o) => (
-                    <li key={o.itemId}>
-                      <button type="button" data-recent onClick={() => { setSearching(false); openItem(o.itemId); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
-                        <History className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{o.itemTitle || "이름 없는 자료"}</span>
+            {mode==="word" && input.trim() && <QuickResults query={input.trim()} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
+            {!input.trim() && (
+              <div
+                className="border-t border-border px-2 pb-2 pt-2"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") { e.stopPropagation(); setSearching(false); return; }
+                  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                  e.preventDefault();
+                  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-recent]")];
+                  const i = all.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+                  (i < 0 ? qRef.current : all[Math.min(i, all.length - 1)])?.focus();
+                }}
+              >
+                <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">바로 하기</p>
+                <ul>
+                  {([
+                    ["새 메모", NotebookPen, () => void newNote()],
+                    ["자료 넣기", Plus, () => setAdding(true)],
+                    ["캘린더 열기", CalendarDays, () => navigate("calendar")],
+                    ["3D 자료 지도 열기", Orbit, () => { setMapFocus(null); navigate("map"); }],
+                    ["작성 데스크", Files, openHome],
+                  ] as const).map(([label, I, run]) => (
+                    <li key={label}>
+                      <button type="button" data-recent onClick={() => { setSearching(false); run(); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
+                        <I className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{label}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
+                {recentOpens.length > 0 && <>
+                  <p className="px-2 pb-1 pt-3 text-xs font-medium text-muted-foreground">최근에 연 자료</p>
+                  <ul>
+                    {recentOpens.map((o) => (
+                      <li key={o.itemId}>
+                        <button type="button" data-recent onClick={() => { setSearching(false); openItem(o.itemId); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
+                          <History className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{o.itemTitle || "이름 없는 자료"}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>}
               </div>
             )}
           </form>

@@ -30,6 +30,7 @@ export interface ViewerNotice {
 
 /** Where a word search found the item (page or line), so the viewer opens there instead of at the first match. */
 export interface OpenHint {
+  query?: string;
   page: number | null;
   line: number | null;
 }
@@ -37,6 +38,7 @@ export interface OpenHint {
 export default function Detail({
   id,
   docked = false,
+  onIdentify, passive=false,
   activeNoteId,
   q,
   place,
@@ -49,6 +51,8 @@ export default function Detail({
 }: {
   id: string;
   docked?: boolean;
+  passive?: boolean;
+  onIdentify?: (id:string,title:string,kind:ItemDetail["kind"])=>void;
   activeNoteId?: string | null;
   q: string;
   place?: Place | null;
@@ -79,7 +83,7 @@ export default function Detail({
   const wide = useMedia("(min-width: 1024px)");
   const split = wide && !docked;
   // keyboard users land on "돌아가기"; going back returns focus to the result that was opened (App)
-  useEffect(() => backRef.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {if(!passive)backRef.current?.focus({ preventScroll: true });}, [passive]);
   useEffect(() => {
     let live = true;
     setD(null);
@@ -88,6 +92,7 @@ export default function Detail({
       (x) => {
         if (!live) return;
         setD(x);
+        onIdentify?.(x.id,x.title,x.kind);
         todosApi.opened(x.id, x.title); // open history, for "what did I look at before …"
       },
       (e) => live && setErr(e.message),
@@ -95,8 +100,9 @@ export default function Detail({
     return () => {
       live = false;
     };
-  }, [id, q]);
+  }, [id, q, onIdentify]);
   useEffect(() => {
+    if(passive)return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", k);
     if (!docked) document.body.style.overflow = "hidden";
@@ -104,7 +110,7 @@ export default function Detail({
       removeEventListener("keydown", k);
       if (!docked) document.body.style.overflow = "";
     };
-  }, [onClose, docked]);
+  }, [onClose, docked, passive]);
   useEffect(() => {
     let live = true;
     locateApi.text(id).then(async (r) => {
@@ -351,14 +357,14 @@ export default function Detail({
   const hasPlace = !!(notice || stale || active || passage || (d?.kind === "pdf" && page !== null));
 
   return (
-    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "w-[min(42vw,600px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
+    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "flex-1 min-w-0" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:px-3">
         <button ref={backRef} onClick={onClose} className="inline-flex h-10 shrink-0 items-center gap-1 rounded-md pl-1.5 pr-2.5 text-sm font-medium hover:bg-accent" title="돌아가기 (Esc)">
           <ArrowLeft className="h-5 w-5" />
           돌아가기
         </button>
         <span className="line-clamp-2 min-w-0 flex-1 break-keep px-1 text-sm font-medium leading-tight [overflow-wrap:anywhere] sm:text-sm">{d?.title}</span>
-        {onMap && d && split && (
+        {onMap && d && (split || docked) && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
             <Orbit className="h-4 w-4" />
             <span>지도에서 보기</span>

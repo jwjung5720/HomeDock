@@ -10,7 +10,7 @@ async function j<T>(r: Response): Promise<T> {
 
 export const api = {
   health: () => fetch("/api/health").then((r) => j<Health>(r)),
-  items: (q: string) => fetch("/api/items?q=" + encodeURIComponent(q)).then((r) => j<Item[]>(r)),
+  items: (q: string, signal?:AbortSignal) => fetch("/api/items?q=" + encodeURIComponent(q), {signal}).then((r) => j<Item[]>(r)),
   item: (id: string, q: string) =>
     fetch(`/api/items/${id}?q=${encodeURIComponent(q)}`).then((r) => j<ItemDetail>(r)),
   jobs: () => fetch("/api/jobs").then((r) => j<Job[]>(r)),

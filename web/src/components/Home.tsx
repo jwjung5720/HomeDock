@@ -51,7 +51,7 @@ function Section({ id, title, action, children }: { id: string; title: string; a
 const linkBtn = "-my-0.5 min-h-6 py-0.5 text-sm text-muted-foreground hover:text-primary"; // 24px tall: big enough to tap (WCAG 2.5.8), same line height
 const row = "flex w-full min-w-0 items-center gap-3 rounded px-2 py-2 text-left hover:bg-accent";
 
-function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<boolean>; creating: boolean }) {
+export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<boolean>; creating: boolean }) {
   const [draft, setDraft] = useState(() => {
     try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
   });
