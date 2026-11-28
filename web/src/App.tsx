@@ -228,6 +228,11 @@ export default function App() {
   }, [compare]);
   useEffect(() => {
     const pop = () => {
+      // when Back closes one of our layers, the hashchange that may follow belongs to that, not to an address to show
+      if (ownBack.current || compareEntry.current || viewerEntry.current) {
+        popped.current = true;
+        setTimeout(() => (popped.current = false), 150); // entries with the same address fire no hashchange
+      }
       if (ownBack.current) {
         ownBack.current = false;
         hashNow.current(); // the entry we landed on may still name the closed original
@@ -242,6 +247,40 @@ export default function App() {
     };
     addEventListener("popstate", pop);
     return () => removeEventListener("popstate", pop);
+  }, []);
+  // An address typed or pasted into this tab (or a plain #link) changes only the hash; show what it names.
+  const popped = useRef(false);
+  const applyHash = useRef(() => {});
+  applyHash.current = () => {
+    if (popped.current) {
+      popped.current = false;
+      return;
+    }
+    const h = readHash();
+    setCompare(null);
+    setNoteSearch(false);
+    setSearching(false);
+    setView(h.view);
+    setDay(h.day);
+    setMode(h.mode);
+    setMapFocus(h.focus);
+    setLoc(h.loc);
+    setQ(h.q);
+    setInput(h.q);
+    setKind(h.kind);
+    if (h.note) setNoteId(h.note);
+    else setNoteIdRaw(null);
+    if (h.open && h.ref) void openRef(h.ref, "link");
+    else {
+      setPlace(null);
+      setNotice(null);
+      setOpen(h.open);
+    }
+  };
+  useEffect(() => {
+    const change = () => applyHash.current();
+    addEventListener("hashchange", change);
+    return () => removeEventListener("hashchange", change);
   }, []);
 
   /** Open a place (note evidence or an address) after checking it against the document as it is now. */

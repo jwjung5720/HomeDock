@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefO
 import { notesApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
 import type { NoteSync } from "../noteSync.ts";
-import { parseEvidenceHash, type EvidenceRef } from "../../shared/evidence.ts";
+import { type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteSummary } from "../../shared/notes.ts";
 
 const Markdown = lazy(() => import("./NoteMarkdown.tsx"));
@@ -178,11 +178,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       placeholder="내용을 적거나 / 로 서식을 선택하세요." aria-label="본문 (Markdown)" spellCheck={false}
       className={(preview ? "hidden" : "block") + " mt-5 min-h-80 w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"}/>
     {preview && <article className="rf-note-preview">
-      <Suspense fallback={<p role="status">미리보기 여는 중…</p>}><Markdown components={{
+      <Suspense fallback={<p role="status">미리보기 여는 중…</p>}><Markdown onOpenNote={onOpenNote} onOpenEvidence={onOpenEvidence} components={{
         img: ({src,alt}) => typeof src === "string" && /^\/api\/assets\/[\w-]+$/.test(src) ? <img src={src} alt={alt || "캡처"} /> : <span>{alt || "외부 이미지"}</span>,
-        a: ({href,children}) => <a href={href} onClick={e => {const ref = href?.startsWith("#") && parseEvidenceHash(href); if (ref) {e.preventDefault(); onOpenEvidence(ref);}
-          const note = href?.match(/^#view=notes&note=(n[0-9a-f]{20})$/);
-          if (note) {e.preventDefault(); onOpenNote(note[1]);}}}>{children}</a>,
         li: ({node,children,className}) => {
           const line = (node?.position?.start.line ?? 0) - 1;
           const task = lines[line]?.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)/);

@@ -885,20 +885,20 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
 
       {/* where you are: 전체 / place / document — each step goes back up to it */}
       <nav data-map-crumbs aria-label="지도 위치" className={`absolute z-10 flex items-center gap-1.5 ${embedded ? "left-3 right-3 top-3 lg:right-36" : "left-3 right-3 top-[68px] [@container(min-width:1000px)]:left-[374px] [@container(min-width:1000px)]:top-3 [@container(min-width:1280px)]:left-[414px]"} ${!embedded && active ? "[@container(min-width:1000px)]:right-[364px]" : "[@container(min-width:1000px)]:right-3"}`}>
-        <button type="button" className={`${crumbChip} shrink-0`} aria-current={!group && !active ? "location" : undefined} onClick={() => { setSuggest(false); viewport.current?.group(null); }}>전체 자료</button>
+        <button type="button" className={`${crumbChip} shrink-0 ${group || active ? "[@container(max-width:520px)]:hidden" : ""}`} aria-current={!group && !active ? "location" : undefined} onClick={() => { setSuggest(false); viewport.current?.group(null); }}>전체 자료</button>
         {group && <>
-          <span aria-hidden className="text-[var(--s-dim)]">/</span>
-          <button type="button" className={crumbChip} title={group} aria-current={!active ? "location" : undefined} onClick={() => viewport.current?.node(null)}>{group}</button>
+          <span aria-hidden className="text-[var(--s-dim)] [@container(max-width:520px)]:hidden">/</span>
+          <button type="button" className={`${crumbChip} ${active ? "[@container(max-width:520px)]:hidden" : ""}`} title={group} aria-current={!active ? "location" : undefined} onClick={() => viewport.current?.node(null)}>{group}</button>
         </>}
         {active && <>
-          <span aria-hidden className="text-[var(--s-dim)]">/</span>
+          <span aria-hidden className="text-[var(--s-dim)] [@container(max-width:520px)]:hidden">/</span>
           <span className={`${crumbChip} text-[var(--s-text)]`} title={active.title} aria-current="location">{active.title}</span>
         </>}
       </nav>
 
       {/* bottom left: how to use it, and what the colours mean */}
-      <div id="map-legend" className={`${legend ? "flex" : "hidden"} absolute bottom-16 left-3 right-3 z-10 flex-col gap-1.5 text-[11px] text-[var(--s-muted)] sm:bottom-4 sm:right-auto sm:flex ${embedded ? "" : "[@container(min-width:1000px)]:left-[374px] [@container(min-width:1280px)]:left-[414px]"}`} aria-label="범례" style={!embedded && active ? { maxWidth: "min(420px, max(220px, calc(100% - 760px)))" } : undefined}>
-        <p id="map-keys" className={`text-[var(--s-dim)] ${!embedded && active ? "[@container(min-width:1000px)]:sr-only" : ""}`}>드래그로 회전 · 휠로 확대 · 점을 눌러 연결 탐색 · Esc 한 단계 위로<span className="sr-only"> · 키보드: + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
+      <div id="map-legend" className={`${legend ? "flex" : "hidden"} absolute bottom-16 left-3 right-3 z-10 flex-col gap-1.5 text-[11px] text-[var(--s-muted)] sm:bottom-4 sm:right-auto sm:flex [@container(max-width:520px)]:!bottom-16 [@container(max-width:520px)]:!right-3 ${embedded ? "" : "[@container(min-width:1000px)]:left-[374px] [@container(min-width:1280px)]:left-[414px]"}`} aria-label="범례" style={!embedded && active ? { maxWidth: "min(420px, max(220px, calc(100% - 760px)))" } : undefined}>
+        <p id="map-keys" className={`text-[var(--s-dim)] [@container(max-width:520px)]:sr-only ${!embedded && active ? "[@container(min-width:1000px)]:sr-only" : ""}`}>드래그로 회전 · 휠로 확대 · 점을 눌러 연결 탐색 · Esc 한 단계 위로<span className="sr-only"> · 키보드: + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {kinds.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: SPACE_KIND[k] }} />{kindName(k)} <span className="tabular-nums text-[var(--s-dim)]">{kindCounts[k]}</span></span>)}
           <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={SPACE.mint} strokeWidth="1.6" /></svg>메모 근거</span>

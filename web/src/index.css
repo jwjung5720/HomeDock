@@ -54,7 +54,8 @@ kbd{font-family:inherit}
 .rf-note-preview ul { list-style: disc; }
 .rf-note-preview ol { list-style: decimal; }
 .rf-note-preview .task-list-item { list-style: none; }
-.rf-note-preview blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: 1rem; margin: 1rem 0; }
-.rf-note-preview pre { overflow-x: auto; padding: 1rem; background: var(--muted); border-radius: .5rem; }
+.rf-note-preview blockquote { border-inline-start: 3px solid hsl(var(--hl)); padding-inline-start: 1rem; margin: 1rem 0; color: hsl(var(--muted-foreground)); }
+.rf-note-preview pre { overflow-x: auto; padding: 1rem; background: hsl(var(--muted)); border-radius: .5rem; }
 .rf-note-preview img { max-height: 30rem; max-width: 100%; object-fit: contain; }
-.rf-note-preview a { color: var(--primary); text-decoration: underline; }
+.rf-note-preview a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
+.rf-note-preview :not(pre) > code { padding: .1em .35em; border-radius: .3rem; background: hsl(var(--muted)); font-size: .9em; }

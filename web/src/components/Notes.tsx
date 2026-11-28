@@ -6,6 +6,7 @@ import type { ProjectInfo } from "../../shared/projects.ts";
 import { notesApi, projectsApi } from "../api.ts";
 import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { SyncState } from "../noteSync.ts";
+import CitationContext from "./CitationContext.tsx";
 import NoteBody from "./NoteBody.tsx";
 import { Lines, LogRow, type View as LinesView } from "./Projects.tsx";
 
@@ -317,6 +318,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
 
+  const [readsOpen, setReadsOpen] = useState(false);
   // grow the body with its text (keeping the scroll position of the editor)
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -450,9 +452,9 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
 
         <div className="mt-8 space-y-5 border-t border-border pt-5">
           {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} />}
-          <details>
+          <details onToggle={e => setReadsOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
-            <div className="pt-4"><ReadsPanel id={id} title={noteTitle(d.title)} /></div>
+            <div className="pt-4">{readsOpen && <ReadsPanel id={id} title={noteTitle(d.title)} />}</div>
           </details>
         </div>
       </div>
@@ -491,6 +493,7 @@ function Conflict({ st, onMine, onTheirs }: { st: SyncState; onMine: () => void;
 }
 
 function EvidencePanel({ items, onOpen }: { items: ReturnType<typeof findEvidence>; onOpen: (e: EvidenceRef) => void }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <section aria-label="근거" className="min-w-0">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -504,16 +507,23 @@ function EvidencePanel({ items, onOpen }: { items: ReturnType<typeof findEvidenc
       )}
       <ul className="mt-2 space-y-2">
         {items.map((e) => (
-          <li key={e.href}>
-            <button onClick={() => onOpen(e)} className="group block w-full rounded-lg border border-border bg-card p-3 text-left hover:bg-accent/50">
+          <li key={e.href} className="rounded-lg border border-border bg-card">
+            <button onClick={() => onOpen(e)} className="group block w-full rounded-t-lg p-3 pb-2 text-left hover:bg-accent/50">
               <div className="flex items-center gap-1.5 text-xs font-medium">
                 <FileSearch className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{e.label}</span>
                 <span className="shrink-0 text-xs font-normal text-muted-foreground group-hover:text-foreground">원문 열기</span>
               </div>
               {e.quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-hl pl-2 text-sm leading-5 text-muted-foreground">{e.quote.replace(/\s+/g, " ")}</p>}
-              <p className="mt-1 font-mono text-xs text-muted-foreground">본문 {e.line}줄</p>
             </button>
+            <div className="flex items-center justify-between gap-2 px-3 pb-2">
+              <span className="font-mono text-xs text-muted-foreground">본문 {e.line}줄</span>
+              <button type="button" aria-expanded={expanded === e.href} className="-mr-2 min-h-8 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                onClick={() => setExpanded(current => current === e.href ? null : e.href)}>
+                {expanded === e.href ? "문맥 접기" : "문맥 보기"}
+              </button>
+            </div>
+            {expanded === e.href && <div className="px-3 pb-3"><CitationContext citation={e}/></div>}
           </li>
         ))}
       </ul>

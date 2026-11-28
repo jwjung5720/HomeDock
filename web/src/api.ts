@@ -63,7 +63,7 @@ export const askApi = (q: string, generate = false) => (
 export const locateApi = {
   find: (q: string, cursor: string | null = null, signal?: AbortSignal) =>
     fetch("/api/locate?q=" + encodeURIComponent(q) + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { signal }).then((r) => j<LocateResponse>(r)),
-  text: (id: string) => fetch(`/api/text/${id}`).then((r) => j<{ text: string | null; revision: string }>(r)),
+  text: (id: string, signal?: AbortSignal) => fetch(`/api/text/${id}`, { signal }).then((r) => j<{ text: string | null; revision: string }>(r)),
   save: (m: { itemId: string; start: number; end: number; quote: string; prefix: string; suffix: string }) => send("POST", "/api/marks", m).then((r) => j<{ id: number }>(r)),
   marks: (itemId: string) => fetch("/api/marks?itemId=" + encodeURIComponent(itemId)).then((r) => j<SavedMark[]>(r)),
   changes: () => fetch("/api/marks/changes").then((r) => j<MarkChange[]>(r)),
