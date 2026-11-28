@@ -23,13 +23,15 @@ export default function Home({ onNew, onOpenNote, onOpenItem, onCalendar, onNote
   const d = new Date(now);
   const today = isoDay(d);
   return (
-    <div className="mx-auto max-w-[960px] px-4 pb-20 pt-10 sm:px-12 sm:pt-16">
-      <p className="text-sm text-muted-foreground">홈</p>
-      <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</h1>
+    <div className="mx-auto max-w-[1040px] px-5 pb-20 pt-7 sm:px-10 sm:pt-12">
+      <header className="flex items-baseline justify-between gap-3">
+        <h1 className="text-[1.75rem] font-bold tracking-tight sm:text-4xl"><label htmlFor="home-note">빠른 메모</label></h1>
+        <time dateTime={today} className="text-sm text-muted-foreground">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</time>
+      </header>
       <QuickNote onNew={onNew} creating={creating} />
-      <div className="mt-12 grid gap-12 lg:grid-cols-2">
-        <TodayTodos today={today} onCalendar={onCalendar} />
+      <div className="mt-9 grid gap-9 sm:mt-12 lg:grid-cols-[minmax(0,2fr)_minmax(13rem,1fr)] lg:gap-12">
         <Recent now={now} onOpenNote={onOpenNote} onOpenItem={onOpenItem} onNotes={onNotes} />
+        <TodayTodos today={today} onCalendar={onCalendar} />
       </div>
     </div>
   );
@@ -70,8 +72,9 @@ function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<bool
     if (await onNew(draft)) edit("");
   };
   return (
-    <form className="mt-8 rounded-lg border border-border bg-card focus-within:border-primary/60" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="mt-4 border-y border-border bg-page px-1 py-1 focus-within:border-primary focus-within:bg-card sm:px-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <textarea
+        id="home-note"
         ref={input}
         onPaste={async e => {
           const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/"));
@@ -105,13 +108,13 @@ function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<bool
             void submit();
           }
         }}
-        className="block min-h-24 w-full resize-y bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground"
+        className="block min-h-28 w-full resize-y bg-transparent px-4 py-3 text-base leading-7 caret-primary outline-none placeholder:text-muted-foreground"
       />
       {pasteError && <p role="alert" className="px-4 text-xs text-bad">{pasteError}</p>}
       {pasting && <p role="status" className="px-4 text-xs">캡처 저장 중…</p>}
       <div className="flex items-center justify-end gap-3 px-3 pb-3">
         <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
-        <button disabled={creating || pasting || !draft.trim()} className="inline-flex h-8 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40">
+        <button disabled={creating || pasting || !draft.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground">
           {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장
         </button>
       </div>
@@ -170,7 +173,7 @@ function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => vo
   );
 }
 
-type Entry = { key: string; at: string; title: string; note: boolean; open: () => void };
+type Entry = { key: string; at: string; title: string; detail: string; note: boolean; open: () => void };
 /** an opened item only has its title: guess the icon from the file extension */
 const iconFor = (title: string) =>
   /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i.test(title) ? ImageIcon
@@ -184,24 +187,31 @@ function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenN
   const [opened, setOpened] = useState<OpenedItem[] | null>(null);
   useEffect(() => void todosApi.recent().then(setOpened, () => setOpened([])), []);
   const entries: Entry[] = [
-    ...(list ?? []).map((n) => ({ key: "n" + n.id, at: n.updatedAt, title: n.title.trim() || n.snippet?.text.trim() || "제목 없는 메모", note: true, open: () => onOpenNote(n.id) })),
-    ...(opened ?? []).map((o) => ({ key: "i" + o.itemId, at: o.lastOpened, title: o.itemTitle || "이름 없는 자료", note: false, open: () => onOpenItem(o.itemId) })),
+    ...(list ?? []).map((n) => {
+      const preview = n.snippet?.text.trim() || "";
+      const title = n.title.trim() || preview || "제목 없는 메모";
+      return { key: "n" + n.id, at: n.updatedAt, title, detail: preview && preview !== title ? preview : "메모", note: true, open: () => onOpenNote(n.id) };
+    }),
+    ...(opened ?? []).map((o) => ({ key: "i" + o.itemId, at: o.lastOpened, title: o.itemTitle || "이름 없는 자료", detail: o.itemTitle?.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "자료", note: false, open: () => onOpenItem(o.itemId) })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
   return (
-    <Section id="home-recent" title="최근에 연 것" action={<button onClick={onNotes} className={linkBtn}>메모 모두 보기</button>}>
+    <Section id="home-recent" title="최근 작업" action={<button onClick={onNotes} className={linkBtn}>메모 모두 보기</button>}>
       {err && <p role="alert" className="mt-3 text-sm text-bad">최근 메모를 불러오지 못했어요.</p>}
       {(!list || !opened) && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
       {list && opened && !entries.length && <p className="px-2 pt-2 text-sm text-muted-foreground">아직 쓰거나 연 것이 없어요.</p>}
       <ul className="mt-1">
         {entries.map((e) => (
-          <li key={e.key}>
-            <button onClick={e.open} className={row}>
+          <li key={e.key} className="border-b border-border/70 last:border-0">
+            <button onClick={e.open} className={`${row} min-h-16`}>
               {(() => {
                 const I = e.note ? NotebookPen : iconFor(e.title);
                 return <I className="h-4 w-4 shrink-0 text-muted-foreground" />;
               })()}
-              <span className="min-w-0 flex-1 truncate text-base">{e.title}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{e.note ? "메모 · " : ""}{ago(e.at, now)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base font-medium">{e.title}</span>
+                <span className="mt-0.5 block truncate text-sm text-muted-foreground">{e.detail}</span>
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{ago(e.at, now)}</span>
             </button>
           </li>
         ))}
