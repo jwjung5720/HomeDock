@@ -1,6 +1,7 @@
 import { Check, FileText, Globe, Image as ImageIcon, Loader2, NotebookPen, NotebookText, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { OpenedItem, Todo } from "../../shared/types.ts";
+import { captureMarkdown } from "../noteCapture.ts";
 import { todosApi } from "../api.ts";
 import { ago } from "../notesClient.ts";
 import { isoDay } from "./Calendar.tsx";
@@ -52,7 +53,12 @@ function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<bool
   const [draft, setDraft] = useState(() => {
     try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
   });
+  const input = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef(draft);
+  const [pasting, setPasting] = useState(false);
+  const [pasteError, setPasteError] = useState("");
   const edit = (value: string) => {
+    latest.current = value;
     setDraft(value);
     try {
       if (value) sessionStorage.setItem(draftKey, value);
@@ -60,12 +66,34 @@ function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<bool
     } catch {}
   };
   const submit = async () => {
-    if (!draft.trim() || creating) return;
+    if (!draft.trim() || creating || pasting) return;
     if (await onNew(draft)) edit("");
   };
   return (
     <form className="mt-8 rounded-lg border border-border bg-card focus-within:border-primary/60" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <textarea
+        ref={input}
+        onPaste={async e => {
+          const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/"));
+          if (!images.length) return;
+          e.preventDefault();
+          if (pasting) return;
+          setPasting(true);
+          setPasteError("");
+          let at = e.currentTarget.selectionEnd;
+          let before = latest.current;
+          try {
+            for (const file of images) {
+              const md = await captureMarkdown(file);
+              if (latest.current !== before) at = input.current?.selectionEnd ?? latest.current.length;
+              before = latest.current.slice(0, at) + md + latest.current.slice(at);
+              edit(before);
+              at += md.length;
+              requestAnimationFrame(() => input.current?.setSelectionRange(at, at));
+            }
+          } catch (err) { setPasteError((err as Error).message); }
+          finally { setPasting(false); }
+        }}
         aria-label="빠른 메모"
         placeholder="떠오른 것을 바로 적어 두세요"
         value={draft}
@@ -79,9 +107,11 @@ function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<bool
         }}
         className="block min-h-24 w-full resize-y bg-transparent px-4 py-3 text-base outline-none placeholder:text-muted-foreground"
       />
+      {pasteError && <p role="alert" className="px-4 text-xs text-bad">{pasteError}</p>}
+      {pasting && <p role="status" className="px-4 text-xs">캡처 저장 중…</p>}
       <div className="flex items-center justify-end gap-3 px-3 pb-3">
         <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
-        <button disabled={creating || !draft.trim()} className="inline-flex h-8 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40">
+        <button disabled={creating || pasting || !draft.trim()} className="inline-flex h-8 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40">
           {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장
         </button>
       </div>

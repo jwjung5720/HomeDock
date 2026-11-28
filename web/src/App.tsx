@@ -604,7 +604,7 @@ export default function App() {
           {view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
-            <Notes noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
+            <Notes onSearch={() => setSearching(true)} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects />
           ) : view === "all" && q && mode === "sentence" ? (

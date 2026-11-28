@@ -6,6 +6,7 @@ import type { ProjectInfo } from "../../shared/projects.ts";
 import { notesApi, projectsApi } from "../api.ts";
 import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { SyncState } from "../noteSync.ts";
+import NoteBody from "./NoteBody.tsx";
 import { Lines, LogRow, type View as LinesView } from "./Projects.tsx";
 
 /** a note made a moment ago: its title gets the focus once it is shown */
@@ -154,8 +155,9 @@ export default function Notes({
   setNoteId,
   onNew,
   creating,
-  onOpenEvidence,
+  onOpenEvidence, onSearch,
 }: {
+  onSearch: () => void;
   noteId: string | null;
   setNoteId: (id: string | null) => void;
   onNew: () => void;
@@ -178,6 +180,8 @@ export default function Notes({
     return (
       <section aria-label="메모 편집" className="flex h-full min-w-0 flex-col bg-background">
         <Editor
+          onOpenNote={setNoteId}
+          onSearch={onSearch}
           key={noteId}
           id={noteId}
           projects={projects}
@@ -305,7 +309,7 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   );
 }
 
-function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: string; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void }) {
+function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -326,7 +330,10 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
   useEffect(() => {
     if (ready && focusTitleOf === id) {
       focusTitleOf = null;
-      titleRef.current?.focus();
+      if (d?.body) {
+        bodyRef.current?.focus();
+        bodyRef.current?.setSelectionRange(d.body.length, d.body.length);
+      } else titleRef.current?.focus();
     }
   }, [ready, id]);
 
@@ -433,15 +440,7 @@ function Editor({ id, projects, onBack, onDeleted, onOpenEvidence }: { id: strin
           {st.note && <span title={new Date(st.note.updatedAt).toLocaleString("ko-KR")}>수정 {ago(st.note.updatedAt, now)}</span>}
           {evidence.length > 0 && <span>근거 {evidence.length}개</span>}
         </div>
-        <textarea
-          ref={bodyRef}
-          value={d.body}
-          onChange={(e) => sync?.edit({ body: e.target.value })}
-          placeholder="이 메모에 남길 내용을 적으세요."
-          aria-label="본문 (Markdown)"
-          spellCheck={false}
-          className="mt-6 block w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"
-        />
+        {sync && <NoteBody onOpenNote={onOpenNote} body={d.body} sync={sync} input={bodyRef} onSearch={onSearch} onOpenEvidence={onOpenEvidence} />}
         {!st.note?.mcp && st.note && (
           <p className="mt-4 flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

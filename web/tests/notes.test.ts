@@ -452,6 +452,17 @@ describe("save queue (NoteSync)", () => {
     expect(s.state.draft!.body).toBe("지금 치는 글");
   });
 
+  it("inserts evidence at the remembered cursor without dropping either side", async () => {
+    const n = (await call("POST", "/api/notes", {body: "위아래"})).body as Note;
+    const drafts = memory();
+    const first = new NoteSync(n.id, {api: httpApi, drafts});
+    first.rememberCursor(1);
+    const reopened = new NoteSync(n.id, {api: httpApi, drafts});
+    await reopened.append("> 근거", true);
+    expect(reopened.state.draft?.body).toBe("위\n> 근거\n아래");
+    expect(reopened.cursor).toBe("위\n> 근거\n".length);
+  });
+
   it("appending evidence goes through the same queue as typing", async () => {
     const n = (await call("POST", "/api/notes", { title: "근거" })).body as Note;
     const all = new NoteSyncs({ api: httpApi, drafts: memory(), delay: 1 });

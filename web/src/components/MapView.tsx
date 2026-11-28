@@ -287,8 +287,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const direction = new THREE.Vector3(0.3, 0.78, 1).normalize(); // from above at an angle: fewer lines cross
     // the part of the map not covered by the floating panels decides how far back the camera stands
     const freeAspect = () => {
-      const wide = !embedded && innerWidth >= 768;
-      const covered = wide ? (innerWidth >= 1280 ? 402 : 362) + (activeId ? 352 : 0) : 0;
+      const wide = !embedded && width >= 1000;
+      const covered = wide ? (width >= 1280 ? 402 : 362) + (activeId ? 352 : 0) : 0;
       return Math.max(0.5, (width - covered) / height);
     };
     const overviewDistance = () => span * (freeAspect() < 1 ? 2.38 : 1.95) / Math.min(1, freeAspect());
@@ -420,8 +420,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     };
     // the floating panels cover part of the map: shift the picture so its middle is the middle of what is left
     const centerOffset = () => {
-      if (embedded || innerWidth < 768) return 0; // panel sizes follow the window (Tailwind breakpoints), not the map
-      const left = innerWidth >= 1280 ? 402 : 362;
+      if (embedded || width < 1000) return 0;
+      const left = width >= 1280 ? 402 : 362;
       const right = activeId ? 352 : 0;
       return (left - right) / 2;
     };
@@ -508,8 +508,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     };
     // not under the floating panels either
     const inside = (p: ReturnType<typeof project>) => {
-      const wide = !embedded && innerWidth >= 768;
-      const left = wide ? (innerWidth >= 1280 ? 402 : 362) : 4;
+      const wide = !embedded && width >= 1000;
+      const left = wide ? (width >= 1280 ? 402 : 362) : 4;
       const right = wide && activeId ? 352 : 4;
       return p.visible && p.x > left && p.x < width - right && p.y > 4 && p.y < height - 4;
     };
@@ -532,29 +532,31 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         }
         return false;
       };
-      const hits = new Map<string, number>();
-      if (searchMatches) for (const id of searchMatches) { const g = byId.get(id)?.group; if (g) hits.set(g, (hits.get(g) ?? 0) + 1); }
-      const rootPoint = project(origin);
-      rootButton.hidden = !inside(rootPoint);
-      if (!rootButton.hidden) rootButton.hidden = !place(rootButton, rootPoint.x + 12, rootPoint.y - rootButton.offsetHeight / 2);
-      const ordered = [...groups.keys()].map((key, i) => ({ key, i }));
-      // the opened place first, then places with search hits, then the bigger ones
-      ordered.sort((a, b) => Number(b.key === activeGroup) - Number(a.key === activeGroup) || (hits.get(b.key) ?? 0) - (hits.get(a.key) ?? 0) || groups.get(b.key)!.count - groups.get(a.key)!.count);
-      screenHubs = [];
-      for (const { key, i } of ordered) {
-        const g = groups.get(key)!;
-        const point = project(g.center.clone().add(new THREE.Vector3(0, 0.18, 0)));
-        const b = groupButtons[i];
-        b.hidden = !inside(point);
-        if (b.hidden) continue;
-        screenHubs.push({ id: key, x: point.x, y: point.y });
-        const focused = key === activeGroup;
-        const n = hits.get(key) ?? 0;
-        chip(b, groupColorAt(i), key, n ? `${g.count} · ${n}건` : String(g.count), focused && g.count > GROUP_CAP ? `연결 많은 ${GROUP_CAP}개만 보여요` : "");
-        b.setAttribute("aria-pressed", String(focused));
-        b.style.opacity = (activeGroup && !focused) || (searchMatches && !n) ? "0.38" : "1";
-        b.hidden = !place(b, point.x + 14, point.y - b.offsetHeight / 2);
-      }
+      const placeGroups = () => {
+        const hits = new Map<string, number>();
+        if (searchMatches) for (const id of searchMatches) { const g = byId.get(id)?.group; if (g) hits.set(g, (hits.get(g) ?? 0) + 1); }
+        const rootPoint = project(origin);
+        rootButton.hidden = !inside(rootPoint);
+        if (!rootButton.hidden) rootButton.hidden = !place(rootButton, rootPoint.x + 12, rootPoint.y - rootButton.offsetHeight / 2);
+        const ordered = [...groups.keys()].map((key, i) => ({ key, i }));
+        // the opened place first, then places with search hits, then the bigger ones
+        ordered.sort((a, b) => Number(b.key === activeGroup) - Number(a.key === activeGroup) || (hits.get(b.key) ?? 0) - (hits.get(a.key) ?? 0) || groups.get(b.key)!.count - groups.get(a.key)!.count);
+        screenHubs = [];
+        for (const { key, i } of ordered) {
+          const g = groups.get(key)!;
+          const point = project(g.center.clone().add(new THREE.Vector3(0, 0.18, 0)));
+          const b = groupButtons[i];
+          b.hidden = !inside(point);
+          if (b.hidden) continue;
+          screenHubs.push({ id: key, x: point.x, y: point.y });
+          const focused = key === activeGroup;
+          const n = hits.get(key) ?? 0;
+          chip(b, groupColorAt(i), key, n ? `${g.count} · ${n}건` : String(g.count), focused && g.count > GROUP_CAP ? `연결 많은 ${GROUP_CAP}개만 보여요` : "");
+          b.setAttribute("aria-pressed", String(focused));
+          b.style.opacity = (activeGroup && !focused) || (searchMatches && !n) ? "0.38" : "1";
+          b.hidden = !place(b, point.x + 14, point.y - b.offsetHeight / 2);
+        }
+      };
       screenNodes = nodes.filter(selectable).map((node) => ({ node, ...project(positions.get(node.id)!) })).filter(inside);
       // item names only where they help: the selected one, its neighbours, the one under the pointer, a chosen place or search
       const labelsToShow = [...screenNodes];
@@ -563,7 +565,12 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         || Number(neighbors.has(b.node.id)) - Number(neighbors.has(a.node.id)));
       let i = 0;
       const maxLabels = width < 500 ? 10 : pool.length;
+      let groupsPlaced = false;
       for (const point of labelsToShow) {
+        if (!groupsPlaced && point.node.id !== activeId) {
+          placeGroups();
+          groupsPlaced = true;
+        }
         if (i >= maxLabels) break;
         const b = pool[i];
         const n = point.node;
@@ -582,6 +589,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         if (!place(b, point.x + 12, point.y - b.offsetHeight / 2)) continue;
         i++;
       }
+      if (!groupsPlaced) placeGroups();
       for (; i < pool.length; i++) pool[i].hidden = true;
     };
 
@@ -795,7 +803,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
   const search = (
     <div className="flex h-11 items-center gap-2.5 rounded-[10px] border border-[var(--s-line2)] bg-[var(--s-panel2)] px-3 focus-within:border-[var(--s-accent)] focus-within:shadow-[0_0_0_3px_#86abf414]">
       <Search className="h-4 w-4 shrink-0 text-[var(--s-dim)]" />
-      <input value={query} onChange={(e) => changeQuery(e.target.value)} onKeyDown={(e) => {
+      <input value={query} onFocus={() => setSuggest(true)} onChange={(e) => {changeQuery(e.target.value); setSuggest(true);}} onKeyDown={(e) => {
         if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) jump(matches[0]);
         if (e.key === "Escape" && query) { e.stopPropagation(); changeQuery(""); }
       }} placeholder="파일 이름, 위치로 찾기…" aria-label="지도에서 자료 찾기" className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--s-text)] outline-none placeholder:text-[var(--s-dim)]" />
@@ -807,7 +815,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
   );
   const crumbChip = "rf-chip rf-frost !shadow-none min-w-0 truncate";
   return (
-    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="rf-space relative h-full min-h-[440px] overflow-hidden">
+    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="rf-space [container-type:inline-size] relative h-full min-h-[440px] overflow-hidden">
       <p className="sr-only" aria-live="polite">{announce}</p>
       <div className="rf-grid" aria-hidden />
       <div className="rf-vignette" aria-hidden />
@@ -834,7 +842,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
 
       {/* left: search and the places / documents (full map page) */}
       {!embedded && (
-        <aside aria-label="지도 탐색" className="rf-frost absolute bottom-3 left-3 top-3 z-20 hidden w-[350px] flex-col overflow-hidden rounded-[17px] md:flex xl:w-[390px]">
+        <aside aria-label="지도 탐색" className="rf-frost absolute bottom-3 left-3 top-3 z-20 hidden w-[350px] flex-col overflow-hidden rounded-[17px] [@container(min-width:1000px)]:flex [@container(min-width:1280px)]:w-[390px]">
           <div className="border-b border-[var(--s-line)] px-5 pb-4 pt-5">
             <p className="rf-eyebrow">Knowledge / Map</p>
             <h1 className="mb-4 mt-2 text-[22px] font-semibold tracking-[-0.03em]">연결을 따라 둘러보기.</h1>
@@ -868,10 +876,15 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
           <p className="border-t border-[var(--s-line)] px-5 py-3 text-[11px] text-[var(--s-dim)]">{group ? "자료를 누르면 연결된 자료가 펼쳐져요" : "선택한 묶음을 중심으로 관계가 펼쳐져요"}</p>
         </aside>
       )}
-      {!embedded && <div className="absolute inset-x-3 top-3 z-20 md:hidden">{search}</div>}
+      {!embedded && <div className="absolute inset-x-3 top-3 z-30 [@container(min-width:1000px)]:hidden">{search}
+        {suggest && q && <div className="rf-frost mt-1 max-h-48 overflow-y-auto rounded-lg p-1">
+          {docList?.map(n => <button key={n.id} className="rf-item" onClick={() => jump(n.id)}>{n.title}</button>)}
+          {!docList?.length && <p className="p-2 text-sm">찾은 자료가 없어요.</p>}
+        </div>}
+      </div>}
 
       {/* where you are: 전체 / place / document — each step goes back up to it */}
-      <nav data-map-crumbs aria-label="지도 위치" className={`absolute z-10 flex items-center gap-1.5 ${embedded ? "left-3 right-3 top-3 lg:right-36" : "left-3 right-3 top-[68px] md:left-[374px] md:top-3 xl:left-[414px]"} ${!embedded && active ? "md:right-[364px]" : "md:right-3"}`}>
+      <nav data-map-crumbs aria-label="지도 위치" className={`absolute z-10 flex items-center gap-1.5 ${embedded ? "left-3 right-3 top-3 lg:right-36" : "left-3 right-3 top-[68px] [@container(min-width:1000px)]:left-[374px] [@container(min-width:1000px)]:top-3 [@container(min-width:1280px)]:left-[414px]"} ${!embedded && active ? "[@container(min-width:1000px)]:right-[364px]" : "[@container(min-width:1000px)]:right-3"}`}>
         <button type="button" className={`${crumbChip} shrink-0`} aria-current={!group && !active ? "location" : undefined} onClick={() => { setSuggest(false); viewport.current?.group(null); }}>전체 자료</button>
         {group && <>
           <span aria-hidden className="text-[var(--s-dim)]">/</span>
@@ -884,8 +897,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       </nav>
 
       {/* bottom left: how to use it, and what the colours mean */}
-      <div id="map-legend" className={`${legend ? "flex" : "hidden"} absolute bottom-16 left-3 right-3 z-10 flex-col gap-1.5 text-[11px] text-[var(--s-muted)] sm:bottom-4 sm:right-auto sm:flex ${embedded ? "" : "md:left-[374px] xl:left-[414px]"}`} aria-label="범례" style={!embedded && active ? { maxWidth: "min(420px, max(220px, calc(100% - 760px)))" } : undefined}>
-        <p id="map-keys" className={`text-[var(--s-dim)] ${!embedded && active ? "md:sr-only" : ""}`}>드래그로 회전 · 휠로 확대 · 점을 눌러 연결 탐색 · Esc 한 단계 위로<span className="sr-only"> · 키보드: + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
+      <div id="map-legend" className={`${legend ? "flex" : "hidden"} absolute bottom-16 left-3 right-3 z-10 flex-col gap-1.5 text-[11px] text-[var(--s-muted)] sm:bottom-4 sm:right-auto sm:flex ${embedded ? "" : "[@container(min-width:1000px)]:left-[374px] [@container(min-width:1280px)]:left-[414px]"}`} aria-label="범례" style={!embedded && active ? { maxWidth: "min(420px, max(220px, calc(100% - 760px)))" } : undefined}>
+        <p id="map-keys" className={`text-[var(--s-dim)] ${!embedded && active ? "[@container(min-width:1000px)]:sr-only" : ""}`}>드래그로 회전 · 휠로 확대 · 점을 눌러 연결 탐색 · Esc 한 단계 위로<span className="sr-only"> · 키보드: + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {kinds.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: SPACE_KIND[k] }} />{kindName(k)} <span className="tabular-nums text-[var(--s-dim)]">{kindCounts[k]}</span></span>)}
           <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={SPACE.mint} strokeWidth="1.6" /></svg>메모 근거</span>
@@ -895,7 +908,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       </div>
 
       {/* bottom right: camera */}
-      <div className={`rf-frost absolute bottom-3 z-20 flex gap-0.5 rounded-[14px] p-1 ${!embedded && active ? "right-3 md:right-[364px]" : "right-3"}`} role="group" aria-label="지도 시점 조작">
+      <div className={`rf-frost absolute bottom-3 z-20 flex gap-0.5 rounded-[14px] p-1 ${!embedded && active ? "right-3 [@container(min-width:1000px)]:right-[364px]" : "right-3"}`} role="group" aria-label="지도 시점 조작">
         <button onClick={() => viewport.current?.back()} disabled={!canGoBack} aria-label="지도 뒤로가기" title="지도 뒤로가기 · 우클릭" className="rf-icbtn"><ArrowLeft className="h-4 w-4" /></button>
         <button onClick={() => viewport.current?.zoom(0.78)} aria-label="확대" title="확대" className="rf-icbtn"><Plus className="h-4 w-4" /></button>
         <button onClick={() => viewport.current?.zoom(1.28)} aria-label="축소" title="축소" className="rf-icbtn"><Minus className="h-4 w-4" /></button>
@@ -906,7 +919,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
 
       {/* right: the chosen document (full map page; the search screen has its own panel) */}
       {active && !embedded && (
-        <aside ref={asideRef} aria-label="선택한 자료" className="rf-frost absolute inset-x-3 bottom-16 z-30 flex h-[46%] flex-col overflow-hidden rounded-[15px] md:inset-x-auto md:bottom-3 md:right-3 md:top-3 md:h-auto md:w-[340px]">
+        <aside ref={asideRef} aria-label="선택한 자료" className="rf-frost absolute inset-x-3 bottom-16 z-30 flex h-[46%] flex-col overflow-hidden rounded-[15px] [@container(min-width:1000px)]:inset-x-auto [@container(min-width:1000px)]:bottom-3 [@container(min-width:1000px)]:right-3 [@container(min-width:1000px)]:top-3 [@container(min-width:1000px)]:h-auto [@container(min-width:1000px)]:w-[340px]">
           <div className="border-b border-[var(--s-line)] px-5 pb-4 pt-5">
             <div className="flex items-start gap-2">
               <p className="rf-eyebrow min-w-0 flex-1 truncate">{kindName(active.kind)} / {active.group}</p>

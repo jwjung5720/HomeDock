@@ -149,11 +149,31 @@ export class NoteSync {
     if (status !== "conflict") this.schedule(this.deps.delay);
   }
 
+  get cursor(): number | null {
+    try {
+      const raw = this.deps.drafts?.getItem("refind-note-cursor:" + this.id);
+      return raw && /^\d+$/.test(raw) ? Number(raw) : this.lastCursor;
+    } catch { return this.lastCursor; }
+  }
+  private lastCursor: number | null = null;
+  rememberCursor(at: number) {
+    this.lastCursor = at;
+    try { this.deps.drafts?.setItem("refind-note-cursor:" + this.id, String(at)); } catch { /* storage unavailable */ }
+  }
+
   /** Add Markdown at the end of the body (evidence from a document), loading the note first if needed. */
-  async append(md: string) {
+  async append(md: string, atCursor = false) {
     await this.load();
     const d = this.state.draft;
     if (!d) throw new Error("메모가 없어요");
+    if (atCursor && this.cursor !== null) {
+      const at = Math.min(this.cursor, d.body.length);
+      const inserted = (at && d.body[at - 1] !== "\n" ? "\n" : "") + md + "\n";
+      this.rememberCursor(at + inserted.length);
+      this.edit({body: d.body.slice(0, at) + inserted + d.body.slice(at)});
+      await this.flush();
+      return;
+    }
     const body = d.body.replace(/\s+$/, "");
     this.edit({ body: (body ? body + "\n\n" : "") + md + "\n" });
     await this.flush();

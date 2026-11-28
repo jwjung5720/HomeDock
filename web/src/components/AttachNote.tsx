@@ -47,7 +47,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
         target = n.id;
       }
       const s = syncs.get(target);
-      await s.append(md);
+      await s.append(md, activeNoteId === target);
       if (s.state.status === "conflict" || s.state.status === "error" || s.state.status === "missing") throw new Error(s.state.status === "missing" ? "메모가 지워졌어요" : "붙였지만 아직 저장하지 못했어요. 메모를 열어 확인해 주세요");
       lastNote = target;
       setDone({ id: target, title: noteTitle(s.state.draft?.title ?? "") });
