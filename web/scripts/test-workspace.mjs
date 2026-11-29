@@ -255,7 +255,13 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      if(width===1920){
+        // from a memo's citations straight to the map, with the memo chosen and its sources around it
+        await p.goto(url+"/#view=notes&note="+id);await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
+        const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
+        assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
+      }
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

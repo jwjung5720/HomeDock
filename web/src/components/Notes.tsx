@@ -329,10 +329,11 @@ export default function Notes({
   setNoteId,
   onNew,
   creating,
-  onOpenEvidence, onSearch, onFindSentence,
+  onOpenEvidence, onSearch, onFindSentence, onMap,
 }: {
   onSearch: () => void;
   onFindSentence?: (text: string) => void;
+  onMap?: (noteId: string) => void;
   noteId: string | null;
   setNoteId: (id: string | null) => void;
   onNew: () => void;
@@ -370,6 +371,7 @@ export default function Notes({
           }}
           onOpenEvidence={onOpenEvidence}
           onFindSentence={onFindSentence}
+          onMap={onMap}
         />
         </fieldset>
       </section>
@@ -489,7 +491,7 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   );
 }
 
-function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void }) {
+function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence, onMap }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -636,7 +638,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
         )}
 
         <div className="mt-8 space-y-5 border-t border-border pt-5">
-          {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence}
+          {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
             onRelink={(oldHref, now) => { const body = sync?.state.draft?.body; if (sync && body !== undefined) { sync.edit({ body: relinkEvidence(body, oldHref, now) }); void sync.flush(); } }} />}
           <details onToggle={e => setReadsOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
@@ -701,7 +703,7 @@ function useEvidenceStates(items: ReturnType<typeof findEvidence>) {
   return states;
 }
 
-function EvidencePanel({ items, onOpen, onRelink, onFind }: { items: ReturnType<typeof findEvidence>; onOpen: (e: EvidenceRef) => void; onRelink: (oldHref: string, now: EvidenceRef & { page: number | null; line: number }) => void; onFind?: (text: string) => void }) {
+function EvidencePanel({ items, onOpen, onRelink, onFind, onMap }: { items: ReturnType<typeof findEvidence>; onOpen: (e: EvidenceRef) => void; onRelink: (oldHref: string, now: EvidenceRef & { page: number | null; line: number }) => void; onFind?: (text: string) => void; onMap?: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const states = useEvidenceStates(items);
   const broken = items.filter((e) => states[e.href]?.kind === "moved" || states[e.href]?.kind === "gone").length;
@@ -711,6 +713,7 @@ function EvidencePanel({ items, onOpen, onRelink, onFind }: { items: ReturnType<
         <Link2 className="h-4 w-4 text-muted-foreground" />
         근거 <span className="font-normal text-muted-foreground">{items.length}</span>
         {broken > 0 && <span className="ml-auto rounded bg-hl/30 px-1.5 py-0.5 text-xs font-medium">확인 필요 {broken}</span>}
+        {onMap && <button type="button" onClick={onMap} title="이 메모를 가운데 두고 근거로 이어진 원문들을 3D 지도에서 보기" className={`${broken > 0 ? "" : "ml-auto"} rounded px-1.5 py-0.5 text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground`}>지도에서 보기</button>}
       </h2>
       {!items.length && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
