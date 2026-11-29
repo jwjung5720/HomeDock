@@ -127,8 +127,35 @@ async function itemTitle(id: string): Promise<string> {
   if (id.startsWith("nas:")) return nas.item(id.slice(4), "")?.title ?? "NAS 파일";
   return kkJson(c, `/bookmarks/${id}?includeContent=false`).then((b) => toItem(b).title, () => "지워진 자료");
 }
+// Karakeep can be down (container stopped, laptop offline). NAS files and notes do not depend on it:
+// their text is in ReFind's own database, so search, sentence search and the map fall back to that.
+let kkDownSince = 0;
+const kkFailed = (e: unknown) => {
+  if (!kkDownSince) console.error("Karakeep에 연결하지 못해 NAS·메모만 보여 줘요:", (e as Error).message);
+  kkDownSince ||= Date.now();
+};
+const kkBack = () => { kkDownSince = 0; };
+async function kkOr<T>(work: () => Promise<T>, fallback: () => T): Promise<T> {
+  if (kkDownSince && Date.now() - kkDownSince < 15_000) return fallback(); // don't wait on a dead connection every time
+  try {
+    const r = await work();
+    kkBack();
+    return r;
+  } catch (e) {
+    if (e instanceof UserError) throw e;
+    kkFailed(e);
+    return fallback();
+  }
+}
+
 /** One page of sentence-search candidates: NAS text pieces become their file, which is read from the NAS index. */
 async function candidatePage(term: string, cursor: string | null): Promise<CandidatePage> {
+  return kkOr(() => candidatePageKk(term, cursor), () => ({
+    cands: cursor ? [] : nas.searchLocal(term, 100).map((it) => ({ id: it.id, item: it, read: () => rawText(it.id) })),
+    next: null,
+  }));
+}
+async function candidatePageKk(term: string, cursor: string | null): Promise<CandidatePage> {
   const data = await kkJson(c, `/bookmarks/search?includeContent=true&limit=100&q=${encodeURIComponent(term)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
   const chunks = nas.chunkMap(data.bookmarks.map((b: any) => b.id));
   const cands: Candidate[] = [];
@@ -141,8 +168,11 @@ async function candidatePage(term: string, cursor: string | null): Promise<Candi
   }
   return { cands, next: data.nextCursor ?? null };
 }
-/** Search Karakeep and turn NAS text pieces back into one file each. */
+/** Search Karakeep and turn NAS text pieces back into one file each (NAS only, from ReFind's copy, when Karakeep is down). */
 async function searchItems(q: string) {
+  return kkOr(() => searchItemsKk(q), () => (q ? nas.searchLocal(q, 50) : []));
+}
+async function searchItemsKk(q: string) {
   const running = jobs.running();
   const data = q
     ? await kkJson(c, `/bookmarks/search?includeContent=true&limit=100&q=${encodeURIComponent(q)}`)
@@ -191,8 +221,18 @@ async function mapData(): Promise<MapData> {
   const docs: Doc[] = [];
   const hashes = store.uploadHashes();
   let cursor: string | null = null;
+  let degraded = false;
   for (let page = 0; page < 20; page++) {
-    const data: any = await kkJson(c, `/bookmarks?includeContent=true&limit=100&sortOrder=desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    let data: any;
+    try {
+      data = await kkJson(c, `/bookmarks?includeContent=true&limit=100&sortOrder=desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      kkBack();
+    } catch (e) {
+      // Karakeep down: the map still shows NAS files and notes (not cached, so it fills in once Karakeep is back)
+      kkFailed(e);
+      degraded = true;
+      break;
+    }
     const pieces = nas.chunkMap(data.bookmarks.map((b: any) => b.id));
     for (const b of data.bookmarks) {
       if (pieces.has(b.id)) continue; // NAS text pieces: the NAS file itself is added below
@@ -217,8 +257,9 @@ async function mapData(): Promise<MapData> {
     const top = f.rel.includes("/") ? f.rel.split("/")[0] : "";
     docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group: `NAS · ${f.root}${top ? "/" + top : ""}`, where: it.where, date: it.createdAt }, text: f.text, hash: f.hash });
   }
-  mapCache = { at: Date.now(), data: buildMap(docs) };
-  return mapCache.data;
+  const built = buildMap(docs);
+  if (!degraded) mapCache = { at: Date.now(), data: built };
+  return built;
 }
 /** The map plus memos that cite something on it (memos change often, so this part is never cached). */
 function withNotes(m: MapData): MapData {

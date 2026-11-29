@@ -22,3 +22,8 @@
 .desk-tab[data-source] button:first-child{font-style:normal}
 .desk-tab[data-source][data-active=true]{border-top-color:#8a6d1f}
 .desk-cited{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;margin-left:6px;border-radius:9px;background:var(--desk-blue);color:#fff;font:700 10px/1 system-ui;flex:none}
+
+/* Karakeep unreachable: one quiet line above the work area */
+.desk-offline{flex:none;margin:0;padding:6px 16px;font-size:12.5px;line-height:1.5;background:#fdf3dc;color:#6b4a07;border-bottom:1px solid #ecd9a7}
+:root[data-theme=dark] .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}}

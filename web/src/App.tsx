@@ -468,8 +468,13 @@ export default function App() {
     setItems(null);
     load();
   }, [load]);
+  // checked again now and then and on coming back to the window, so the "Karakeep 연결 끊김" bar comes and goes
   useEffect(() => {
-    api.health().then(setHealth, () => setHealth({ karakeep: false, ai: false }));
+    const check = () => api.health().then(setHealth, () => setHealth({ karakeep: false, ai: false }));
+    check();
+    const t = setInterval(check, 30_000);
+    addEventListener("focus", check);
+    return () => { clearInterval(t); removeEventListener("focus", check); };
   }, []);
 
   // processing popup: poll while something is running, refresh results when a job ends
@@ -727,6 +732,7 @@ export default function App() {
       {panelOpen && <div className="desk-panel-handle"><Resizer label="파일 탐색 너비" min={175} max={360} value={panelWidth} change={setPanelWidth}/></div>}
       <div className="flex min-w-0 flex-1 flex-col">
         <TabStrip tabs={tabs} active={tabKey} memo={view==="notes"?noteId:null} select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} create={()=>void newNote()} search={()=>setSearching(true)}/>
+        {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {lead && open && lead.id!==open && wideEditor ? (

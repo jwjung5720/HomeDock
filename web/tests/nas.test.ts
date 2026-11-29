@@ -39,6 +39,17 @@ const fingerprint = (p: string) => {
 };
 
 describe("NAS indexing", () => {
+  it("keeps the text searchable while Karakeep is down, and hands it over once Karakeep is back", async () => {
+    const { nas } = setup();
+    vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+    await nas.scanAll();
+    expect(nas.status().roots[0]).toMatchObject({ indexed: 0, failed: 3 });
+    expect(nas.searchLocal("제출 마감").map((x) => x.title)).toEqual(["과제안내.md"]);
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => new Response(JSON.stringify((init.method || "GET") === "POST" ? { id: "kk" + ++n } : {}), { status: 200 }));
+    await nas.scanAll();
+    expect(nas.status().roots[0]).toMatchObject({ indexed: 2, unsupported: 1, failed: 0 });
+  });
+
   it("indexes readable files, skips hidden/system folders, never changes originals", async () => {
     const { share, nas } = setup();
     const f = join(share, "학교/3주차/과제안내.md");

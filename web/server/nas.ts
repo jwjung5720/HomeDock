@@ -190,6 +190,8 @@ export class Nas {
 
   // ---------------- text extraction and handing text to Karakeep
   async processPending() {
+    // files whose text was read but not handed to Karakeep (it was down): try again
+    this.db.exec("UPDATE nas_files SET state='pending' WHERE state='failed' AND present=1 AND (text IS NOT NULL OR kind='other')");
     const rows = this.db
       .prepare("SELECT f.* FROM nas_files f JOIN nas_roots r ON r.name = f.root WHERE f.state = 'pending' AND f.present = 1 AND r.online = 1 ORDER BY f.first_seen")
       .all() as unknown as Row[];
@@ -213,6 +215,8 @@ export class Nas {
     // a PDF with no text layer still yields page separators; those are not something to search for
     const readable = readableLength(text);
     const chunks = readable ? chunkText(text) : [{ text: "", start: 0, pageStart: 1 }];
+    // the text is kept here first, so the file is searchable in ReFind even while Karakeep is down
+    if (row.kind !== "other") this.db.prepare("UPDATE nas_files SET text=?, text_len=? WHERE doc_id=?").run(text, readable, row.doc_id);
     const old = this.db.prepare("SELECT idx, karakeep_id FROM nas_chunks WHERE doc_id = ? ORDER BY idx").all(row.doc_id) as { idx: number; karakeep_id: string }[];
     const note = `ReFind NAS 색인 · ${row.root}/${row.rel} · 원본은 NAS에만 있어요`;
     for (let i = 0; i < chunks.length; i++) {
@@ -330,6 +334,23 @@ export class Nas {
   }
 
   /** every known NAS file, for the map */
+  /**
+   * Files whose name, folder or text hold every word of `query`, from ReFind's own copy of the text
+   * (used when Karakeep, which normally searches the NAS text, cannot be reached).
+   */
+  searchLocal(query: string, limit = 50): Item[] {
+    const terms = [...new Set(query.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8);
+    const out: Item[] = [];
+    for (const f of this.all()) {
+      const hay = `${f.root}/${f.rel}\n${f.text}`.normalize("NFC").toLowerCase();
+      if (terms.length && !terms.every((t) => hay.includes(t))) continue;
+      const it = this.item(f.docId, query, f.text);
+      if (it) out.push(it);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
   all(): { docId: string; name: string; text: string; hash: string; root: string; rel: string }[] {
     return (this.db.prepare("SELECT doc_id, name, text, hash, root, rel FROM nas_files WHERE present = 1").all() as any[]).map((r) => ({
       docId: r.doc_id,
