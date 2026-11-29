@@ -41,6 +41,7 @@ export default function Detail({
   docked = false,
   onIdentify, passive=false,
   activeNoteId,
+  deskCite,
   q,
   place,
   hint,
@@ -55,6 +56,8 @@ export default function Detail({
   passive?: boolean;
   onIdentify?: (id:string,title:string,kind:ItemDetail["kind"])=>void;
   activeNoteId?: string | null;
+  /** the desk draft is beside this source: quote into it (see AttachNote) */
+  deskCite?: (md: string) => Promise<string>;
   q: string;
   place?: Place | null;
   hint?: OpenHint | null;
@@ -244,6 +247,7 @@ export default function Detail({
                 hit={{ start: active.start, end: active.end, quote: raw.text.slice(active.start, active.end), page: active.page ?? null, line: active.line }}
                 activeNoteId={activeNoteId}
                 onOpenNote={onOpenNote}
+                desk={deskCite}
               />
             )}
           </div>
@@ -263,7 +267,7 @@ export default function Detail({
             {/* the matched sentence can be quoted straight away (no need to pick the place again) */}
             {raw?.text && d && (() => {
               const at = passagePlace(raw.text, passage);
-              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} />;
+              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} desk={deskCite} />;
             })()}
           </div>
         )}

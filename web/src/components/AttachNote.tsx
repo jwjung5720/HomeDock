@@ -13,7 +13,9 @@ export const rememberNote = (id: string) => (lastNote = id);
  * Add the chosen place to a note: the quote and an in-app link back to it (same address as the sentence search).
  * The text goes through the note's own save queue, so it can't overwrite edits that are still being saved.
  */
-export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void }) {
+export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote, desk }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void;
+  /** the desk draft beside the source: quoting saves it as a memo (once) with the quote at its caret; gives the memo id */
+  desk?: (md: string) => Promise<string> }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,9 +62,32 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
     }
   };
 
+  const toDesk = async () => {
+    if (!desk) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const id = await desk(md);
+      lastNote = id;
+      setDone({ id, title: noteTitle(syncs.peek(id)?.state.draft?.title ?? "") });
+    } catch (e) {
+      setErr(`메모로 저장하지 못했어요: ${(e as Error).message}. 쓰던 글은 그대로 있어요`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mt-2">
-      {done ? (
+      {!done && desk && !activeNoteId ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={busy} onClick={() => void toDesk()} title="작성 데스크의 글을 메모로 저장하고, 쓰던 자리에 이 문장을 인용해요"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60">
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <NotebookPen className="h-3.5 w-3.5" />}작성 중인 메모에 인용
+          </button>
+          <button disabled={busy} onClick={() => setOpen((o) => !o)} aria-expanded={open} className="h-9 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">다른 메모에</button>
+        </div>
+      ) : done ? (
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-ok">
           ‘{done.title}’에 붙였어요
           {onOpenNote && done.id !== activeNoteId && (

@@ -11,7 +11,7 @@ import DeskDraft from "./components/DeskDraft";
 import Toaster from "./components/Toast";
 import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import "./workspace.css";
-import Home from "./components/Home.tsx";
+import Home, { clearDeskDraft, deskDraft } from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
 import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
 import { distinguish } from "../shared/distinguish.ts";
@@ -382,6 +382,24 @@ export default function App() {
       setCreating(false);
     }
   }, [creating, openNote]);
+  // "작성 중인 메모에 인용" from the source beside the desk: the draft becomes a memo only now (a visit that only
+  // searched leaves nothing behind), the quote goes after the line the caret was on, and writing goes on in that memo
+  const citeFromDesk = useCallback(async (md: string) => {
+    const d = deskDraft();
+    const n = await notesApi.create({ title: d.title, body: d.body });
+    clearDeskDraft();
+    const s = syncs.get(n.id);
+    s.seed(n);
+    s.rememberCursor(d.caret);
+    await s.append(md, true);
+    focusNewNote(n.id);
+    deskBecameNote.current(n.id);
+    setNoteSearch(false);
+    setNoteId(n.id);
+    setView("notes");
+    return n.id;
+  }, [setNoteId]);
+  const deskBecameNote = useRef((_id: string) => {});
   // memo and original side by side once there is room for both (narrower: the original takes the screen)
   const wideEditor = useMedia("(min-width: 1000px)");
   const [lead,setLead] = useState<{id:string;query:string;place:Place|null;hint:OpenHint|null}|null>(null);
@@ -647,6 +665,13 @@ export default function App() {
     historyByTab.current.delete(key);
     setTabs(remaining);
   };
+  // the desk's text moved into a memo: the desk tab becomes that memo's tab (the source tab stays beside it)
+  deskBecameNote.current=(id:string)=>{
+    const key="note:"+id,home=historyByTab.current.get("home");
+    if(home)historyByTab.current.set(key,{...home,view:"notes",noteId:id,open:null,place:null,hint:null,notice:null,noteSearch:false,sourceOnly:false,lead:null});
+    historyByTab.current.delete("home");
+    setTabs(prev=>prev.some(t=>t.key==="home")?prev.map(t=>t.key==="home"?{key,view:"notes",note:id,source:null,label:viewNames.notes}:t):prev);
+  };
   const noteRef=useRef(noteId);noteRef.current=noteId;
   const viewRef=useRef(view);viewRef.current=view;
   // a deleted note takes its tab with it
@@ -903,6 +928,7 @@ export default function App() {
           id={open}
           docked={dockOriginal}
           activeNoteId={view === "notes" ? noteId : null}
+          deskCite={view === "home" ? citeFromDesk : undefined}
           q={hint?.query ?? hl}
           place={place}
           hint={hint}

@@ -559,8 +559,10 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
     if (ready && focusTitleOf === id) {
       focusTitleOf = null;
       if (d?.body) {
+        // a memo made from the desk with a quote goes on where the writer was; otherwise at the end
+        const at = Math.min(sync?.cursor ?? d.body.length, d.body.length);
         bodyRef.current?.focus();
-        bodyRef.current?.setSelectionRange(d.body.length, d.body.length);
+        bodyRef.current?.setSelectionRange(at, at);
       } else titleRef.current?.focus();
     }
   }, [ready, id]);

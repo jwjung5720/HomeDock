@@ -289,7 +289,49 @@ try{
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
         assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      if(width===1280||width===1920){
+        // the desk: write, look up the original beside it, quote into the text being written (made a memo only now)
+        await p.goto(url+"/#view=home");const deskTitle=p.getByRole("textbox",{name:"메모 제목"});await deskTitle.waitFor();
+        const firstLine="강의에서 들은 내용을 정리하는 중인 아주 긴 첫 문장";
+        await deskTitle.fill("데스크에서 시작한 아주 긴 한국어 제목의 강의 정리 메모");
+        const quick=p.getByRole("textbox",{name:"빠른 메모"});await quick.fill(firstLine+"\n다음 줄은 그대로");
+        await quick.press("Control+Home");await quick.press("End");
+        const count=async()=>(await fetch(url+"/api/notes?limit=500").then(r=>r.json())).notes.length;const n0=await count();
+        await p.getByRole("button",{name:/참고할 원문 찾기/}).click();const qbox=p.getByRole("textbox",{name:"검색",exact:true});
+        await qbox.fill(pdf.title.split(/[_ .]/)[0]);await p.locator(`[data-source-id="${pdf.id}"]`).click();
+        const cite=p.getByRole("button",{name:"작성 중인 메모에 인용"});await cite.waitFor();
+        assert.equal(await count(),n0,"looking at a source made a memo");
+        if(width===1280)await p.screenshot({path:"/tmp/desk-cite-before.png"});
+        if(width===1920){ // saving the memo fails: the desk keeps its text and says so
+          await p.route("**/api/notes",r=>r.request().method()==="POST"?r.fulfill({status:503,json:{error:"잠시 문제"}}):r.fallback());
+          await cite.click();await p.getByText(/메모로 저장하지 못했어요.*쓰던 글은 그대로/).waitFor();
+          assert.equal(await count(),n0);await p.unroute("**/api/notes");
+          for(let i=problems.length-1;i>=0;i--)if(/status of 503/.test(problems[i]))problems.splice(i,1); // the refusal made above
+          assert.equal(await quick.inputValue(),firstLine+"\n다음 줄은 그대로");
+          await quick.press("Control+Home");await quick.press("End"); // back to the end of the first line
+        }
+        await cite.dblclick(); // a double click still makes one memo
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
+        await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("note"));
+        const newId=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
+        await p.waitForFunction(async id=>{const n=await fetch("/api/notes/"+id).then(r=>r.json());return n.body.includes("#open=")},newId);
+        const made=await fetch(url+"/api/notes/"+newId).then(r=>r.json());
+        assert.equal(await count(),n0+1,"one memo");assert.equal(made.title,"데스크에서 시작한 아주 긴 한국어 제목의 강의 정리 메모");
+        assert(made.body.startsWith(firstLine+"\n\n> "),"quote not after the caret's line: "+made.body.slice(0,120));
+        assert(made.body.endsWith("\n\n다음 줄은 그대로"),"next line changed");assert.equal(made.body.match(/#open=/g).length,1);
+        await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,firstLine.length);
+        assert(await p.locator("iframe").first().isVisible(),"the original closed");
+        // the desk tab became the memo's tab
+        await p.getByRole("tab",{name:/데스크에서 시작한/}).waitFor();assert.equal(await p.getByRole("tab",{name:"작성 데스크"}).count(),0);
+        if(width===1280)await p.screenshot({path:"/tmp/desk-cite-after.png"});
+        // the quote opens the same place of the original; the desk is empty again
+        await p.getByRole("region",{name:"근거"}).getByRole("button").filter({hasText:pdf.title.split(/[_ .]/)[0]}).first().click();
+        await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
+        assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("open"),pdf.id);
+        await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
+        await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
+      }
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then)":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

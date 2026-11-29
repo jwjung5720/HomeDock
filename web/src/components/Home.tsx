@@ -9,6 +9,21 @@ import { useNoteList, useNow } from "./Notes.tsx";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const draftKey = "refind-quick-note";
+const titleKey = "refind.desk-title";
+/** where the caret was in the quick note, so a quote from the source beside it goes there */
+let deskCaret: number | null = null;
+
+/** The desk's draft (title, text, caret) at this moment: what "작성 중인 메모에 인용" turns into a memo. */
+export function deskDraft() {
+  const get = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } };
+  const body = get(draftKey);
+  return { title: get(titleKey).trim(), body, caret: deskCaret === null ? body.length : Math.min(deskCaret, body.length) };
+}
+/** the draft became a memo: the desk starts empty */
+export function clearDeskDraft() {
+  try { localStorage.removeItem(draftKey); localStorage.removeItem(titleKey); } catch {}
+  deskCaret = null;
+}
 
 /** The home page: today — a quick note, today's to-dos, and what was opened or written lately. */
 export default function Home({ onNew, onOpenNote, onOpenItem, onCalendar, onNotes, creating }: {
@@ -105,7 +120,9 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
         placeholder="떠오른 것을 바로 적어 두세요"
         value={draft}
         disabled={creating}
-        onChange={(e) => edit(e.target.value)}
+        onChange={(e) => { edit(e.target.value); deskCaret = e.target.selectionStart; }}
+        onSelect={(e) => (deskCaret = e.currentTarget.selectionStart)}
+        onBlur={(e) => (deskCaret = e.currentTarget.selectionStart)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
             e.preventDefault();

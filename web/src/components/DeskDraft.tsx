@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowUpRight, FilePenLine, ScanText } from "lucide-react";
 import { QuickNote } from "./Home";
 
-const titleKey = "refind.desk-title";
+const titleKey = "refind.desk-title"; // also read by deskDraft() in Home
 
 export default function DeskDraft({onNew,creating,search}:{onNew:(body?:string,title?:string)=>Promise<boolean>;creating:boolean;search:()=>void}) {
   const [date] = useState(()=>new Date().toLocaleDateString("ko-KR",{year:"numeric",month:"long",day:"numeric"}));
