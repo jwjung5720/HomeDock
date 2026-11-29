@@ -629,9 +629,14 @@ export default function App() {
     historyByTab.current.delete(key);
     setTabs(remaining);
   };
-  // a deleted note takes its tab with it (the editor has already left it)
+  const noteRef=useRef(noteId);noteRef.current=noteId;
+  const viewRef=useRef(view);viewRef.current=view;
+  // a deleted note takes its tab with it
   useEffect(()=>{
-    const gone=(e:Event)=>{const id=(e as CustomEvent<string>).detail;setTabs(old=>old.filter(t=>{const keep=!(t.view==="notes"&&t.note===id&&!t.source);if(!keep)historyByTab.current.delete(t.key);return keep;}));};
+    const gone=(e:Event)=>{const id=(e as CustomEvent<string>).detail;
+      // deleted from the side list while it was the open memo: show the memo list instead of an empty editor
+      if(noteRef.current===id&&viewRef.current==="notes")setNoteId(null);
+      setTabs(old=>old.filter(t=>{const keep=!(t.view==="notes"&&t.note===id&&!t.source);if(!keep)historyByTab.current.delete(t.key);return keep;}));};
     addEventListener("refind:note-deleted",gone);
     return()=>removeEventListener("refind:note-deleted",gone);
   },[]);
@@ -701,7 +706,7 @@ export default function App() {
           <button aria-current={view==="projects"||undefined} onClick={()=>fromPanel(()=>navigate("projects"))}><BookOpen/>프로젝트 문서</button>
           <button aria-current={view==="activity"||undefined} onClick={()=>fromPanel(()=>navigate("activity"))}><History/>최근 활동과 할 일</button>
           <div className="desk-explorer-title"><button onClick={()=>fromPanel(allNotes)}>내 메모</button><button aria-label="새 메모" title="새 메모" onClick={()=>void newNote()} disabled={creating}><Plus size={15}/></button></div>
-          <SidebarNotes activeId={view==="notes"?noteId:null} onPick={id=>fromPanel(()=>openNote(id))}/>
+          <SidebarNotes activeId={view==="notes"?noteId:null} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}/>
         </> : <>
           <button aria-current={view==="all"&&!q&&!kind&&!sourceFilter&&!tagFilter||undefined} onClick={()=>showLibrary({})}><Layers/>전체 자료</button>
           <h2>종류</h2>

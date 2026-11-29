@@ -20,6 +20,7 @@ import { locateBatch, type Candidate, type CandidatePage } from "./locatescan.ts
 import type { Item, MapData, MarkChange, Related, SavedMark, SimilarEvidence } from "../shared/types.ts";
 import { evidence } from "./similar.ts";
 import { Nas, NasError, parseRoots } from "./nas.ts";
+import { NasSaver } from "./nasSave.ts";
 import { textOf } from "./karakeep.ts";
 import { AccessLog } from "./mcplog.ts";
 import { dataPaths } from "./paths.ts";
@@ -62,7 +63,8 @@ const mcpLog = new AccessLog(projPaths.logFile);
 // notes written in ReFind (own file; the only thing the notes API writes)
 const noteStore = new NoteStore(projPaths.notesFile);
 const projects = projectRoutes(docIndex, mcpLog, noteStore);
-const notes = noteRoutes(noteStore, mcpLog, docIndex);
+// notes can be saved as files into "<NAS root>/ReFind 메모/" — the only place ReFind writes on the NAS
+const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 async function jsonBody(req: IncomingMessage): Promise<any> {

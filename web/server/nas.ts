@@ -9,8 +9,10 @@ import { cleanText, findPassage } from "../shared/match.ts";
 import type { FolderFile, FolderView, Item, ItemDetail, NasRootStatus, NasStatus } from "../shared/types.ts";
 import { chunkText, extract, kindOfName, pdfThumb, readableLength, type FileKind } from "./extract.ts";
 import { kkJson, type KK } from "./karakeep.ts";
+import { NAS_SAVE_DIR } from "./nasSave.ts";
 
-const SKIP = new Set(["@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "node_modules", "lost+found"]);
+// "ReFind 메모" holds notes saved from ReFind: indexing them again would show every note twice in search
+const SKIP = new Set([NAS_SAVE_DIR, "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "node_modules", "lost+found"]);
 const HASH_LIMIT = 200 * 1024 * 1024; // bigger files are identified by size + time only
 const MAX_FILES = 100_000;
 

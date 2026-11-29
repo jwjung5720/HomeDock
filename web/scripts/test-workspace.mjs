@@ -1,7 +1,7 @@
 // Local acceptance test. A temporary application directory isolates all writes.
 // The existing Karakeep library supplies a real PDF; NAS scans remain disabled.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, symlink, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, symlink, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve,join } from "node:path";
 import { spawn } from "node:child_process";
@@ -14,7 +14,10 @@ const shots=resolve(root,"../docs/workspace/screens");
 await mkdir(shots,{recursive:true});
 await symlink(join(root,"dist"),join(work,"dist"));
 await symlink(join(root,".env.local"),join(work,".env.local"));
-const server=spawn(process.execPath,[join(root,"build/server/index.js")],{cwd:work,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",PORT:String(port),NAS_ROOTS:"",REFIND_DATA_DIR:join(work,"notes")},stdio:["ignore","ignore","pipe"]});
+await mkdir(join(work,"nas")); // an empty stand-in NAS: only the "ReFind 메모" folder gets written
+// a server left behind by an aborted run would answer instead of this build
+if(await fetch(url+"/api/health").then(()=>true,()=>false))throw Error(`Port ${port} is already in use (an old test server?). Stop it first.`);
+const server=spawn(process.execPath,[join(root,"build/server/index.js")],{cwd:work,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",PORT:String(port),NAS_ROOTS:"테스트NAS="+join(work,"nas"),REFIND_DATA_DIR:join(work,"notes")},stdio:["ignore","ignore","pipe"]});
 let errors="";server.stderr.on("data",c=>errors+=c);
 let browser;
 try{
@@ -135,8 +138,30 @@ try{
           const got=await p.evaluate(()=>window.__dl);
           assert.equal(got.name,"내보낼 메모 1차 초안."+ext);assert.equal(got.text,want);
         }
+        // NAS: the same menu writes "<NAS>/ReFind 메모/<title>.txt"; saving again rewrites that file
+        await p.getByRole("button",{name:"내보내기"}).click();await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:"/tmp/nas-fail.png"});throw e});
+        await p.getByRole("status").filter({hasText:"저장했어요"}).waitFor();
+        const nasFile=join(work,"nas","ReFind 메모","내보낼 메모 1차 초안.txt");
+        assert.equal(await readFile(nasFile,"utf8"),"내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n");
+        await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click();await p.getByRole("status").filter({hasText:"고쳐 저장했어요"}).waitFor();
+        await p.keyboard.press("Escape");
+        // side list: rename (F2), copy, delete from the ⋯ menu
+        const side=p.getByRole("complementary",{name:"파일 탐색"});
+        const rowBtn=side.getByRole("button",{name:"내보낼 메모: 1차/초안",exact:true});
+        await rowBtn.focus();await p.keyboard.press("F2");const nameBox=side.getByRole("textbox",{name:"메모 이름"});
+        await nameBox.fill("이름 바꾼 메모");const renamed=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await nameBox.press("Enter");await renamed;
+        assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).title,"이름 바꾼 메모");
+        await side.getByRole("button",{name:"‘이름 바꾼 메모’ 메모 메뉴"}).click();await p.getByRole("menuitem",{name:"복제"}).click();
+        await p.getByPlaceholder("제목 없음",{exact:true}).and(p.locator(":not([disabled])")).waitFor();
+        await p.waitForFunction(()=>[...document.querySelectorAll("textarea")].some(t=>t.value==="이름 바꾼 메모 사본"));
+        const copyId=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");assert.notEqual(copyId,gid);
+        assert.equal((await fetch(url+"/api/notes/"+copyId).then(r=>r.json())).body,"첫 줄\n둘째 줄");
+        p.once("dialog",d=>d.accept());await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 메모 메뉴"}).click();await p.getByRole("menuitem",{name:/지우기/}).click();
+        await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor({state:"detached"});
+        assert.equal((await fetch(url+"/api/notes/"+copyId)).status,404);
+        await side.getByRole("button",{name:"이름 바꾼 메모",exact:true}).click();
         p.once("dialog",d=>d.accept());await p.getByRole("button",{name:"지우기",exact:true}).click();
-        await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"내보낼 메모");
+        await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"이름 바꾼 메모");
         assert.equal((await fetch(url+"/api/notes/"+gid)).status,404);
         // tabs survive a reload
         const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
@@ -165,7 +190,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; export .txt/.md and delete OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; export .txt/.md, NAS save, rename, copy, delete (list and editor) OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

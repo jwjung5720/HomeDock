@@ -1,5 +1,5 @@
-import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
-import { noteFile } from "../../shared/noteFile.ts";
+import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
@@ -101,7 +101,7 @@ export function groupByDay(list: NoteSummary[], now: number) {
 }
 
 /** Memo list inside the app sidebar (Notion-style): grouped by date, with a filter box once there are many. */
-export function SidebarNotes({ activeId, onPick }: { activeId: string | null; onPick: (id: string) => void }) {
+export function SidebarNotes({ activeId, onPick }: { activeId: string | null; onPick: (id: string, newTab?: boolean) => void }) {
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -109,9 +109,17 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
     return () => clearTimeout(t);
   }, [input]);
   const { list, err, reload } = useNoteList(q, null, 500, activeId);
+  const [menu, setMenu] = useState<{ id: string; title: string; at: { x: number; y: number } } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  useEffect(() => {
+    addEventListener("refind:note-deleted", reload);
+    return () => removeEventListener("refind:note-deleted", reload);
+  }, [reload]);
   const now = useNow();
   const groups = useMemo(() => (list && !q ? groupByDay(list, now) : null), [list, q, now]);
-  const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} />;
+  const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)}
+    renaming={renaming === n.id} onRenamed={() => setRenaming(null)} onRename={() => setRenaming(n.id)}
+    onMenu={(title, at) => setMenu({ id: n.id, title, at })} />;
   return (
     <div className="mt-0.5">
       {(input || (list && list.length > 8)) && (
@@ -135,17 +143,63 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
           <ul>{g.items.map(row)}</ul>
         </details>
       ))}
+      {menu && <NoteMenu id={menu.id} title={menu.title} at={menu.at} onClose={() => setMenu(null)} onOpen={onPick} onRename={() => setRenaming(menu.id)} />}
     </div>
   );
 }
 
-function SideNoteRow({ n, on, onPick }: { n: NoteSummary; on: boolean; onPick: () => void }) {
-  const title = useLiveTitle(n.id, n.title).trim() || n.snippet?.text.trim() || "제목 없는 메모";
+function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu }: {
+  n: NoteSummary; on: boolean; onPick: () => void; renaming: boolean; onRename: () => void; onRenamed: () => void;
+  onMenu: (title: string, at: { x: number; y: number }) => void;
+}) {
+  const live = useLiveTitle(n.id, n.title).trim();
+  const title = live || n.snippet?.text.trim() || "제목 없는 메모";
+  const [draft, setDraft] = useState(live);
+  const [err, setErr] = useState("");
+  useEffect(() => { if (renaming) { setDraft(live); setErr(""); } }, [renaming]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the new title goes through the note's own save queue, like typing it in the editor
+  const commit = async () => {
+    const next = draft.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (next === live) return onRenamed();
+    try {
+      const s = syncs.get(n.id);
+      await s.load();
+      s.edit({ title: next });
+      await s.flush();
+      if (s.state.status === "conflict" || s.state.status === "error") throw new Error("이름을 저장하지 못했어요. 메모를 열어 확인해 주세요");
+      onRenamed();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  if (renaming)
+    return (
+      <li className="px-1">
+        <input autoFocus value={draft} maxLength={200} aria-label="메모 이름" placeholder="제목 없음"
+          onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void commit(); } if (e.key === "Escape") { e.stopPropagation(); onRenamed(); } }}
+          onBlur={() => void commit()}
+          className="h-7 w-full rounded bg-background pl-5 pr-2 text-sm outline-none ring-1 ring-primary/60" />
+        {err && <p className="px-2 text-xs text-bad">{err}</p>}
+      </li>
+    );
+  const openMenu = (x: number, y: number) => onMenu(live, { x, y });
   return (
-    <li>
+    <li className="group/row relative">
       <button onClick={onPick} aria-current={on ? "page" : undefined} title={title}
-        className={`flex h-7 w-full min-w-0 items-center rounded pl-6 pr-2 text-left text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+        onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY); }}
+        onKeyDown={(e) => {
+          if (e.key === "F2") { e.preventDefault(); onRename(); }
+          else if (e.key === "Delete") { e.preventDefault(); void deleteNote(n.id, live).catch((x) => alert((x as Error).message)); }
+          else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right - 8, r.bottom); }
+        }}
+        className={`flex h-7 w-full min-w-0 items-center rounded pl-6 pr-7 text-left text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
         <span className="truncate">{title}</span>
+      </button>
+      <button aria-label={`‘${title}’ 메모 메뉴`} title="메뉴 (이름 바꾸기 · 복제 · 내보내기 · NAS에 저장 · 지우기)"
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom + 2); }}
+        className="absolute right-0.5 top-0.5 grid h-6 w-6 place-items-center rounded text-muted-foreground opacity-0 hover:bg-background hover:text-foreground focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-60">
+        <MoreHorizontal className="h-4 w-4" />
       </button>
     </li>
   );
@@ -319,7 +373,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<{ x: number; y: number } | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
@@ -376,30 +430,13 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
 
   const projectChoices = projects.filter((p) => p.available || p.name === d.project);
   const remove = async () => {
-    if (!confirm(`‘${noteTitle(d.title)}’ 메모를 지울까요? 되돌릴 수 없어요.`)) return;
     try {
-      await notesApi.remove(id);
-      syncs.forget(id);
-      dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); // its tab closes too
-      onDeleted();
+      if (await deleteNote(id, d.title)) onDeleted();
     } catch (e) {
       alert((e as Error).message);
     }
   };
 
-  // download what is on screen (the draft, so nothing typed in the last second is left out)
-  const download = (ext: "txt" | "md") => {
-    const f = noteFile(d.title, d.body, ext);
-    const url = URL.createObjectURL(new Blob([f.text], { type: ext === "txt" ? "text/plain;charset=utf-8" : "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = f.name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setExporting(false);
-  };
 
   return (
     <div data-scroll className="scroll-thin min-h-0 flex-1 overflow-auto">
@@ -410,17 +447,11 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           </button>
           <div className="ml-auto flex items-center gap-2">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
-          <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setExporting(false); }}>
-            <button onClick={() => setExporting((v) => !v)} aria-expanded={exporting} aria-haspopup="menu" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-              <Download className="h-4 w-4" />내보내기
-            </button>
-            {exporting && (
-              <div role="menu" aria-label="메모 내보내기" onKeyDown={(e) => e.key === "Escape" && setExporting(false)} className="absolute right-0 top-9 z-20 w-52 rounded-lg border border-border bg-background p-1 shadow-lg">
-                <button role="menuitem" autoFocus onClick={() => download("txt")} className="block w-full rounded px-2.5 py-2 text-left text-sm hover:bg-accent">텍스트 파일(.txt)로 저장</button>
-                <button role="menuitem" onClick={() => download("md")} className="block w-full rounded px-2.5 py-2 text-left text-sm hover:bg-accent">Markdown(.md)으로 저장</button>
-              </div>
-            )}
-          </div>
+          <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setExporting(exporting ? null : { x: r.right - 256, y: r.bottom + 4 }); }} aria-expanded={!!exporting} aria-haspopup="menu"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Download className="h-4 w-4" />내보내기
+          </button>
+          {exporting && <NoteMenu id={id} title={d.title} at={exporting} sections={["export"]} onClose={() => setExporting(null)} />}
           <button onClick={remove} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
             <Trash2 className="h-4 w-4" />지우기
           </button>

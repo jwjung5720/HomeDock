@@ -6,6 +6,8 @@
 //   DELETE /api/notes/:id                  delete a note (and the revisions kept for Claude's reads)
 //   GET    /api/notes/:id/reads            MCP reads of this note, each with its state and whether the read body is kept
 //   GET    /api/notes/:id/snapshot?rev&from&to   lines of the body Claude read at that revision
+//   GET    /api/notes/:id/nas              NAS roots it can be saved to, and where it already is
+//   POST   /api/notes/:id/nas              {root, format: "txt"|"md"} → saved into "<root>/ReFind 메모/" (the only NAS write)
 // Writes need a JSON body and are refused from other sites (Sec-Fetch-Site), so a web page can't post here.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isNoteId, NOTE_BODY_MAX_BYTES, type NoteConflict, type NoteList, type NoteRead } from "../shared/notes.ts";
@@ -14,6 +16,7 @@ import type { AccessLog } from "./mcplog.ts";
 import { checkContent, type NoteStore } from "./notes.ts";
 import { logViews } from "./projectsapi.ts";
 import { ProjectError, type DocIndex } from "./projects.ts";
+import { NasSaveError, type NasSaver } from "./nasSave.ts";
 
 const json = (res: ServerResponse, code: number, body: unknown) => {
   if (code === 204) {
@@ -49,7 +52,7 @@ function sameSite(req: IncomingMessage) {
   if (site !== undefined && site !== "same-origin" && site !== "none") throw new ProjectError(403, "다른 사이트에서 보낸 요청은 받지 않아요");
 }
 
-export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex) {
+export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, saver?: NasSaver) {
   /** A note may name a project only if that project is registered now. */
   async function checkProject(p: string | null | undefined) {
     if (p === null || p === undefined) return;
@@ -80,7 +83,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex) {
       json(res, 405, { error: "지원하지 않는 요청이에요" });
       return true;
     }
-    const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(reads|snapshot))?$/);
+    const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(reads|snapshot|nas))?$/);
     if (!m) {
       json(res, 404, { error: "없는 주소" });
       return true;
@@ -92,6 +95,29 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex) {
       if (!notes.get(id)) throw new ProjectError(404, "없는 메모예요");
       const views = await logViews(log.list({ docId: id, limit: 100 }), index, notes);
       json(res, 200, views.map((v): NoteRead => ({ ...v, snapshot: v.status === "ok" && notes.hasRead(id, v.revision) })));
+      return true;
+    }
+    if (m[2] === "nas") {
+      const note = notes.get(id);
+      if (!note) throw new ProjectError(404, "없는 메모예요");
+      if (!saver) throw new ProjectError(404, "NAS가 연결돼 있지 않아요");
+      if (method === "GET") {
+        json(res, 200, { targets: saver.targets(id) });
+        return true;
+      }
+      if (method === "POST") {
+        sameSite(req);
+        const x = await readJson(req);
+        if (typeof x.root !== "string" || (x.format !== "txt" && x.format !== "md")) throw new ProjectError(400, "NAS와 파일 형식을 골라 주세요");
+        try {
+          json(res, 200, await saver.save(note, x.root, x.format));
+        } catch (e) {
+          if (e instanceof NasSaveError) throw new ProjectError(e.status, e.message);
+          throw e;
+        }
+        return true;
+      }
+      json(res, 405, { error: "지원하지 않는 요청이에요" });
       return true;
     }
     if (m[2] === "snapshot" && method === "GET") {
@@ -124,6 +150,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex) {
     if (method === "DELETE") {
       sameSite(req);
       if (!notes.remove(id)) throw new ProjectError(404, "없는 메모예요");
+      saver?.forget(id); // copies already saved on the NAS stay there
       json(res, 204, null);
       return true;
     }
