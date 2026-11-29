@@ -14,6 +14,38 @@ import NoteBody from "./NoteBody.tsx";
 import NoteHistory from "./NoteHistory.tsx";
 import { Lines, LogRow, type View as LinesView } from "./Projects.tsx";
 
+/** a memo to show at a line (a paragraph citing the source beside it): selected and scrolled to once shown */
+let lineOf: { id: string; line: number } | null = null;
+export function showNoteLine(id: string, line: number) {
+  lineOf = { id, line };
+  setTimeout(() => dispatchEvent(new CustomEvent("refind:note-line")), 0); // the memo may be on screen already
+}
+
+/** Select the paragraph starting at 1-based `line` and scroll the editor so it sits near the top. */
+function selectParagraph(el: HTMLTextAreaElement, line: number) {
+  const v = el.value;
+  let from = 0;
+  for (let i = 1; i < line && from >= 0; i++) from = v.indexOf("\n", from) + 1 || v.length;
+  const blank = v.slice(from).search(/\n[ \t]*(\n|$)/);
+  const to = blank < 0 ? v.length : from + blank;
+  el.focus({ preventScroll: true });
+  el.setSelectionRange(from, to);
+  // where that offset sits in the wrapped text: measure with a copy of the textarea's text box
+  const cs = getComputedStyle(el);
+  const m = document.createElement("div");
+  for (const k of ["width", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "paddingTop", "paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "boxSizing", "wordBreak", "overflowWrap", "tabSize"] as const) m.style[k] = cs[k];
+  Object.assign(m.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", top: "0", left: "-9999px" });
+  m.textContent = v.slice(0, from);
+  const mark = document.createElement("span");
+  mark.textContent = "\u200b";
+  m.append(mark);
+  document.body.append(m);
+  const y = mark.offsetTop;
+  m.remove();
+  const box = el.closest("[data-scroll]");
+  if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + y - 96;
+}
+
 /** a note made a moment ago: its title gets the focus once it is shown */
 let focusTitleOf: string | null = null;
 export const focusNewNote = (id: string) => (focusTitleOf = id);
@@ -555,6 +587,18 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
     el.style.height = Math.max(el.scrollHeight, 320) + "px";
     if (box) box.scrollTop = top;
   }, [d?.body]);
+  useEffect(() => {
+    const go = () => {
+      const el = bodyRef.current;
+      if (!ready || !el || lineOf?.id !== id) return;
+      const line = lineOf.line;
+      lineOf = null;
+      requestAnimationFrame(() => el.isConnected && selectParagraph(el, line));
+    };
+    go();
+    addEventListener("refind:note-line", go);
+    return () => removeEventListener("refind:note-line", go);
+  }, [ready, id]);
   useEffect(() => {
     if (ready && focusTitleOf === id) {
       focusTitleOf = null;

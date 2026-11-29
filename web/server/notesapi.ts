@@ -5,6 +5,7 @@
 //   PUT    /api/notes/:id                  {title, body, project, baseVersion} → note, or 409 {current} if it changed since
 //   DELETE /api/notes/:id                  to the trash (30 days); ?forever=1 on a note in the trash removes it for good
 //   POST   /api/notes/:id/restore          back from the trash
+//   GET    /api/notes/citing?item=ID       memos citing that source, with the writer's paragraph for each citation
 //   GET    /api/notes/trash                notes in the trash
 //   GET    /api/notes/:id/reads            MCP reads of this note, each with its state and whether the read body is kept
 //   GET    /api/notes/:id/snapshot?rev&from&to   lines of the body Claude read at that revision
@@ -87,6 +88,12 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
         return true;
       }
       json(res, 405, { error: "지원하지 않는 요청이에요" });
+      return true;
+    }
+    if (p === "/api/notes/citing" && method === "GET") {
+      const item = u.searchParams.get("item") || "";
+      if (!item || item.length > 100) throw new ProjectError(400, "자료를 골라 주세요");
+      json(res, 200, { notes: notes.citing(item) });
       return true;
     }
     if (p === "/api/notes/trash" && method === "GET") {

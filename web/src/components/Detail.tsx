@@ -1,4 +1,5 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import CitedIn from "./CitedIn.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findPassage, highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
@@ -42,6 +43,7 @@ export default function Detail({
   onIdentify, passive=false,
   activeNoteId,
   deskCite,
+  onOpenNoteAt,
   q,
   place,
   hint,
@@ -58,6 +60,8 @@ export default function Detail({
   activeNoteId?: string | null;
   /** the desk draft is beside this source: quote into it (see AttachNote) */
   deskCite?: (md: string) => Promise<string>;
+  /** open a memo beside this source at a line (a paragraph that cites it) */
+  onOpenNoteAt?: (noteId: string, line: number) => void;
   q: string;
   place?: Place | null;
   hint?: OpenHint | null;
@@ -396,6 +400,7 @@ export default function Detail({
           </a>
         )}
       </div>
+      {d && onOpenNoteAt && <CitedIn itemId={d.id} onOpenAt={onOpenNoteAt} />}
       {err && <p className="p-8 text-center text-sm text-bad">{err}</p>}
       {!d && !err && (
         <div className="grid flex-1 place-items-center text-muted-foreground">

@@ -5,7 +5,7 @@ import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } f
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
-import Notes, { focusNewNote, NoteHits, SidebarNotes } from "./components/Notes.tsx";
+import Notes, { focusNewNote, NoteHits, showNoteLine, SidebarNotes } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
 import DeskDraft from "./components/DeskDraft";
 import Toaster from "./components/Toast";
@@ -929,6 +929,7 @@ export default function App() {
           docked={dockOriginal}
           activeNoteId={view === "notes" ? noteId : null}
           deskCite={view === "home" ? citeFromDesk : undefined}
+          onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
           q={hint?.query ?? hl}
           place={place}
           hint={hint}

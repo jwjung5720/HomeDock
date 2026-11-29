@@ -1,4 +1,5 @@
 import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
+import type { CitingParagraph } from "../shared/citing.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
 import type { DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
@@ -120,6 +121,7 @@ export const notesApi = {
   remove: (id: string) => send("DELETE", `/api/notes/${encodeURIComponent(id)}`).then(ok),
   restore: (id: string) => send("POST", `/api/notes/${encodeURIComponent(id)}/restore`, {}).then((r) => j<Note>(r)),
   purge: (id: string) => send("DELETE", `/api/notes/${encodeURIComponent(id)}?forever=1`).then(ok),
+  citing: (item: string) => fetch(`/api/notes/citing?item=${encodeURIComponent(item)}`, { cache: "no-store" }).then((r) => j<{ notes: { id: string; title: string; updatedAt: string; cites: CitingParagraph[] }[] }>(r)),
   trash: () => fetch("/api/notes/trash", { cache: "no-store" }).then((r) => j<{ notes: { id: string; title: string; deletedAt: string; snippet: string }[] }>(r)),
   /** NAS roots this note can be saved to (404: no NAS configured) and where it already is */
   nasTargets: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/nas`, { cache: "no-store" }).then((r) => (r.status === 404 ? { targets: [] } : j<{ targets: { name: string; saved: { ext: "txt" | "md"; path: string; savedAt: string }[] }[] }>(r))),

@@ -295,6 +295,19 @@ describe("notes web API", () => {
     expect((await call("GET", `/api/notes/nope/versions`)).status).toBe(404);
   });
 
+  it("lists memos citing a source with the paragraph for each citation, not deleted ones", async () => {
+    const link = (id: string) => `[강의 · 3쪽](#${new URLSearchParams({ open: id, at: "1-5", rev: "r1", quote: "정규화" })})`;
+    const a = (await call("POST", "/api/notes", { title: "인용 메모", body: `내 주장 문단\n\n> 정규화\n> — ${link("nas:7")}\n` })).body;
+    const gone = (await call("POST", "/api/notes", { title: "지운 메모", body: `> 정규화\n> — ${link("nas:7")}` })).body;
+    await call("POST", "/api/notes", { title: "다른 자료", body: `> x\n> — ${link("nas:70")}` });
+    await call("DELETE", `/api/notes/${gone.id}`);
+    const r = await call("GET", "/api/notes/citing?item=nas%3A7");
+    expect(r.status).toBe(200);
+    expect(r.body.notes.map((n: any) => n.id)).toEqual([a.id]);
+    expect(r.body.notes[0].cites).toMatchObject([{ line: 1, context: "내 주장 문단", quote: "정규화" }]);
+    expect((await call("GET", "/api/notes/citing")).status).toBe(400);
+  });
+
   it("deletes a note", async () => {
     const id = (await call("POST", "/api/notes", { title: "지울 메모" })).body.id;
     expect((await call("DELETE", `/api/notes/${id}`)).status).toBe(204);

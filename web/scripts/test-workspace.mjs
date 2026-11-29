@@ -324,6 +324,16 @@ try{
         // the desk tab became the memo's tab
         await p.getByRole("tab",{name:/데스크에서 시작한/}).waitFor();assert.equal(await p.getByRole("tab",{name:"작성 데스크"}).count(),0);
         if(width===1280)await p.screenshot({path:"/tmp/desk-cite-after.png"});
+        // the source lists the paragraphs that cite it; one opens its memo beside the source with the paragraph selected
+        const cited=p.getByRole("region",{name:"이 자료를 인용한 메모"});await cited.getByRole("button",{name:/이 자료를 인용한 문단/}).click();
+        await cited.getByRole("button").filter({hasText:firstLine}).click();
+        await p.waitForFunction(n=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionStart===0&&e.selectionEnd===n},firstLine.length);
+        await cited.getByRole("button").filter({hasText:"함께 살펴본다"}).first().click(); // the memo written earlier in this run
+        await p.waitForFunction(i=>new URLSearchParams(location.hash.slice(1)).get("note")===i,id);
+        await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});
+        assert(await p.locator("iframe").first().isVisible(),"the original closed");
+        if(width===1280)await p.screenshot({path:"/tmp/cited-in.png"});
+        await p.getByRole("tab",{name:/데스크에서 시작한/}).click();await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
         // the quote opens the same place of the original; the desk is empty again
         await p.getByRole("region",{name:"근거"}).getByRole("button").filter({hasText:pdf.title.split(/[_ .]/)[0]}).first().click();
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
@@ -331,7 +341,7 @@ try{
         await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then)":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

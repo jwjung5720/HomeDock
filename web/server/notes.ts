@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, sameContent, type Note, type NoteContent, type NoteSummary, type NoteVersionInfo, type VersionReason, type SnapshotLines } from "../shared/notes.ts";
 import { checkRange, PROJECT_NAME_RE, REVISION_RE, sliceLines, splitLines, type LinesResponse } from "../shared/projects.ts";
 import { ProjectError, secretLike } from "./projects.ts";
+import { citingParagraphs, type CitingParagraph } from "../shared/citing.ts";
 
 /** revisions of one note kept for "what Claude read" (oldest dropped first) */
 const KEEP_READS = 50;
@@ -169,6 +170,15 @@ export class NoteStore {
     const r = this.db.prepare("INSERT INTO note_versions (note_id, at, reason, title, body) VALUES (?,?,?,?,?)").run(cur.id, now.toISOString(), reason, cur.title, cur.body);
     this.db.prepare("DELETE FROM note_versions WHERE note_id = ? AND id NOT IN (SELECT id FROM note_versions WHERE note_id = ? ORDER BY id DESC LIMIT ?)").run(cur.id, cur.id, KEEP_VERSIONS);
     return Number(r.lastInsertRowid);
+  }
+
+  /** memos that cite source `itemId`, with the writer's paragraph for each citation (most recently edited first) */
+  citing(itemId: string): { id: string; title: string; updatedAt: string; cites: CitingParagraph[] }[] {
+    const key = new URLSearchParams({ open: itemId }).toString(); // as it is written in an evidence link
+    const rows = this.db.prepare("SELECT id, title, body, updated_at FROM notes WHERE deleted_at IS NULL AND instr(body, ?) > 0 ORDER BY updated_at DESC").all(key) as { id: string; title: string; body: string; updated_at: string }[];
+    return rows
+      .map((r) => ({ id: r.id, title: r.title, updatedAt: r.updated_at, cites: citingParagraphs(r.body, itemId) }))
+      .filter((r) => r.cites.length);
   }
 
   /** keep the note as it is now (before text from elsewhere replaces it); false if there is no such note */
