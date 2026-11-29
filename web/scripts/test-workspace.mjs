@@ -217,8 +217,9 @@ try{
         await sideList.getByRole("button",{name:"여러 개 고르기"}).click();
         for(const b of ["1주차 역할 나누기","2주차 발표 준비"])await sideList.getByRole("checkbox",{name:"팀플 회의록"}).nth(b.startsWith("1")?0:1).check();
         await sideList.getByRole("toolbar",{name:"고른 메모"}).getByRole("button",{name:"휴지통으로"}).click();
+        const undo=p.getByRole("button",{name:"실행 취소"});await undo.waitFor(); // shown once both are in the trash
         for(const t of twins)assert.equal((await fetch(url+"/api/notes/"+t.id)).status,404);
-        await p.getByRole("button",{name:"실행 취소"}).click();
+        await undo.click();
         await p.waitForFunction(async ids=>{for(const id of ids)if((await fetch("/api/notes/"+id)).status!==200)return false;return true},twins.map(t=>t.id));
         for(const t of twins)await fetch(url+"/api/notes/"+t.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         await p.reload();await p.getByRole("tab").first().waitFor();
