@@ -779,7 +779,7 @@ export default function App() {
               }
             />
           ) : view === "calendar" ? (
-            <Calendar day={day} setDay={setDay} onOpen={openItem} selected={open} />
+            <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
               <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />

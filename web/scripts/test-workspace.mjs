@@ -203,6 +203,11 @@ try{
         // calendar: a day with documents → one document → its original (only if this library has dated documents)
         await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
         await p.waitForLoadState("networkidle").catch(()=>{});await p.waitForTimeout(800);
+        // today: the memos written during this run are listed and open from the calendar
+        const todayBox=p.getByRole("region",{name:"이날 한 일"});
+        await todayBox.getByRole("button",{name:new RegExp(title.slice(0,12))}).click();
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
+        await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
         let dated=false;
         for(let m=0;m<6&&!dated;m++){
           const cell=p.locator("button:has(.sr-only:text-matches('자료 [0-9]+개'))").first();
@@ -215,7 +220,7 @@ try{
           await p.getByRole("button",{name:"돌아가기",exact:true}).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/cal-fail.png"});throw e});
           // the calendar beside the docked original keeps a usable month grid
           const grid=await p.locator("h1:has-text('월')").first().boundingBox();assert(grid&&grid.height<70,"calendar title wrapped: pane too narrow");
-          calendarNote="calendar → original OK";
+          calendarNote="calendar → original OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
         // map: a place → a document → its original
         await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space canvas").first().waitFor();

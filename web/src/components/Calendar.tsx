@@ -1,10 +1,10 @@
 import { toast } from "./Toast";
-import { Paperclip, Check, ChevronLeft, ChevronRight, FileSearch, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Paperclip, Check, ChevronLeft, ChevronRight, Eye, FileSearch, NotebookPen, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayItem, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
 import { ChangedMarks } from "./Marks.tsx";
 import QuickLook from "./QuickLook.tsx";
-import { daysApi, locateApi, todosApi } from "../api.ts";
+import { dayActivityApi, daysApi, locateApi, todosApi, type DayActivity } from "../api.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -20,7 +20,7 @@ const ago = (iso: string, ref: Date) => {
   return h < 24 ? "같은 날" : `${Math.floor(h / 24)}일 전`;
 };
 
-export default function Calendar({ day, setDay, onOpen, selected }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; selected: string | null }) {
+export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: { day: string; setDay: (d: string) => void; onOpen: (id: string) => void; onOpenNote?: (id: string) => void; selected: string | null }) {
   const [dayDocs, setDayDocs] = useState<Record<string, DayItem[]>>({});
   const [peek, setPeek] = useState<{ id: string; why?: string } | null>(null);
   const today = isoDay(new Date());
@@ -149,6 +149,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
         </section>
         <div className="min-w-0 space-y-4 [@container(min-width:840px)]:pt-12">
           <DayCard day={day} today={today} todos={byDay[day] || []} upcoming={upcoming} onChange={reload} onOpen={onOpen} setDay={setDay} docs={dayDocs[day] || []} onPeek={(id, why) => setPeek({ id, why })} />
+          <DayActivityCard day={day} onOpen={onOpen} onOpenNote={onOpenNote} />
           {markChanges.length > 0 && <ChangedMarks changes={markChanges} onOpen={onOpen} />}
           {sugs.length > 0 && <Suggestions sugs={sugs} onChange={reload} onOpen={onOpen} setDay={setDay} />}
         </div>
@@ -166,6 +167,49 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
         />
       )}
     </div>
+  );
+}
+
+/** what you did that day: memos written or edited, originals opened (only shown when there is something) */
+function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id: string) => void; onOpenNote?: (id: string) => void }) {
+  const [a, setA] = useState<DayActivity | null>(null);
+  useEffect(() => {
+    let live = true;
+    setA(null);
+    dayActivityApi(day).then((r) => live && setA(r), () => live && setA({ notes: [], opened: [] }));
+    return () => { live = false; };
+  }, [day]);
+  if (!a || (!a.notes.length && !a.opened.length)) return null;
+  const time = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <section aria-label="이날 한 일" className="rounded-lg border border-border bg-card px-3 py-3">
+      {a.notes.length > 0 && <>
+        <h3 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><NotebookPen className="h-3.5 w-3.5" />이날 쓴 메모 <span className="font-normal text-muted-foreground">{a.notes.length}</span></h3>
+        <ul className="mt-1">
+          {a.notes.map((n) => (
+            <li key={n.id}>
+              <button disabled={!onOpenNote} onClick={() => onOpenNote?.(n.id)} className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60">
+                <span className="min-w-0 flex-1 truncate text-sm">{n.title || n.snippet || "제목 없는 메모"}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{n.created ? "새로 씀" : "고침"} · {time(n.updatedAt)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>}
+      {a.opened.length > 0 && <>
+        <h3 className={`flex items-center gap-1.5 px-2 text-sm font-semibold ${a.notes.length ? "mt-3" : ""}`}><Eye className="h-3.5 w-3.5" />이날 열어 본 자료 <span className="font-normal text-muted-foreground">{a.opened.length}</span></h3>
+        <ul className="mt-1">
+          {a.opened.map((o) => (
+            <li key={o.itemId}>
+              <button onClick={() => onOpen(o.itemId)} className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60">
+                <span className="min-w-0 flex-1 truncate text-sm">{o.itemTitle || "자료"}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{o.times > 1 ? `${o.times}번 · ` : ""}{time(o.lastOpened)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </section>
   );
 }
 

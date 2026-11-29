@@ -514,6 +514,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     };
     return send(res, 200, await dayItems(dates, store.todos(from, to), { search: searchItems, item: one, recent: () => searchItems(""), hash }));
   }
+  // one day's own activity for the calendar: memos written or edited that day, originals opened that day
+  if (p === "/api/day-activity" && req.method === "GET") {
+    const day = u.searchParams.get("day") || "";
+    if (!DATE_RE.test(day)) throw new UserError("day 날짜가 필요해요");
+    const start = new Date(day + "T00:00"), end = new Date(start.getTime() + 86_400_000);
+    const inDay = (iso: string) => { const t = Date.parse(iso); return t >= start.getTime() && t < end.getTime(); };
+    const written = noteStore.list({ limit: 500 })
+      .filter((n) => inDay(n.createdAt) || inDay(n.updatedAt))
+      .map((n) => ({ id: n.id, title: n.title, snippet: n.snippet?.text ?? "", created: inDay(n.createdAt), updatedAt: n.updatedAt }));
+    return send(res, 200, { notes: written.slice(0, 30), opened: store.openedBetween(start.toISOString(), end.toISOString()) });
+  }
   if (p === "/api/todos/upcoming") {
     const after = u.searchParams.get("after") || "";
     if (!DATE_RE.test(after)) throw new UserError("after 날짜가 필요해요");

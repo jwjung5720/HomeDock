@@ -131,6 +131,8 @@ export const notesApi = {
 
 export const mapApi = () => fetch("/api/map").then((r) => j<MapData>(r));
 
+export type DayActivity = { notes: { id: string; title: string; snippet: string; created: boolean; updatedAt: string }[]; opened: { itemId: string; itemTitle: string; lastOpened: string; times: number }[] };
+export const dayActivityApi = (day: string) => fetch(`/api/day-activity?day=${day}`).then((r) => j<DayActivity>(r));
 export const daysApi = (from: string, to: string) => fetch(`/api/days?from=${from}&to=${to}`).then((r) => j<Record<string, DayItem[]>>(r));
 export const similarApi = {
   related: (id: string) => fetch(`/api/related/${id}`).then((r) => j<Related[]>(r)),
