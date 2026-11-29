@@ -357,11 +357,11 @@ export default function App() {
     },
     [setNoteId],
   );
-  const newNote = useCallback(async (body = "") => {
+  const newNote = useCallback(async (body = "", title = "") => {
     if (creating) return false;
     setCreating(true);
     try {
-      const n = await notesApi.create({ body });
+      const n = await notesApi.create({ body, title: title.trim() });
       syncs.get(n.id).seed(n);
       focusNewNote(n.id);
       openNote(n.id);
@@ -508,6 +508,10 @@ export default function App() {
         toggleSide();
       }
       if (e.key === "Escape") setDrawer(false);
+      // Whale (and some other browsers) go back a page on Backspace outside a text field, which leaves ReFind
+      // for the browser's start page. The map's own Backspace runs first and has already called preventDefault.
+      const t = e.target as HTMLElement;
+      if (e.key === "Backspace" && !e.defaultPrevented && !t.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])")) e.preventDefault();
     };
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
