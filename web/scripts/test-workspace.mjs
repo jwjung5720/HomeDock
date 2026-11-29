@@ -126,6 +126,7 @@ try{
         const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
         // calendar: a day with documents → one document → its original (only if this library has dated documents)
         await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+        await p.waitForLoadState("networkidle").catch(()=>{});await p.waitForTimeout(800);
         let dated=false;
         for(let m=0;m<6&&!dated;m++){
           const cell=p.locator("button:has(.sr-only:text-matches('자료 [0-9]+개'))").first();
@@ -133,8 +134,11 @@ try{
           await p.getByRole("button",{name:"이전 달"}).click();await p.waitForTimeout(250);
         }
         if(dated){
-          await p.getByText("이날 필요한 자료").locator("xpath=../following-sibling::div[1]//button").first().click();
-          await p.getByRole("button",{name:/전체 화면|원문|자세히/}).first().click();await p.locator("iframe, article, img").first().waitFor();
+          await p.locator("xpath=//div[contains(normalize-space(.),'이날 필요한 자료') and not(.//div)]/following-sibling::div[1]//button").first().click();
+          await p.getByRole("button",{name:"자세히",exact:true}).click();
+          await p.getByRole("button",{name:"돌아가기",exact:true}).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/cal-fail.png"});throw e});
+          // the calendar beside the docked original keeps a usable month grid
+          const grid=await p.locator("h1:has-text('월')").first().boundingBox();assert(grid&&grid.height<70,"calendar title wrapped: pane too narrow");
           calendarNote="calendar → original OK";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
         // map: a place → a document → its original

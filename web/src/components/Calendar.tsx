@@ -113,10 +113,11 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
   for (let i = 0; i < tail; i++) cells.push(<div key={"t" + i} className="bg-page" />);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-12 sm:pt-12">
+    <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 [container-type:inline-size] sm:px-12 sm:pt-12">
       <p className="mb-1 text-sm text-muted-foreground">자료</p>
       {err && <p className="mb-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {/* two columns only when this pane is wide enough (an original docked beside it leaves less than the window) */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 [@container(min-width:840px)]:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">
           <div className="flex items-center gap-1">
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
@@ -145,7 +146,7 @@ export default function Calendar({ day, setDay, onOpen, selected }: { day: strin
             </div>
           </div>
         </section>
-        <div className="min-w-0 space-y-4 lg:pt-12">
+        <div className="min-w-0 space-y-4 [@container(min-width:840px)]:pt-12">
           <DayCard day={day} today={today} todos={byDay[day] || []} upcoming={upcoming} onChange={reload} onOpen={onOpen} setDay={setDay} docs={dayDocs[day] || []} onPeek={(id, why) => setPeek({ id, why })} />
           {markChanges.length > 0 && <ChangedMarks changes={markChanges} onOpen={onOpen} />}
           {sugs.length > 0 && <Suggestions sugs={sugs} onChange={reload} onOpen={onOpen} setDay={setDay} />}
