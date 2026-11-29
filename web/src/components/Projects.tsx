@@ -24,13 +24,18 @@ const EXCLUDED: Record<string, string> = {
 /** what to show in the line viewer: current lines, optionally next to one logged MCP read */
 export type View = { docId: string; from: number; to: number; title: string; entry: LogView | null };
 
-export default function Projects() {
+export default function Projects({ open }: { open?: { docId: string; project: string; path: string; from: number; to: number; at: number } | null } = {}) {
   const [ps, setPs] = useState<ProjectsResponse | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [docs, setDocs] = useState<ProjectDocs | null>(null);
   const [log, setLog] = useState<LogView[] | null>(null);
   const [err, setErr] = useState("");
   const [view, setView] = useState<View | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setSel(open.project);
+    setView({ docId: open.docId, from: open.from, to: open.to, title: open.path, entry: null });
+  }, [open?.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     projectsApi.list().then(

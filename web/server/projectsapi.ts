@@ -3,6 +3,7 @@
 //   GET /api/projects/:name/docs         document cards (first description, headings, open to-dos)
 //   GET /api/docs/:docId/lines?from&to   current lines of a document (same limits as MCP)
 //   GET /api/mcp/log?limit&project       MCP reads, each with the document's current revision
+//   GET /api/docs/search?q               project documents whose path or lines hold every word (for Ctrl K)
 //   (note ids "n…" work in /api/docs/:docId/lines and appear in /api/mcp/log, see notesapi.ts for the rest)
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isNoteId } from "../shared/notes.ts";
@@ -72,6 +73,11 @@ export function projectRoutes(index: DocIndex, log: AccessLog, notes: NoteStore 
       if (r.status !== "ok") throw new ProjectError(500, "unexpected");
       const { status: _s, ...rest } = r;
       return rest satisfies LinesResponse;
+    }
+    if (p === "/api/docs/search") {
+      const q = (u.searchParams.get("q") || "").slice(0, 200);
+      const hits = q.trim() ? await index.search(q, { limit: 5 }) : [];
+      return { docs: hits.map((h) => ({ docId: h.docId, project: h.project, path: h.path, title: h.title, match: h.matches[0] ?? null, from: h.suggestedRange.from, to: h.suggestedRange.to })) };
     }
     if (p === "/api/mcp/log") {
       const limit = num(u.searchParams.get("limit"));

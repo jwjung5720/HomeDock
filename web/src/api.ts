@@ -76,7 +76,9 @@ export const projectsApi = {
   docs: (name: string) => fetch(`/api/projects/${encodeURIComponent(name)}/docs`).then((r) => j<ProjectDocs>(r)),
   lines: (docId: string, from: number, to: number) => fetch(`/api/docs/${encodeURIComponent(docId)}/lines?from=${from}&to=${to}`).then((r) => j<LinesResponse>(r)),
   log: (project?: string) => fetch("/api/mcp/log?limit=100" + (project ? "&project=" + encodeURIComponent(project) : "")).then((r) => j<LogView[]>(r)),
+  search: (q: string, signal?: AbortSignal) => fetch("/api/docs/search?q=" + encodeURIComponent(q), { signal }).then((r) => j<{ docs: ProjectHit[] }>(r)),
 };
+export type ProjectHit = { docId: string; project: string; path: string; title: string; match: { line: number; text: string } | null; from: number; to: number };
 
 /** Thrown for answers that are not a saved note or a conflict (offline, 5xx, …): the save is retried. */
 export class SaveError extends Error {

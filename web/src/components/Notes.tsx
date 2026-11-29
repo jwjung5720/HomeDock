@@ -121,7 +121,14 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
   }, [reload]);
   const now = useNow();
   const groups = useMemo(() => (list && !q ? groupByDay(list, now) : null), [list, q, now]);
-  const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)}
+  // memos that would look the same in the list (same title, or none) get a second line to tell them apart
+  const seen = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const n of list ?? []) { const k = n.title.trim().toLowerCase(); c.set(k, (c.get(k) ?? 0) + 1); }
+    return c;
+  }, [list]);
+  const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} now={now}
+    twin={!n.title.trim() || (seen.get(n.title.trim().toLowerCase()) ?? 0) > 1}
     renaming={renaming === n.id} onRenamed={() => setRenaming(null)} onRename={() => setRenaming(n.id)}
     onMenu={(title, at) => setMenu({ id: n.id, title, at })} />;
   return (
@@ -191,8 +198,8 @@ function Trash({ refresh, onOpen }: { refresh: number; onOpen: (id: string) => v
   );
 }
 
-function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu }: {
-  n: NoteSummary; on: boolean; onPick: () => void; renaming: boolean; onRename: () => void; onRenamed: () => void;
+function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu, twin, now }: {
+  n: NoteSummary; on: boolean; onPick: () => void; renaming: boolean; onRename: () => void; onRenamed: () => void; twin: boolean; now: number;
   onMenu: (title: string, at: { x: number; y: number }) => void;
 }) {
   const live = useLiveTitle(n.id, n.title).trim();
@@ -236,8 +243,9 @@ function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu }: {
           else if (e.key === "Delete") { e.preventDefault(); void deleteNote(n.id, live).catch((x) => alert((x as Error).message)); }
           else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right - 8, r.bottom); }
         }}
-        className={`flex h-7 w-full min-w-0 items-center rounded pl-6 pr-7 text-left text-sm ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-        <span className="truncate">{title}</span>
+        className={`flex w-full min-w-0 rounded pl-6 pr-7 text-left text-sm ${twin ? "flex-col justify-center py-1" : "h-7 items-center"} ${on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+        <span className="w-full truncate">{title}</span>
+        {twin && <span className="w-full truncate text-[11px] font-normal leading-4 opacity-75">{[n.project, ago(n.updatedAt, now), live ? n.snippet?.text.trim() : ""].filter(Boolean).join(" · ")}</span>}
       </button>
       <button aria-label={`‘${title}’ 메모 메뉴`} title="메뉴 (이름 바꾸기 · 복제 · 내보내기 · NAS에 저장 · 지우기)"
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom + 2); }}

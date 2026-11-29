@@ -1,7 +1,7 @@
 import { PanelLeftClose, Settings, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
-import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
+import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
@@ -570,6 +570,8 @@ export default function App() {
       return raw && Array.isArray(raw.tabs) && Array.isArray(raw.snaps) ? raw as { tabs: DeskTab[]; snaps: [string, unknown][] } : null;
     } catch { return null; }
   }, []);
+  // a project document chosen in Ctrl K: the projects screen opens it at the matching lines
+  const [projectDoc, setProjectDoc] = useState<(ProjectHit & { at: number }) | null>(null);
   const [tabs, setTabs] = useState<DeskTab[]>(() => saved?.tabs.slice(0, 24) ?? []);
   // A plain click in the side panel shows the thing in the current tab (like Obsidian/VS Code preview);
   // Ctrl/⌘-click opens a new tab. The panel records the key of the tab to replace just before navigating.
@@ -735,7 +737,7 @@ export default function App() {
           ) : view === "notes" ? (
             <Notes onSearch={() => setSearching(true)} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
-            <Projects />
+            <Projects open={projectDoc} />
           ) : view === "all" && q && mode === "sentence" ? (
             <Sentence q={q} onPick={pickPlace} />
           ) : workspace ? (
@@ -1006,7 +1008,7 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults query={input.trim()} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
+            {mode==="word" && input.trim() && <QuickResults query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"

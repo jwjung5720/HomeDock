@@ -185,6 +185,13 @@ try{
         await p.getByRole("button",{name:"지우기",exact:true}).click();
         await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"이름 바꾼 메모");
         assert.equal((await fetch(url+"/api/notes/"+gid)).status,404);
+        // two memos with the same title can be told apart in the side list before opening them
+        const mk=b=>fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"팀플 회의록",body:b})}).then(r=>r.json());
+        const twins=[await mk("1주차 역할 나누기"),await mk("2주차 발표 준비")];
+        await p.reload();const sideList=p.getByRole("complementary",{name:"파일 탐색"});
+        for(const b of ["1주차 역할 나누기","2주차 발표 준비"])await sideList.getByRole("button",{name:new RegExp("팀플 회의록.*"+b)}).waitFor();
+        for(const t of twins)await fetch(url+"/api/notes/"+t.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
+        await p.reload();await p.getByRole("tab").first().waitFor();
         // tabs survive a reload
         const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
         // calendar: a day with documents → one document → its original (only if this library has dated documents)
@@ -212,7 +219,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

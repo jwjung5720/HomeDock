@@ -314,6 +314,12 @@ describe("notes through MCP and the read log", () => {
     expect(notes.hasRead(n.id, n.revision)).toBe(false);
   });
 
+  it("finds project documents for Ctrl K, with the line that matched", async () => {
+    const r = (await call("GET", "/api/docs/search?q=" + encodeURIComponent("설명"))).body;
+    expect(r.docs[0]).toMatchObject({ project: "proj-a", path: "README.md", match: { line: 3 }, from: 1 });
+    expect((await call("GET", "/api/docs/search?q=")).body).toEqual({ docs: [] });
+  });
+
   it("restores from the trash through the API, and removes for good only from the trash", async () => {
     const n = notes.create({ title: "되살릴 메모", body: "줄\n" });
     expect((await call("DELETE", `/api/notes/${n.id}?forever=1`)).status).toBe(404); // not in the trash yet
