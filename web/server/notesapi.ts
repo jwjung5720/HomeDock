@@ -9,6 +9,7 @@
 //   GET    /api/notes/:id/reads            MCP reads of this note, each with its state and whether the read body is kept
 //   GET    /api/notes/:id/snapshot?rev&from&to   lines of the body Claude read at that revision
 //   GET    /api/notes/:id/versions         earlier versions kept to go back to (no text), newest first
+//   POST   /api/notes/:id/versions         keep the note as it is now as a version (before another tab's text replaces it)
 //   GET    /api/notes/:id/versions/:vid    one of them with its title and body
 //   POST   /api/notes/:id/versions/:vid/restore  {baseVersion} → {note, undo} (what it replaced is kept as version `undo`), 409 {current}
 //   GET    /api/notes/:id/nas              NAS roots it can be saved to, and where it already is
@@ -96,6 +97,13 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
     if (v) {
       if (!isNoteId(v[1])) throw new ProjectError(404, "없는 메모예요");
       const vid = v[2] ? Number(v[2]) : null;
+      if (vid === null && method === "POST") {
+        sameSite(req);
+        await readJson(req);
+        if (!notes.keepNow(v[1])) throw new ProjectError(404, "없는 메모예요");
+        json(res, 204, null);
+        return true;
+      }
       if (vid === null && method === "GET") {
         const list = notes.versions(v[1]);
         if (!list) throw new ProjectError(404, "없는 메모예요");

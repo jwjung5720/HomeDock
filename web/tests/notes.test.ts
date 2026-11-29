@@ -423,7 +423,7 @@ const httpApi: SyncApi = {
 };
 const memory = (): DraftStore & { m: Map<string, string> } => {
   const m = new Map<string, string>();
-  return { m, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
+  return { m, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k), keys: () => [...m.keys()] };
 };
 const until = async (f: () => boolean, ms = 5000) => {
   const end = Date.now() + ms;
@@ -547,6 +547,64 @@ describe("save queue (NoteSync)", () => {
     await s4.load();
     expect(s4.state).toMatchObject({ status: "conflict", restored: true, draft: { body: "로컬 수정" }, conflict: { body: "다른 기기 수정" } });
     expect((await call("GET", `/api/notes/${n.id}`)).body.body).toBe("다른 기기 수정");
+  });
+
+  it("another tab's save never clears this tab's unsaved text; a closed tab's text is offered, not lost", async () => {
+    const n = (await call("POST", "/api/notes", { title: "두 탭 초안", body: "처음" })).body as Note;
+    const drafts = memory(); // one browser profile: the tabs share localStorage
+    const live = new Set(["tabaaaa1", "tabbbbb2", "tabccccc"]);
+    const tab = (id: string) => ({ id, alive: (x: string) => live.has(x) });
+    const keep = async (id: string) => void (await call("POST", `/api/notes/${id}/versions`, {}));
+    const a = new NoteSync(n.id, { api: httpApi, drafts, delay: 1, retries: [60_000], tab: tab("tabaaaa1"), keepVersion: keep });
+    const b = new NoteSync(n.id, { api: httpApi, drafts, delay: 1, tab: tab("tabbbbb2"), keepVersion: keep });
+    await Promise.all([a.load(), b.load()]);
+    failPuts = 1;
+    a.edit({ body: "A-unsaved" });
+    await until(() => a.state.status === "error");
+    b.edit({ body: "B-saved" });
+    await b.flush();
+    expect(b.state.status).toBe("saved");
+    // B's confirmed save cleared only B's copy
+    expect(JSON.parse(drafts.m.get(`refind-note-draft:${n.id}:tabaaaa1`)!).body).toBe("A-unsaved");
+    expect([...drafts.m.keys()]).toEqual([`refind-note-draft:${n.id}:tabaaaa1`]);
+    // a tab still open is not offered to others (it shows its own text and will meet the conflict itself)
+    await b.refresh();
+    expect(b.state.others).toEqual([]);
+    // A is closed; the memo opened again shows the saved text and offers A's
+    live.delete("tabaaaa1");
+    const c = new NoteSync(n.id, { api: httpApi, drafts, delay: 1, tab: tab("tabccccc"), keepVersion: keep });
+    await c.load();
+    expect(c.state.draft!.body).toBe("B-saved");
+    expect(c.state.others).toMatchObject([{ body: "A-unsaved", stale: true }]);
+    await c.takeOther(c.state.others[0].key);
+    expect((await call("GET", `/api/notes/${n.id}`)).body.body).toBe("A-unsaved");
+    expect(c.state.others).toEqual([]);
+    expect(drafts.m.has(`refind-note-draft:${n.id}:tabaaaa1`)).toBe(false);
+    // what it replaced is an earlier version
+    const vs = (await call("GET", `/api/notes/${n.id}/versions`)).body.versions;
+    expect(vs[0].reason).toBe("replace");
+    expect((await call("GET", `/api/notes/${n.id}/versions/${vs[0].id}`)).body.body).toBe("B-saved");
+    // dropping one removes it; a copy equal to the note is cleared silently
+    drafts.m.set(`refind-note-draft:${n.id}:gone0001`, JSON.stringify({ title: "두 탭 초안", body: "버릴 글", project: null, base: 1, at: new Date().toISOString() }));
+    drafts.m.set(`refind-note-draft:${n.id}:gone0002`, JSON.stringify({ title: "두 탭 초안", body: "A-unsaved", project: null, base: 1, at: new Date().toISOString() }));
+    await c.refresh();
+    expect(c.state.others.map((o) => o.body)).toEqual(["버릴 글"]);
+    expect(drafts.m.has(`refind-note-draft:${n.id}:gone0002`)).toBe(false);
+    c.dropOther(c.state.others[0].key);
+    expect(c.state.others).toEqual([]);
+    expect(drafts.m.has(`refind-note-draft:${n.id}:gone0001`)).toBe(false);
+  });
+
+  it("text a closed tab (or the old shared key) left on the current version comes back by itself", async () => {
+    const n = (await call("POST", "/api/notes", { title: "닫힌 탭" })).body as Note;
+    const drafts = memory();
+    drafts.m.set(`refind-note-draft:${n.id}`, JSON.stringify({ title: "닫힌 탭", body: "예전 방식으로 남은 글", project: null, base: 1, at: new Date().toISOString() }));
+    const s = new NoteSync(n.id, { api: httpApi, drafts, delay: 1, tab: { id: "tabnew01", alive: () => false } });
+    await s.load();
+    expect(s.state).toMatchObject({ restored: true, draft: { body: "예전 방식으로 남은 글" }, others: [] });
+    await until(() => s.state.status === "saved");
+    expect((await call("GET", `/api/notes/${n.id}`)).body.body).toBe("예전 방식으로 남은 글");
+    expect(drafts.m.size).toBe(0);
   });
 
   it("a late refresh answer never replaces text typed meanwhile", async () => {

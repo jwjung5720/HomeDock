@@ -13,6 +13,7 @@ const REASON: Record<NoteVersionInfo["reason"], string> = {
   time: "그 전에 쓰던 상태",
   cut: "한꺼번에 많이 지우기 전",
   restore: "되돌리기 전",
+  replace: "닫힌 탭의 글로 바꾸기 전",
 };
 
 /** what the note is on screen now (the draft, so the last second of typing counts) */

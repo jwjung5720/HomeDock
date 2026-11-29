@@ -192,6 +192,21 @@ try{
         await p.waitForFunction(()=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value==="첫 줄\n둘째 줄");
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄");
         await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");}
+        // two tabs of one browser: B's save must not wipe A's unsaved text; once A is closed its text is offered
+        {const notePath=new URL(p.url()).hash;const pa=await context.newPage();pa.setDefaultTimeout(8000);
+        await pa.route("**/api/notes/"+gid,r=>r.request().method()==="PUT"?r.fulfill({status:503,json:{error:"잠시 문제"}}):r.fallback());
+        await pa.goto(url+"/"+notePath);const edA=pa.getByRole("textbox",{name:"본문 (Markdown)"});await edA.fill("A 탭에서 저장 못 한 글");
+        await pa.locator("[data-save=error]").waitFor();
+        const w=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await p.bringToFront();
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("B 탭에서 저장한 글");await w;
+        await pa.close();await p.reload();
+        const left=p.getByRole("region",{name:"닫힌 탭에 남은 글"});await left.waitFor();
+        await left.getByRole("button",{name:"비교해 보기"}).click();await left.getByText("A 탭에서 저장 못 한 글").waitFor();
+        await left.getByRole("button",{name:"이 글로 바꾸기"}).click();await left.waitFor({state:"detached"});
+        await p.waitForFunction(()=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value==="A 탭에서 저장 못 한 글");
+        await p.waitForFunction(async id=>(await fetch("/api/notes/"+id).then(r=>r.json())).body==="A 탭에서 저장 못 한 글",gid);
+        const vs=(await fetch(url+"/api/notes/"+gid+"/versions").then(r=>r.json())).versions;assert.equal(vs[0].reason,"replace");
+        const w2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await w2;}
         // side list: rename (F2), copy, delete from the ⋯ menu
         const side=p.getByRole("complementary",{name:"파일 탐색"});
         const rowBtn=side.getByRole("button",{name:"내보낼 메모: 1차/초안",exact:true});
@@ -274,7 +289,7 @@ try{
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
         assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

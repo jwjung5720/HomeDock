@@ -171,6 +171,14 @@ export class NoteStore {
     return Number(r.lastInsertRowid);
   }
 
+  /** keep the note as it is now (before text from elsewhere replaces it); false if there is no such note */
+  keepNow(id: unknown, now = new Date()): boolean {
+    const n = this.get(id);
+    if (!n) return false;
+    this.checkpoint(n, n, now, "replace");
+    return true;
+  }
+
   /** kept versions of a note, newest first (without their text) */
   versions(id: unknown): NoteVersionInfo[] | null {
     const n = this.get(id);

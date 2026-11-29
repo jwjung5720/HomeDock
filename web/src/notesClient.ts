@@ -10,13 +10,58 @@ const storage = (() => {
     return null;
   }
 })();
-export const syncs = new NoteSyncs({ api: notesApi, drafts: storage });
+
+/**
+ * This tab's id (kept over a reload in sessionStorage) and a heartbeat in localStorage, so a tab can tell
+ * its own unsaved copy from one a closed tab left. A duplicated tab copies sessionStorage: it sees the
+ * original's fresh heartbeat and takes a new id.
+ */
+const ALIVE = "refind-tab-alive:";
+const tab = (() => {
+  const fresh = (id: string) => {
+    const t = Number(storage?.getItem(ALIVE + id));
+    return Date.now() - t < 25_000;
+  };
+  let id = "";
+  try {
+    id = sessionStorage.getItem("refind-tab-id") ?? "";
+    if (!/^[a-z0-9]{8,16}$/.test(id) || fresh(id)) id = Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+    sessionStorage.setItem("refind-tab-id", id);
+  } catch {
+    id = Math.random().toString(36).slice(2, 12).padEnd(8, "0");
+  }
+  const beat = () => {
+    try {
+      storage?.setItem(ALIVE + id, String(Date.now()));
+    } catch {}
+  };
+  beat();
+  setInterval(beat, 10_000);
+  addEventListener("pageshow", beat);
+  addEventListener("pagehide", () => {
+    try {
+      storage?.removeItem(ALIVE + id);
+    } catch {}
+  });
+  // heartbeats of tabs gone for a day (a crash leaves them) are cleared
+  try {
+    for (const k of Object.keys(storage ?? {})) if (k.startsWith(ALIVE) && Date.now() - Number(storage!.getItem(k)) > 86_400_000) storage!.removeItem(k);
+  } catch {}
+  return { id, alive: (other: string) => other === id || fresh(other) };
+})();
+
+export const syncs = new NoteSyncs({
+  api: notesApi,
+  drafts: storage && { getItem: (k) => storage.getItem(k), setItem: (k, v) => storage.setItem(k, v), removeItem: (k) => storage.removeItem(k), keys: () => Object.keys(storage) },
+  tab,
+  keepVersion: (id) => notesApi.keepVersion(id),
+});
 
 addEventListener("pagehide", () => syncs.all().forEach((s) => s.sendBeacon()));
 // another tab or the app itself may have saved a note in the meantime
 addEventListener("focus", () => syncs.all().forEach((s) => void s.refresh()));
 
-const LOADING: SyncState = { status: "loading", note: null, draft: null, error: "", conflict: null, restored: false, retryIn: null };
+const LOADING: SyncState = { status: "loading", note: null, draft: null, error: "", conflict: null, restored: false, retryIn: null, others: [] };
 
 export function useNoteSync(id: string | null): [SyncState, NoteSync | null] {
   const s = id ? syncs.get(id) : null;

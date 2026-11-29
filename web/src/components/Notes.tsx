@@ -3,11 +3,12 @@ import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { checkEvidence, findEvidence, relinkEvidence, type EvidenceRef } from "../../shared/evidence.ts";
-import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
+import { noteTitle, type NoteContent, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
 import type { ProjectInfo } from "../../shared/projects.ts";
 import { locateApi, notesApi, projectsApi } from "../api.ts";
 import { ago, syncs, useNoteSync } from "../notesClient.ts";
-import type { SyncState } from "../noteSync.ts";
+import type { OtherDraft, SyncState } from "../noteSync.ts";
+import { bodyDiff } from "../../shared/lineDiff.ts";
 import CitationContext from "./CitationContext.tsx";
 import NoteBody from "./NoteBody.tsx";
 import NoteHistory from "./NoteHistory.tsx";
@@ -474,6 +475,47 @@ const STATUS: Record<SyncState["status"], string> = {
   missing: "지워진 메모",
 };
 
+/** Unsaved text a closed tab left for this memo: look at it, put it in, or throw it away. */
+function LeftBehind({ o, now, onTake, onDrop }: { o: OtherDraft; now: NoteContent; onTake: () => Promise<void>; onDrop: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const diff = useMemo(() => (open ? bodyDiff(now.body, o.body) : null), [open, now.body, o.body]);
+  return (
+    <div role="region" aria-label="닫힌 탭에 남은 글" className="mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <AlertTriangle className="h-4 w-4 shrink-0 text-bad" />
+        <p className="min-w-0 flex-1">
+          닫힌 탭에 저장되지 않은 글이 남아 있어요 · {ago(o.at)}
+          {o.stale && <span className="text-muted-foreground"> (그 뒤 메모가 다른 곳에서 바뀌었어요)</span>}
+        </p>
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="h-8 rounded-md px-2 hover:bg-accent">{open ? "접기" : "비교해 보기"}</button>
+        <button disabled={busy} onClick={async () => {
+          setBusy(true);
+          setErr("");
+          try { await onTake(); toast("닫힌 탭의 글로 바꿨어요. 바꾸기 전 내용은 ‘이전 버전’에 있어요"); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+        }} className="h-8 rounded-md border border-border bg-background px-2 font-medium hover:bg-accent disabled:opacity-50">이 글로 바꾸기</button>
+        <button onClick={onDrop} className="h-8 rounded-md px-2 text-muted-foreground hover:bg-accent hover:text-bad">버리기</button>
+      </div>
+      {err && <p className="mt-1 text-xs text-bad">{err}</p>}
+      {open && (
+        <div className="mt-2">
+          <p className="mb-1 text-xs text-muted-foreground">
+            지금 메모와 비교: <span className="text-bad">− 바꾸면 빠지는 줄</span> · <span className="text-ok">+ 남아 있던 글에만 있는 줄</span>
+            {o.title !== now.title && <> · 제목 ‘{noteTitle(o.title)}’</>}
+          </p>
+          <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-border bg-background p-2 font-mono text-xs leading-5">
+            {diff ? diff.map((x, i) => x.kind === "skip"
+              ? <div key={i} className="select-none text-center text-muted-foreground">⋯ 같은 줄 {x.count}개 ⋯</div>
+              : <div key={i} className={x.kind === "del" ? "bg-bad/10 text-bad line-through decoration-bad/40" : x.kind === "add" ? "bg-ok/10 text-ok" : ""}>{x.kind === "del" ? "− " : x.kind === "add" ? "+ " : "  "}<span className="whitespace-pre-wrap break-all">{x.text || " "}</span></div>)
+              : <span className="whitespace-pre-wrap break-all">{o.body}</span>}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   const tone = st.status === "error" || st.status === "conflict" || st.status === "missing" ? "text-bad" : "text-muted-foreground";
   return (
@@ -594,6 +636,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
         )}
         {st.status === "conflict" && st.conflict && <Conflict st={st} onMine={() => void sync?.keepMine()} onTheirs={() => sync?.takeTheirs()} />}
         {st.restored && st.status !== "conflict" && <p className="mt-2 text-xs text-muted-foreground">이 탭에 남아 있던, 저장되지 않은 수정을 되살렸어요.</p>}
+        {st.others.map((o) => <LeftBehind key={o.key} o={o} now={d} onTake={() => sync!.takeOther(o.key)} onDrop={() => sync!.dropOther(o.key)} />)}
 
         {/* a long title wraps instead of running off under the source pane (one line of text; Enter goes to the body) */}
         <textarea

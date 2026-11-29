@@ -126,6 +126,7 @@ export const notesApi = {
   saveToNas: (id: string, root: string, format: "txt" | "md") => send("POST", `/api/notes/${encodeURIComponent(id)}/nas`, { root, format }).then((r) => j<{ path: string; replaced: boolean }>(r)),
   versions: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/versions`, { cache: "no-store" }).then((r) => j<{ versions: NoteVersionInfo[] }>(r)),
   version: (id: string, vid: number) => fetch(`/api/notes/${encodeURIComponent(id)}/versions/${vid}`, { cache: "no-store" }).then((r) => j<{ id: number; at: string; title: string; body: string }>(r)),
+  keepVersion: (id: string) => send("POST", `/api/notes/${encodeURIComponent(id)}/versions`, {}).then(ok),
   restoreVersion: (id: string, vid: number, baseVersion: number) =>
     send("POST", `/api/notes/${encodeURIComponent(id)}/versions/${vid}/restore`, { baseVersion }).then((r) => j<{ note: Note; undo: number | null }>(r)),
   reads: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/reads`).then((r) => j<NoteRead[]>(r)),

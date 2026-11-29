@@ -4,7 +4,9 @@
 //    so answers can't arrive out of order and an older answer never replaces newer text
 //  - every save names the version it was based on; if the note changed elsewhere the server refuses (409)
 //    and the user chooses which text to keep: nothing is overwritten silently
-//  - each tab backs up its unsaved text separately until the server has it, so a reload restores it
+//  - each tab backs up its unsaved text under its own key until the server has it, so a reload restores it;
+//    another tab's save never clears it. Text a closed tab left behind is restored when it is based on the
+//    current version, and otherwise offered next to the note ("others") for the user to look at and pick
 //  - failed saves (offline, server error) are retried with growing pauses, and can be retried by hand
 import { sameContent, type Note, type NoteContent } from "../shared/notes.ts";
 
@@ -22,6 +24,14 @@ export interface SyncState {
   restored: boolean;
   /** ms until the next automatic retry, when status is "error" */
   retryIn: number | null;
+  /** unsaved text closed tabs left for this note, that differs from it (newest first) */
+  others: OtherDraft[];
+}
+export interface OtherDraft extends NoteContent {
+  key: string;
+  at: string;
+  /** the version it was based on is not the note's current one (someone saved after it) */
+  stale: boolean;
 }
 export interface SyncApi {
   get(id: string): Promise<Note | null>;
@@ -31,6 +41,13 @@ export interface DraftStore {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
   removeItem(k: string): void;
+  /** all keys (to find what other tabs left); without it only this tab's own copy is seen */
+  keys?(): string[];
+}
+/** this browser tab, and whether the tab that wrote a draft is still open */
+export interface TabInfo {
+  id: string;
+  alive(id: string): boolean;
 }
 interface Backup extends NoteContent {
   base: number;
@@ -44,15 +61,31 @@ export interface SyncDeps {
   retries?: number[];
   setTimer?: (f: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
+  tab?: TabInfo;
+  /** keep the note as it is now as an earlier version (before text from a closed tab replaces it) */
+  keepVersion?: (id: string) => Promise<unknown>;
 }
 
 const content = (n: NoteContent): NoteContent => ({ title: n.title, body: n.body, project: n.project ?? null });
 export const draftKey = (id: string) => `refind-note-draft:${id}`;
+/** a tab's own copy; the bare key is the one all tabs shared before (read as left by a closed tab) */
+const tabKey = (id: string, tab: string) => (tab ? `${draftKey(id)}:${tab}` : draftKey(id));
+/** drafts left more than this long ago are dropped */
+const OTHER_MAX_AGE = 30 * 86_400_000;
+const NO_TAB: TabInfo = { id: "", alive: () => false };
+function parseBackup(raw: string | null): Backup | null {
+  try {
+    const b = raw ? JSON.parse(raw) : null;
+    return b && typeof b.title === "string" && typeof b.body === "string" && Number.isSafeInteger(b.base) ? { ...b, project: b.project ?? null } : null;
+  } catch {
+    return null;
+  }
+}
 
 export class NoteSync {
   readonly id: string;
-  state: SyncState = { status: "loading", note: null, draft: null, error: "", conflict: null, restored: false, retryIn: null };
-  private deps: Required<Omit<SyncDeps, "drafts">> & { drafts: DraftStore | null };
+  state: SyncState = { status: "loading", note: null, draft: null, error: "", conflict: null, restored: false, retryIn: null, others: [] };
+  private deps: Required<Omit<SyncDeps, "drafts" | "keepVersion">> & { drafts: DraftStore | null; keepVersion?: SyncDeps["keepVersion"] };
   private listeners = new Set<() => void>();
   private timer: unknown = null;
   private inflight: Promise<void> | null = null;
@@ -69,8 +102,12 @@ export class NoteSync {
       retries: [2000, 5000, 15000, 30000],
       setTimer: (f, ms) => setTimeout(f, ms),
       clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+      tab: NO_TAB,
       ...deps,
     };
+  }
+  private get key() {
+    return tabKey(this.id, this.deps.tab.id);
   }
 
   subscribe(f: () => void) {
@@ -85,19 +122,52 @@ export class NoteSync {
   // ---- local copy of unsaved text
   private readBackup(): Backup | null {
     try {
-      const raw = this.deps.drafts?.getItem(draftKey(this.id));
-      const b = raw ? JSON.parse(raw) : null;
-      return b && typeof b.title === "string" && typeof b.body === "string" && Number.isSafeInteger(b.base) ? { ...b, project: b.project ?? null } : null;
+      return parseBackup(this.deps.drafts?.getItem(this.key) ?? null);
     } catch {
       return null;
     }
+  }
+  private drop(key: string) {
+    try {
+      this.deps.drafts?.removeItem(key);
+    } catch {}
+  }
+
+  /**
+   * Copies of this note's unsaved text left by tabs that are closed now (and the old shared key).
+   * Those equal to `n` or very old are removed; a live tab's copy is its own business.
+   */
+  private leftBehind(n: Note): (Backup & { key: string })[] {
+    const d = this.deps.drafts;
+    let keys: string[] = [];
+    try {
+      keys = d?.keys?.() ?? [];
+    } catch {}
+    const prefix = draftKey(this.id);
+    const out: (Backup & { key: string })[] = [];
+    for (const k of keys) {
+      if (k === this.key || (k !== prefix && !k.startsWith(prefix + ":"))) continue;
+      const owner = k === prefix ? "" : k.slice(prefix.length + 1);
+      if (owner && this.deps.tab.alive(owner)) continue;
+      const b = parseBackup(d!.getItem(k));
+      if (!b || sameContent(b, n) || !(Date.now() - Date.parse(b.at) < OTHER_MAX_AGE)) {
+        this.drop(k);
+        continue;
+      }
+      out.push({ ...b, key: k });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+  private offer(list: (Backup & { key: string })[], n: Note) {
+    const others = list.map((b): OtherDraft => ({ key: b.key, title: b.title, body: b.body, project: b.project, at: b.at, stale: b.base !== n.version }));
+    if (others.length || this.state.others.length) this.set({ others });
   }
   private writeBackup() {
     const { draft, note } = this.state;
     if (!draft || !note) return;
     try {
-      if (sameContent(draft, note)) this.deps.drafts?.removeItem(draftKey(this.id));
-      else this.deps.drafts?.setItem(draftKey(this.id), JSON.stringify({ ...draft, base: note.version, at: new Date().toISOString() } satisfies Backup));
+      if (sameContent(draft, note)) this.deps.drafts?.removeItem(this.key);
+      else this.deps.drafts?.setItem(this.key, JSON.stringify({ ...draft, base: note.version, at: new Date().toISOString() } satisfies Backup));
     } catch {
       // storage full or blocked: the server copy is still being saved
     }
@@ -115,17 +185,23 @@ export class NoteSync {
         throw e;
       }
       if (!n) return this.set({ status: "missing", error: "" });
-      const b = this.readBackup();
+      let b = this.readBackup();
+      const left = this.leftBehind(n);
+      // nothing of this tab's own: a closed tab's text based on the current version comes back by itself (offline, then closed)
+      if ((!b || sameContent(b, n)) && left[0] && left[0].base === n.version) {
+        b = left.shift()!;
+        this.drop((b as Backup & { key: string }).key);
+      }
+      this.offer(left, n);
       if (b && !sameContent(b, n)) {
         if (b.base === n.version) {
           this.set({ note: n, draft: content(b), status: "pending", error: "", restored: true });
           this.schedule(0);
         } else this.set({ note: n, draft: content(b), status: "conflict", conflict: n, error: "", restored: true });
+        this.writeBackup(); // under this tab's key from now on
         return;
       }
-      try {
-        this.deps.drafts?.removeItem(draftKey(this.id));
-      } catch {}
+      this.drop(this.key);
       this.set({ note: n, draft: content(n), status: "saved", error: "" });
     })();
     return this.loading;
@@ -285,6 +361,25 @@ export class NoteSync {
     if (before !== this.edits || this.state.status !== "saved" || this.inflight) return;
     if (!n) return this.set({ status: "missing", error: "다른 곳에서 이 메모를 지웠어요" });
     if (this.state.note && n.version > this.state.note.version) this.set({ note: n, draft: content(n) });
+    this.offer(this.leftBehind(n), n); // a tab closed meanwhile may have left text
+  }
+
+  /** Text a closed tab left: put it in this editor (what the note is now is kept as an earlier version first). */
+  async takeOther(key: string) {
+    const o = this.state.others.find((x) => x.key === key);
+    if (!o) return;
+    await this.flush();
+    if (this.state.status !== "saved") throw new Error("메모를 먼저 저장해야 바꿀 수 있어요");
+    await this.deps.keepVersion?.(this.id);
+    this.drop(key);
+    this.set({ others: this.state.others.filter((x) => x.key !== key) });
+    this.edit({ title: o.title, body: o.body });
+    await this.flush();
+  }
+  /** Text a closed tab left: throw it away. */
+  dropOther(key: string) {
+    this.drop(key);
+    this.set({ others: this.state.others.filter((x) => x.key !== key) });
   }
 
   /** Page is going away: send unsaved text with keepalive (the local copy stays until the server confirms it). */
@@ -323,7 +418,8 @@ export class NoteSyncs {
   forget(id: string) {
     this.map.delete(id);
     try {
-      this.deps.drafts?.removeItem(draftKey(id));
+      const d = this.deps.drafts;
+      for (const k of d?.keys?.() ?? [draftKey(id)]) if (k === draftKey(id) || k.startsWith(draftKey(id) + ":")) d?.removeItem(k);
     } catch {}
   }
   all() {

@@ -71,6 +71,6 @@ export const noteTitle = (t: string) => t.trim() || "제목 없음";
 export const sameContent = (a: NoteContent, b: NoteContent) => a.title === b.title && a.body === b.body && (a.project ?? null) === (b.project ?? null);
 
 /** why an earlier version was kept: a new sitting, a big cut at once, or what a restore replaced */
-export type VersionReason = "time" | "cut" | "restore";
+export type VersionReason = "time" | "cut" | "restore" | "replace";
 /** an earlier version of a note kept in notes.db (its own text; the MCP read log never holds text) */
 export interface NoteVersionInfo { id: number; at: string; reason: VersionReason; title: string; lines: number; chars: number }
