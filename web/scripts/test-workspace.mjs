@@ -207,6 +207,19 @@ try{
         await p.waitForFunction(async id=>(await fetch("/api/notes/"+id).then(r=>r.json())).body==="A 탭에서 저장 못 한 글",gid);
         const vs=(await fetch(url+"/api/notes/"+gid+"/versions").then(r=>r.json())).versions;assert.equal(vs[0].reason,"replace");
         const w2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await w2;}
+        // the desk draft too: B saving its desk text as a memo leaves A's desk text alone; after A closes, a new tab gets it
+        {const da=await context.newPage();da.setDefaultTimeout(8000);await da.goto(url+"/#view=home");
+        await da.getByRole("textbox",{name:"빠른 메모"}).fill("A 탭 데스크 글");await da.getByRole("textbox",{name:"메모 제목"}).fill("A 제목");
+        const db=await context.newPage();db.setDefaultTimeout(8000);await db.goto(url+"/#view=home");
+        assert.equal(await db.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"","a live tab's desk text leaked into another tab");
+        await db.getByRole("textbox",{name:"빠른 메모"}).fill("B 탭 데스크 글");
+        const made=db.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/notes"&&r.ok());
+        await db.getByRole("button",{name:"메모로 저장"}).click();const bNote=await (await made).json();await db.close();
+        await da.reload();assert.equal(await da.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"A 탭 데스크 글");
+        await da.close();const dc=await context.newPage();dc.setDefaultTimeout(8000);await dc.goto(url+"/#view=home");
+        assert.equal(await dc.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"A 탭 데스크 글");assert.equal(await dc.getByRole("textbox",{name:"메모 제목"}).inputValue(),"A 제목");
+        await dc.getByRole("textbox",{name:"빠른 메모"}).fill("");await dc.getByRole("textbox",{name:"메모 제목"}).fill("");await dc.close();
+        await fetch(url+"/api/notes/"+bNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});await p.bringToFront();}
         // side list: rename (F2), copy, delete from the ⋯ menu
         const side=p.getByRole("complementary",{name:"파일 탐색"});
         const rowBtn=side.getByRole("button",{name:"내보낼 메모: 1차/초안",exact:true});
@@ -341,7 +354,7 @@ try{
         await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

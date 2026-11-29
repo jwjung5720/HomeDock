@@ -4,24 +4,23 @@ import type { OpenedItem, Todo } from "../../shared/types.ts";
 import { captureMarkdown } from "../noteCapture.ts";
 import { todosApi } from "../api.ts";
 import { ago } from "../notesClient.ts";
+import { readDesk, writeDesk } from "../deskStore.ts";
 import { isoDay } from "./Calendar.tsx";
 import { useNoteList, useNow } from "./Notes.tsx";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
-const draftKey = "refind-quick-note";
-const titleKey = "refind.desk-title";
 /** where the caret was in the quick note, so a quote from the source beside it goes there */
 let deskCaret: number | null = null;
 
 /** The desk's draft (title, text, caret) at this moment: what "작성 중인 메모에 인용" turns into a memo. */
 export function deskDraft() {
-  const get = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } };
-  const body = get(draftKey);
-  return { title: get(titleKey).trim(), body, caret: deskCaret === null ? body.length : Math.min(deskCaret, body.length) };
+  const body = readDesk("body");
+  return { title: readDesk("title").trim(), body, caret: deskCaret === null ? body.length : Math.min(deskCaret, body.length) };
 }
 /** the draft became a memo: the desk starts empty */
 export function clearDeskDraft() {
-  try { localStorage.removeItem(draftKey); localStorage.removeItem(titleKey); } catch {}
+  writeDesk("body", "");
+  writeDesk("title", "");
   deskCaret = null;
 }
 
@@ -68,7 +67,7 @@ const row = "flex w-full min-w-0 items-center gap-3 rounded px-2 py-2 text-left 
 
 export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<boolean>; creating: boolean }) {
   const [draft, setDraft] = useState(() => {
-    try { return localStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+    return readDesk("body");
   });
   const input = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(draft);
@@ -77,10 +76,7 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
   const edit = (value: string) => {
     latest.current = value;
     setDraft(value);
-    try {
-      if (value) localStorage.setItem(draftKey, value);
-      else localStorage.removeItem(draftKey);
-    } catch {}
+    writeDesk("body", value);
   };
   // pasted or picked images become Markdown at the caret (one after another), saved like the editor's captures
   const addImages = async (images: File[], caret: number) => {

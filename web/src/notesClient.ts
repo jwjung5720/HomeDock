@@ -17,7 +17,7 @@ const storage = (() => {
  * original's fresh heartbeat and takes a new id.
  */
 const ALIVE = "refind-tab-alive:";
-const tab = (() => {
+export const tab = (() => {
   const fresh = (id: string) => {
     const t = Number(storage?.getItem(ALIVE + id));
     return Date.now() - t < 25_000;
