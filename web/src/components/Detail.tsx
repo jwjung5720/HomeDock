@@ -1,6 +1,6 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { highlightAll, pdfPageCount } from "../../shared/match.ts";
+import { highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
 import type { Seg } from "../../shared/match.ts";
 import type { Place } from "./Sentence.tsx";
@@ -253,6 +253,11 @@ export default function Detail({
                 <Segs segs={passage.segs} />
               </p>
             </div>
+            {/* the matched sentence can be quoted straight away (no need to pick the place again) */}
+            {raw?.text && d && (() => {
+              const at = passagePlace(raw.text, passage);
+              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} />;
+            })()}
           </div>
         )}
         {!active && !passage && d?.kind === "pdf" && page !== null && at && (

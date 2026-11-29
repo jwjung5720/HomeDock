@@ -179,7 +179,10 @@ export default function Notes({
 
   if (noteId)
     return (
-      <section aria-label="메모 편집" className="flex h-full min-w-0 flex-col bg-background">
+      // while a new note is being made this one stays on screen: lock its fields so typing meant for the new note
+      // cannot land in (and overwrite) this one
+      <section aria-label="메모 편집" aria-busy={creating || undefined} className="flex h-full min-w-0 flex-col bg-background">
+        <fieldset disabled={creating} className="contents">
         <Editor
           onOpenNote={setNoteId}
           onSearch={onSearch}
@@ -193,6 +196,7 @@ export default function Notes({
           }}
           onOpenEvidence={onOpenEvidence}
         />
+        </fieldset>
       </section>
     );
 

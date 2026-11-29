@@ -459,8 +459,21 @@ describe("save queue (NoteSync)", () => {
     first.rememberCursor(1);
     const reopened = new NoteSync(n.id, {api: httpApi, drafts});
     await reopened.append("> 근거", true);
-    expect(reopened.state.draft?.body).toBe("위\n> 근거\n아래");
-    expect(reopened.cursor).toBe("위\n> 근거\n".length);
+    // the sentence being written is not cut in two: the quote goes after its line, the caret stays in it
+    expect(reopened.state.draft?.body).toBe("위아래\n\n> 근거\n");
+    expect(reopened.cursor).toBe(1);
+  });
+
+  it("puts evidence after the current line, with blank lines so the next paragraph stays out of the quote", async () => {
+    const n = (await call("POST", "/api/notes", {body: "첫 문장 쓰는 중\n다음 단락"})).body as Note;
+    const s = new NoteSync(n.id, {api: httpApi, drafts: memory()});
+    s.rememberCursor(4);
+    await s.append("> 근거\n> — [문서 · 4쪽](#open=a)", true);
+    expect(s.state.draft?.body).toBe("첫 문장 쓰는 중\n\n> 근거\n> — [문서 · 4쪽](#open=a)\n\n다음 단락");
+    expect(s.cursor).toBe(4);
+    s.rememberCursor(s.state.draft!.body.length);
+    await s.append("> 둘째", true);
+    expect(s.state.draft?.body.endsWith("다음 단락\n\n> 둘째\n")).toBe(true);
   });
 
   it("appending evidence goes through the same queue as typing", async () => {

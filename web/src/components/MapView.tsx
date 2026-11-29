@@ -1086,7 +1086,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
             </ul>
           </div>
           <div className="flex gap-2 border-t border-[var(--s-line)] p-3">
-            <button onClick={() => onOpen(active.id)} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--s-accent)] text-[13px] font-semibold text-[#0b1018] hover:brightness-110">{active.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight className="h-4 w-4" /></button>
+            <button onClick={() => onOpen(active.id)} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--s-accent)] text-[13px] font-semibold text-[var(--s-on-accent)] hover:brightness-110">{active.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight className="h-4 w-4" /></button>
           </div>
         </aside>
       )}

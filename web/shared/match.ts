@@ -174,3 +174,27 @@ export function cleanText(text: string): string {
 export function quoteForPlace(passage: { page: number | null } | null | undefined, page?: number | null, line?: number | null, quote?: string): string | null {
   return quote && (line != null || (page != null && page !== passage?.page)) ? quote : null;
 }
+
+/**
+ * Turn a search passage (whitespace collapsed, maybe cut with "…") back into a place in the original text that can be
+ * quoted: the sentence(s) around it, at most `max` characters. Null when the passage is not in this text.
+ */
+export function passagePlace(text: string | null | undefined, passage: Passage | null | undefined, max = 300): { start: number; end: number; quote: string; line: number } | null {
+  if (!text || !passage) return null;
+  const shown = passage.segs.map((s) => s.t).join("").replace(/^…|…$/g, "").trim();
+  if (!shown) return null;
+  const pattern = new RegExp(shown.split(/\s+/).map(escapeRe).join("\\s+"));
+  const m = pattern.exec(text);
+  if (!m) return null;
+  // widen to whole sentences (a sentence ends at . ! ? 。 or a blank line), but not past `max`
+  const stop = /[.!?。](?=\s)|\n\s*\n/g;
+  let start = 0;
+  for (const s of text.slice(0, m.index).matchAll(stop)) start = s.index! + s[0].length;
+  stop.lastIndex = m.index + m[0].length;
+  const after = stop.exec(text);
+  let end = after ? after.index + (after[0].startsWith("\n") ? 0 : 1) : text.length;
+  while (start < m.index && /\s/.test(text[start])) start++;
+  if (m.index - start > max / 2) start = m.index;
+  if (end - start > max) end = Math.max(m.index + m[0].length, start + max);
+  return { start, end, quote: text.slice(start, end), line: text.slice(0, start).split("\n").length };
+}

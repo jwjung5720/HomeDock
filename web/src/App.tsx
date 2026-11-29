@@ -378,8 +378,10 @@ export default function App() {
   const [lead,setLead] = useState<{id:string;query:string;place:Place|null;hint:OpenHint|null}|null>(null);
   useEffect(()=>{if(!open)setLead(null)},[open]);
   const [sourceOnly,setSourceOnly] = useState(false);
-  const [panelWidth,setPanelWidth] = useState(228);
-  const [sourceWidth,setSourceWidth] = useState(510);
+  const stored = (key: string, fallback: number) => { try { const n = Number(localStorage.getItem(key)); return n > 0 ? n : fallback; } catch { return fallback; } };
+  const [panelWidth,setPanelWidth] = useState(() => stored("refind-panel-width", 228));
+  const [sourceWidth,setSourceWidth] = useState(() => stored("refind-source-width", 510));
+  useEffect(() => { try { localStorage.setItem("refind-panel-width", String(panelWidth)); localStorage.setItem("refind-source-width", String(sourceWidth)); } catch {} }, [panelWidth, sourceWidth]);
   const [sourceFilter,setSourceFilter] = useState("");
   const [tagFilter,setTagFilter] = useState("");
   const dockOriginal = wideEditor && !!open && !restoring;
@@ -533,7 +535,11 @@ export default function App() {
   const [theme, setTheme] = useState<ThemePref>(readTheme);
   const [section, setSection] = useState<"files" | "library">("files");
   const [mapPanel, setMapPanel] = useState(false);
-  useEffect(() => { if (view !== "map") setMapPanel(false); }, [view]);
+  // the map has its own list on the left, and below 1440px a docked original leaves the memo too narrow (399px at 1280):
+  // in both cases the side panel steps aside until a dock button asks for it
+  const roomy = useMedia("(min-width: 1440px)");
+  const crowded = view === "map" || (wideEditor && !!open && !restoring && !roomy);
+  useEffect(() => { setMapPanel(false); }, [view, crowded]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pickTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
   const allNotes = () => {
@@ -556,7 +562,14 @@ export default function App() {
     setKind(null);
     navigate("home");
   };
-  const [tabs, setTabs] = useState<DeskTab[]>([]);
+  // open tabs (and what each showed) survive a reload; a tab whose note or original is gone shows that when chosen
+  const saved = useMemo(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("refind-tabs") || "null");
+      return raw && Array.isArray(raw.tabs) && Array.isArray(raw.snaps) ? raw as { tabs: DeskTab[]; snaps: [string, unknown][] } : null;
+    } catch { return null; }
+  }, []);
+  const [tabs, setTabs] = useState<DeskTab[]>(() => saved?.tabs.slice(0, 24) ?? []);
   // A plain click in the side panel shows the thing in the current tab (like Obsidian/VS Code preview);
   // Ctrl/⌘-click opens a new tab. The panel records the key of the tab to replace just before navigating.
   const replaceFrom = useRef<string | null>(null);
@@ -568,7 +581,13 @@ export default function App() {
   const tabKey = open ? "source:"+open : view === "notes" && noteId ? "note:"+noteId : view === "all" && q ? "query:"+mode+":"+q : view;
   const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : view === "all" && q ? q : viewNames[view];
   const snapshot = {view,day,mode,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
-  const historyByTab = useRef(new Map<string, typeof snapshot>());
+  const historyByTab = useRef(new Map<string, typeof snapshot>((saved?.snaps ?? []) as [string, typeof snapshot][]));
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { localStorage.setItem("refind-tabs", JSON.stringify({ tabs, snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch {}
+    }, 300);
+    return () => clearTimeout(t);
+  });
   useLayoutEffect(() => {historyByTab.current.set(tabKey,snapshot);});
   useLayoutEffect(() => {
     const row:DeskTab={key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined};
@@ -628,14 +647,13 @@ export default function App() {
     newTabClick.current=false;
     go();
   };
-  // the map has its own list on the left, so the side panel stays out of its way unless asked for
-  const panelOpen=(drawer||!rail)&&(view!=="map"||mapPanel||drawer);
+  const panelOpen=(drawer||!rail)&&(!crowded||mapPanel||drawer);
   const showPanel=(next:"files"|"library")=>{
     if(innerWidth<768){setSection(next);setDrawer(d=>!(d&&section===next));return;}
-    if(panelOpen&&section===next){if(view==="map")setMapPanel(false);else toggleSide();return;}
+    if(panelOpen&&section===next){if(crowded)setMapPanel(false);else toggleSide();return;}
     setSection(next);
     if(rail)toggleSide();
-    if(view==="map")setMapPanel(true);
+    if(crowded)setMapPanel(true);
   };
   const tags=[...new Set([...(items||[]).flatMap(i=>i.tags.map(t=>t.name)),...(tagFilter?[tagFilter]:[])])].sort();
   const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>fromPanel(()=>{
@@ -668,7 +686,7 @@ export default function App() {
         <div className="desk-panel-head"><b>{section==="files"?"파일 탐색":"자료함"}</b>
           <span className="flex items-center gap-1">
             {section==="library" && <button title="자료 넣기" aria-label="자료 넣기" onClick={()=>setAdding(true)}><Plus size={16}/></button>}
-            <button title="패널 접기 (Ctrl B)" aria-label="패널 접기" onClick={()=>{if(view==="map")setMapPanel(false);else toggleSide();}}><PanelLeftClose size={16}/></button>
+            <button title="패널 접기 (Ctrl B)" aria-label="패널 접기" onClick={()=>{if(crowded)setMapPanel(false);else toggleSide();}}><PanelLeftClose size={16}/></button>
           </span></div>
         <div className="desk-explorer-scroll">
         {section==="files" ? <>
@@ -692,7 +710,7 @@ export default function App() {
       </aside>}
       {panelOpen && <div className="desk-panel-handle"><Resizer label="파일 탐색 너비" min={175} max={360} value={panelWidth} change={setPanelWidth}/></div>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <TabStrip tabs={tabs} active={tabKey} select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} create={()=>void newNote()} search={()=>setSearching(true)}/>
+        <TabStrip tabs={tabs} active={tabKey} memo={view==="notes"?noteId:null} select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} create={()=>void newNote()} search={()=>setSearching(true)}/>
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {lead && open && lead.id!==open && wideEditor ? (

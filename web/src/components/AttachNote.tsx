@@ -51,6 +51,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
       if (s.state.status === "conflict" || s.state.status === "error" || s.state.status === "missing") throw new Error(s.state.status === "missing" ? "메모가 지워졌어요" : "붙였지만 아직 저장하지 못했어요. 메모를 열어 확인해 주세요");
       lastNote = target;
       setDone({ id: target, title: noteTitle(s.state.draft?.title ?? "") });
+      if (activeNoteId === target) dispatchEvent(new CustomEvent("refind:back-to-note", { detail: target }));
       setOpen(false);
     } catch (e) {
       setErr((e as Error).message);

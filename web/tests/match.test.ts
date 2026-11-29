@@ -114,3 +114,17 @@ describe("findPassage ties", () => {
     expect(p.segs.map((s) => s.t).join("")).toContain("접수");
   });
 });
+
+import { passagePlace } from "../shared/match.ts";
+describe("passagePlace", () => {
+  const text = "제목\n\n청년층은 필요한 정보를 다시 찾을 때 문서의 제목보다\n이전에 읽은 문장을 단서로 삼는다. 응답자의 64%가 그렇다고 답했다.\n\n다음 장.";
+  it("finds a collapsed, cut passage and widens it to its sentence", () => {
+    const p = passagePlace(text, { page: 4, segs: [{ t: "…", hit: false }, { t: "정보를 ", hit: false }, { t: "다시 찾을", hit: true }, { t: " 때 문서의 제목보다 이전에", hit: false }, { t: "…", hit: false }] })!;
+    expect(p.quote).toBe("청년층은 필요한 정보를 다시 찾을 때 문서의 제목보다\n이전에 읽은 문장을 단서로 삼는다.");
+    expect(text.slice(p.start, p.end)).toBe(p.quote);
+    expect(p.line).toBe(3);
+  });
+  it("gives nothing for a passage that is not in the text", () => {
+    expect(passagePlace(text, { page: 1, segs: [{ t: "없는 문장", hit: true }] })).toBeNull();
+  });
+});

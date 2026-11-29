@@ -40,6 +40,21 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     box?.addEventListener("scroll", saveScroll);
     return () => box?.removeEventListener("scroll", saveScroll);
   }, [sync, input, preview]);
+  // after a quote is added from the source beside the note, go back to the sentence being written
+  useEffect(() => {
+    const back = (e: Event) => {
+      const el = input.current;
+      if ((e as CustomEvent<string>).detail !== sync.id || !el || preview) return;
+      requestAnimationFrame(() => {
+        if (!el.isConnected) return;
+        const at = Math.min(sync.cursor ?? el.value.length, el.value.length);
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(at, at);
+      });
+    };
+    addEventListener("refind:back-to-note", back);
+    return () => removeEventListener("refind:back-to-note", back);
+  }, [sync, input, preview]);
   useEffect(() => {
     if (menu !== "notes") return;
     const ac = new AbortController();

@@ -44,12 +44,15 @@ try{
       await p.getByRole("button",{name:"새 메모 탭"}).click();
       const title="재탐색 인터뷰 · "+width+" 해상도에서 긴 한글 제목을 기록한 작업 문서";
       await p.getByPlaceholder("제목 없음",{exact:true}).fill(title);
-      const body="## 관찰 기록\n\n프로젝트 자료를 다시 찾을 때에는 파일명보다 읽었던 문장을 먼저 떠올렸다. 다음 인터뷰에서는 당시 기억한 단서와 실제 원문을 함께 살펴본다.\n\n- [ ] 원문과 대조하기\n- [ ] 인터뷰 질문 보완하기";
+      let body="## 관찰 기록\n\n프로젝트 자료를 다시 찾을 때에는 파일명보다 읽었던 문장을 먼저 떠올렸다. 다음 인터뷰에서는 당시 기억한 단서와 실제 원문을 함께 살펴본다.\n\n- [ ] 원문과 대조하기\n- [ ] 인터뷰 질문 보완하기";
       const saved=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/")&&r.ok());
       const editor=p.getByRole("textbox",{name:"본문 (Markdown)"});
       await editor.fill(body);await saved;
       const id=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
       assert.equal((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body,body);
+      // the writer's caret: end of the sentence "…함께 살펴본다." (third line)
+      await editor.click();await p.keyboard.press("Control+Home");await p.keyboard.press("ArrowDown");await p.keyboard.press("ArrowDown");await p.keyboard.press("End");
+      const caret=await editor.evaluate(el=>el.selectionStart);assert.equal(body.slice(0,caret).split("\n").length,3);
       await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
       await query.fill(pdf.title.split(/[_ .]/)[0]);
       const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor();
@@ -59,6 +62,20 @@ try{
       const bytes=await p.request.get(new URL(await frame.getAttribute("src"),url).href);
       assert.equal((await bytes.body()).subarray(0,5).toString(),"%PDF-");
       if(width>=1000){
+        // the original is a source tab after the "원문" divider; below 1440 the side panel steps aside for the memo
+        assert.equal(await p.locator(".desk-tab[data-source][data-active=true]").count(),1);
+        if(width<1440){assert.equal(await p.getByRole("separator",{name:"파일 탐색 너비"}).count(),0);assert((await editor.boundingBox()).width>=440,"memo too narrow beside the original")}
+        // quote into the memo: after the sentence's line, the sentence untouched, the caret back where the writer was
+        await p.getByRole("button",{name:"이 메모에 인용"}).waitFor().catch(async e=>{await p.screenshot({path:"/tmp/quote-fail.png"});throw e});
+        const put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+id)&&r.ok());
+        await p.getByRole("button",{name:"이 메모에 인용"}).click();await put.catch(async e=>{await p.screenshot({path:"/tmp/quote-fail.png"});console.error("after click:",JSON.stringify((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body).slice(0,500),problems);throw e});
+        const after=(await fetch(url+"/api/notes/"+id).then(r=>r.json())).body;
+        const line=body.split("\n").slice(0,3).join("\n");
+        assert(after.startsWith(line+"\n\n> "),"quote not right after the sentence's line");
+        assert(after.endsWith(body.slice(line.length).replace(/^\n+/,"")),"text after the sentence changed");
+        await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,caret);
+        assert.equal(await p.locator(".desk-tab[data-source] .desk-cited").textContent(),"1");
+        body=after;
         const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
         assert.equal(await handle.getAttribute("aria-valuenow"),"526");
         await p.getByRole("button",{name:"탭 전체로 보기"}).click();assert(await p.locator("main").isHidden());
@@ -103,7 +120,32 @@ try{
         assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"dark");
         if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-map.png")});
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence, tabs, search, PDF, calendar, map and console OK");
+      let calendarNote="";
+      if(width===1440){
+        // tabs survive a reload
+        const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
+        // calendar: a day with documents → one document → its original (only if this library has dated documents)
+        await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+        let dated=false;
+        for(let m=0;m<6&&!dated;m++){
+          const cell=p.locator("button:has(.sr-only:text-matches('자료 [0-9]+개'))").first();
+          if(await cell.count()){await cell.click();dated=true;break}
+          await p.getByRole("button",{name:"이전 달"}).click();await p.waitForTimeout(250);
+        }
+        if(dated){
+          await p.getByText("이날 필요한 자료").locator("xpath=../following-sibling::div[1]//button").first().click();
+          await p.getByRole("button",{name:/전체 화면|원문|자세히/}).first().click();await p.locator("iframe, article, img").first().waitFor();
+          calendarNote="calendar → original OK";
+        } else calendarNote="calendar: no dated documents in this library (not checked)";
+        // map: a place → a document → its original
+        await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space canvas").first().waitFor();
+        const list=p.getByRole("complementary",{name:"지도 탐색"});
+        await list.locator("button.rf-item").first().click();await p.waitForTimeout(500);
+        await list.locator("button.rf-item").first().click();
+        const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
+        await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
+      }
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

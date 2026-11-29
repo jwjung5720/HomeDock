@@ -167,10 +167,15 @@ export class NoteSync {
     const d = this.state.draft;
     if (!d) throw new Error("메모가 없어요");
     if (atCursor && this.cursor !== null) {
-      const at = Math.min(this.cursor, d.body.length);
-      const inserted = (at && d.body[at - 1] !== "\n" ? "\n" : "") + md + "\n";
-      this.rememberCursor(at + inserted.length);
-      this.edit({body: d.body.slice(0, at) + inserted + d.body.slice(at)});
+      // after the line the caret is on, so the sentence being written is not cut in two, with blank lines
+      // around it (a Markdown quote swallows the line right after it); the caret stays where the writer was
+      const caret = Math.min(this.cursor, d.body.length);
+      const end = d.body.indexOf("\n", caret);
+      const before = d.body.slice(0, end < 0 ? d.body.length : end).replace(/\n+$/, "");
+      const after = d.body.slice(before.length).replace(/^\n+/, "");
+      const body = (before ? before + "\n\n" : "") + md + (after ? "\n\n" + after : "\n");
+      this.rememberCursor(Math.min(caret, before.length));
+      this.edit({body});
       await this.flush();
       return;
     }
