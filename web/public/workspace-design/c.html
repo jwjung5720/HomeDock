@@ -1,0 +1,105 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C · Original ReFind</title>
+<style>
+:root{--ink:#232c3b;--mute:#5c6675;--line:#d5dae2;--sheet:#fcfcfa;--panel:#eff2f6;--acc:#375dcc;--acc-soft:#e8eefb;--rail:#26334b}
+*{box-sizing:border-box}html,body{margin:0;height:100%}body{font:14px/1.6 system-ui,"Pretendard",sans-serif;color:var(--ink);background:var(--panel);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.app{display:grid;grid-template-columns:48px 1fr;height:100%}
+.dock{background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0}.dock b{color:#fff;font:700 17px Georgia,serif;margin-bottom:8px}.dock b i{color:#f2b84b;font-style:normal}.dock button{width:34px;height:34px;border-radius:7px;color:#a9b4c6}.dock button[aria-current]{background:#3a4964;color:#fff}
+.work{display:grid;grid-template-rows:40px 1fr 28px;min-width:0}
+.tabs{display:flex;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--line);font-size:12.5px;min-width:0}
+.tab{display:flex;align-items:center;gap:6px;padding:0 12px;max-width:200px;min-width:0;border-right:1px solid var(--line);color:var(--mute);white-space:nowrap}.tab i{font-style:normal;overflow:hidden;text-overflow:ellipsis}
+.tab[aria-selected=true]{background:var(--sheet);color:var(--ink);box-shadow:inset 0 2px var(--acc)}
+.badge{display:inline-grid;place-items:center;min-width:17px;height:17px;border-radius:50%;font:700 10px system-ui;background:var(--acc);color:#fff;padding:0 4px}.badge.none{background:transparent;color:var(--mute);border:1px dashed #9aa3b1}
+.cmd{margin-left:auto;align-self:center;margin-right:10px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 10px;color:var(--mute);font-size:12px}
+.split{display:grid;grid-template-columns:minmax(0,560fr) 48px minmax(0,624fr);min-height:0;position:relative}.split.solo{grid-template-columns:1fr 0 0}
+.memo{background:var(--sheet);overflow:auto;padding:30px 44px;position:relative}.meta{font-size:11.5px;color:var(--mute)}
+h1{font:650 25px/1.4 Georgia,"Noto Serif CJK KR",serif;margin:10px 0 18px;letter-spacing:-.03em}
+.ed{outline:none;font-size:15.5px;line-height:1.9;word-break:keep-all}.ed p{margin:0 0 10px;border-radius:4px}.ed p.h{font-weight:700}.ed p.now{background:linear-gradient(90deg,#f3f6fd,transparent)}
+.cite{display:inline-flex;align-items:center;gap:4px;border-bottom:1.5px solid var(--acc);color:var(--acc);font-size:13px;font-weight:600;cursor:pointer;padding:0 2px;white-space:nowrap}.cite .badge{width:16px;height:16px;min-width:16px;font-size:9.5px}
+.gutter{background:var(--panel);border-left:1px solid var(--line);border-right:1px solid var(--line);position:relative}
+svg.link{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:4}
+.src{background:var(--panel);display:grid;grid-template-rows:38px 1fr;min-width:0}
+.srchead{display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--panel);font-size:12.5px;border-bottom:1px solid var(--line);min-width:0}.srchead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.srchead .st{color:#2b8a6e;font-size:11.5px;white-space:nowrap}.srchead .x{margin-left:auto;color:var(--mute)}
+.page{overflow:auto;padding:18px 22px;scroll-behavior:smooth}.paper{background:#fff;box-shadow:0 1px 3px #232c3b14,0 8px 24px #232c3b0d;padding:36px 40px 220px;font:14px/1.85 "Noto Serif CJK KR",Georgia,serif;color:#2b2f38}.paper p{margin:0 0 12px;border-radius:3px}.paper p.on{background:#fff2c2;box-shadow:-10px 0 0 #fff2c2,10px 0 0 #fff2c2}.paper .pg{font:11px system-ui;color:var(--mute);margin-bottom:16px}
+.pop{position:absolute;z-index:6;width:min(560px,90%);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 50px #232c3b26;display:none;flex-direction:column;max-height:380px}
+.pop input{font:inherit;font-size:14.5px;border:0;border-bottom:1px solid var(--line);padding:11px 14px;outline:none;border-radius:10px 10px 0 0}
+.pop .lab{font-size:11px;color:var(--mute);padding:8px 14px 2px}
+.pop .res{overflow:auto;padding:4px 6px 8px}
+.row{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:7px}.row[aria-selected=true]{background:var(--acc-soft)}.row small{display:block;color:var(--mute);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row span{font-size:13.5px}
+.qbtn{position:absolute;display:none;z-index:7;background:var(--rail);color:#fff;font-size:12px;padding:5px 11px;border-radius:7px;box-shadow:0 6px 18px #0003}
+.trail{display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden}.trail button{color:var(--mute);border-radius:4px;padding:1px 6px}.trail button:hover{background:#e3e9f1;color:var(--ink)}
+mark{background:#ffe58a;color:inherit}
+.toast{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);background:var(--rail);color:#fff;font-size:12.5px;padding:7px 14px;border-radius:7px;display:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+<div class="app">
+  <nav class="dock" aria-label="작업 공간"><b>R<i>.</i></b><button aria-current="true" title="파일 탐색">▤</button><button title="자료함">◫</button><button title="캘린더">▦</button><button title="3D 지도">◎</button></nav>
+  <div class="work">
+    <div class="tabs" id="tabs" role="tablist" aria-label="열린 탭"></div>
+    <div class="split solo" id="split">
+      <article class="memo" id="memo"><div class="meta">메모 · 저장됨</div><h1 id="title"></h1><div class="ed" id="ed" contenteditable="true" spellcheck="false" aria-label="메모 본문"></div>
+        <div class="pop" id="pop" role="dialog" aria-label="이 문장의 근거 찾기"><input id="q" aria-label="근거 찾기" autocomplete="off"><div class="lab" id="lab"></div><div class="res" id="res" role="listbox"></div></div></article>
+      <div class="gutter" aria-hidden="true"></div>
+      <section class="src" aria-label="원문"><div class="srchead" id="srchead"></div><div class="page" id="page"></div></section>
+      <svg class="link" id="link"></svg>
+      <button class="qbtn" id="qbtn">이 문장에 인용</button>
+    </div>
+    <div class="trail" id="trail" aria-label="지나온 곳"><span>지나온 곳</span></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="proto.js"></script>
+<script>
+const P=PROTO,$=id=>document.getElementById(id),ed=$("ed"),split=$("split");let open=null,results=[],cur=0,num=0;const cited=new Map();
+$("title").textContent=P.memo.title;
+P.memo.paras.forEach((t,i)=>{const p=document.createElement("p");p.textContent=t;if(i===0)p.className="h";ed.append(p)});
+const nowPara=()=>{const n=getSelection().anchorNode;return n&&ed.contains(n)?(n.nodeType===1?n:n.parentElement).closest("p"):null};
+const markNow=()=>{ed.querySelectorAll("p.now").forEach(p=>p.classList.remove("now"));nowPara()?.classList.add("now")};
+P.caretAtEndOf(ed.children[P.memo.caretPara]);
+// source tabs carry the citation number; a source opened but not cited yet is dashed
+const tabs=()=>{$("tabs").innerHTML="";
+  [P.memo.title,...P.otherMemos].forEach((t,i)=>{const b=document.createElement("button");b.className="tab";b.role="tab";b.setAttribute("aria-selected",String(i===0));b.innerHTML=`<span>✎</span><i></i>`;b.querySelector("i").textContent=P.middle(t,22);b.title=t;$("tabs").append(b)});
+  const list=[P.sources[1],...(open&&open!==P.sources[1]?[open]:[])];
+  list.forEach(s=>{const b=document.createElement("button");b.className="tab";b.role="tab";b.setAttribute("aria-selected","false");const c=cited.get(s.id);b.innerHTML=`<span class="badge ${c?"":"none"}">${c||"·"}</span><i></i>`;b.querySelector("i").textContent=P.middle(s.title,24);b.title=s.title+(c?` · 인용 ${c}`:" · 아직 인용 안 함");b.onclick=()=>show(s,s.hit);$("tabs").append(b)});
+  const k=document.createElement("button");k.className="cmd";k.textContent="검색 · Ctrl K";k.onclick=openPop;$("tabs").append(k)};
+const trail=(label)=>{const b=document.createElement("button");b.textContent=label;$("trail").append("›",b)};
+const show=(s,para,status)=>{open=s;split.classList.remove("solo");tabs();
+  $("srchead").innerHTML="";const c=cited.get(s.id);const bd=document.createElement("span");bd.className="badge "+(c?"":"none");bd.textContent=c||"·";
+  const b=document.createElement("b");b.textContent=P.middle(s.title,44);b.title=s.title;const st=document.createElement("span");st.className="st";st.textContent=status||"";
+  const x=document.createElement("button");x.className="x";x.textContent="닫기 ✕";x.setAttribute("aria-label","원문 닫기");x.onclick=()=>{open=null;split.classList.add("solo");tabs();$("link").innerHTML="";$("qbtn").style.display="none";P.restoreCaret(ed)};
+  $("srchead").append(bd,b,st,x);
+  $("page").innerHTML=`<div class="paper"><div class="pg">${s.kind} · ${s.page}쪽 / ${s.pages}</div>${s.paras.map((t,i)=>`<p data-i="${i}" class="${i===para?"on":""}">${t}</p>`).join("")}</div>`;
+  requestAnimationFrame(()=>{align();trail(`${s.short} ${s.page}쪽`)})};
+// the passage scrolls level with the sentence it belongs to, and a line joins them through the gutter
+const align=()=>{const on=$("page").querySelector("p.on"),anchor=ed.querySelector(".cite.live")||nowPara();if(!on||!anchor)return;
+  const pg=$("page"),dy=on.getBoundingClientRect().top-anchor.getBoundingClientRect().top;pg.scrollTop+=dy;setTimeout(drawLink,350)};
+const drawLink=()=>{const on=$("page").querySelector("p.on"),a=ed.querySelector(".cite.live")||nowPara();const svg=$("link");svg.innerHTML="";if(!on||!a||!open)return;
+  const box=split.getBoundingClientRect(),ra=a.getBoundingClientRect(),rb=on.getBoundingClientRect();
+  const x1=ra.right-box.left+4,y1=ra.top+ra.height/2-box.top,x2=rb.left-box.left-12,y2=rb.top+Math.min(rb.height/2,14)-box.top;
+  svg.innerHTML=`<path d="M${x1} ${y1} C ${x1+60} ${y1}, ${x2-60} ${y2}, ${x2} ${y2}" fill="none" stroke="#375dcc" stroke-width="1.5" stroke-dasharray="${ed.querySelector(".cite.live")?"":"4 4"}"/><circle cx="${x2}" cy="${y2}" r="3" fill="#375dcc"/>`};
+$("page").addEventListener("scroll",drawLink);$("memo").addEventListener("scroll",drawLink);
+// Ctrl K opens right under the sentence being written; it starts with source paragraphs like that sentence
+const openPop=()=>{P.saveCaret();markNow();const p=nowPara()||ed.children[P.memo.caretPara];const r=p.getBoundingClientRect(),box=$("memo").getBoundingClientRect();
+  $("pop").style.left="44px";$("pop").style.top=(r.bottom-box.top+$("memo").scrollTop+6)+"px";$("pop").style.display="flex";
+  $("q").value="";results=P.search("다시 찾을 때 문장 경향");$("lab").textContent="지금 쓰는 문장과 비슷한 원문 문단";cur=0;draw();$("q").focus()};
+const closePop=(back=true)=>{$("pop").style.display="none";if(back)P.restoreCaret(ed)};
+const draw=()=>{$("res").innerHTML="";results.forEach((r,i)=>{const b=document.createElement("div");b.className="row";b.role="option";b.setAttribute("aria-selected",String(i===cur));b.innerHTML=`<small></small><span>${P.mark(r.text,$("q").value||"다시 찾을 때 문장")}</span>`;b.querySelector("small").textContent=`${r.source.kind} · ${r.source.page}쪽 · ${P.middle(r.source.title,50)}`;b.onclick=()=>{cur=i;pick()};$("res").append(b)});$("res").children[cur]?.scrollIntoView({block:"nearest"})};
+const pick=()=>{const r=results[cur];if(!r)return;closePop(false);show(r.source,r.para);P.restoreCaret(ed);markNow()};
+$("q").oninput=()=>{results=$("q").value.trim()?P.search($("q").value):P.search("다시 찾을 때 문장 경향");$("lab").textContent=$("q").value.trim()?"찾은 문단":"지금 쓰는 문장과 비슷한 원문 문단";cur=0;draw()};
+$("q").onkeydown=e=>{if(e.key==="ArrowDown"){e.preventDefault();cur=Math.min(results.length-1,cur+1);draw()}else if(e.key==="ArrowUp"){e.preventDefault();cur=Math.max(0,cur-1);draw()}else if(e.key==="Enter"){e.preventDefault();pick()}else if(e.key==="Escape"){e.preventDefault();closePop()}};
+$("page").addEventListener("mouseup",()=>{const s=getSelection(),t=s.toString().trim();if(!t){$("qbtn").style.display="none";return}const r=s.getRangeAt(0).getBoundingClientRect(),box=split.getBoundingClientRect();
+  $("qbtn").style.display="block";$("qbtn").style.left=(r.left-box.left)+"px";$("qbtn").style.top=(r.top-box.top-36)+"px";$("qbtn").dataset.text=t;$("qbtn").focus()});
+const quote=(text)=>{const s=open;if(!cited.has(s.id))cited.set(s.id,++num);const n=cited.get(s.id);
+  const para=[...$("page").querySelectorAll("p")].findIndex(p=>p.textContent.includes(text.slice(0,12)));
+  const c=document.createElement("span");c.className="cite";c.contentEditable="false";c.innerHTML=`<span class="badge">${n}</span>`;c.append(`${s.short} ${s.page}쪽`);c.dataset.src=s.id;c.dataset.para=para;c.title="“"+text+"”";
+  P.insertAtCaret(ed,c);ed.querySelectorAll(".cite.live").forEach(x=>x.classList.remove("live"));c.classList.add("live");
+  $("qbtn").style.display="none";getSelection().removeAllRanges();P.restoreCaret(ed);tabs();show(s,para);toast(`쓰던 문장에 근거 ${n}을 달았어요`)};
+$("qbtn").onclick=()=>quote($("qbtn").dataset.text);
+ed.addEventListener("click",e=>{const c=e.target.closest(".cite");markNow();if(!c)return;ed.querySelectorAll(".cite.live").forEach(x=>x.classList.remove("live"));c.classList.add("live");show(P.sources.find(x=>x.id===c.dataset.src),Number(c.dataset.para),"✓ 인용한 문장이 원문에 그대로 있어요")});
+ed.addEventListener("keyup",()=>{P.saveCaret();markNow()});ed.addEventListener("mouseup",P.saveCaret);
+addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openPop()}});
+addEventListener("resize",drawLink);
+const toast=t=>{$("toast").textContent=t;$("toast").style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").style.display="none",2400)};
+tabs();trail("기말 보고서 초안");ed.focus();P.restoreCaret(ed);markNow();
+window.demo={open:openPop,pick,quote:()=>quote(P.sources[0].paras[2].slice(0,62))};
+</script>

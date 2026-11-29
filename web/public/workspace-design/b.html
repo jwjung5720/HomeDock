@@ -1,0 +1,93 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>B · Editorial</title>
+<style>
+:root{--ink:#2a2622;--mute:#776d63;--line:#e4ddd2;--paper:#fbf8f2;--desk:#f1ece3;--acc:#9a4b2c;--sheet:#fffdf9}
+*{box-sizing:border-box}html,body{margin:0;height:100%}body{font:14px/1.6 system-ui,"Pretendard",sans-serif;color:var(--ink);background:var(--desk);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.app{display:grid;grid-template-columns:48px 1fr;height:100%}
+.dock{background:#3a302a;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0}.dock b{color:#fff;font:700 17px Georgia,serif;margin-bottom:8px}.dock button{width:34px;height:34px;border-radius:7px;color:#c9bcae}.dock button[aria-current]{background:#54473f;color:#fff}
+.work{position:relative;display:grid;grid-template-columns:1fr auto;min-width:0}
+.tabs{position:absolute;left:0;right:0;top:0;height:40px;display:flex;align-items:center;gap:2px;padding:0 14px;z-index:3;transition:opacity .25s;font-size:12.5px}
+.tabs.quiet{opacity:.12}.tabs:hover,.tabs:focus-within{opacity:1}
+.tab{padding:5px 11px;border-radius:6px;color:var(--mute);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tab[aria-selected=true]{background:var(--sheet);color:var(--ink);box-shadow:0 1px 0 var(--line)}
+.srcs{margin-left:10px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;color:var(--mute)}
+.cmd{margin-left:auto;color:var(--mute);font-size:12px}
+.desk{overflow:auto;padding:64px 56px 80px}
+.sheet-memo{max-width:680px;margin:0 auto;background:var(--paper);padding:56px 64px 64px;box-shadow:0 1px 3px #0000000f,0 12px 40px #6b55380d}
+.memo-meta{font-size:12px;color:var(--mute);letter-spacing:.02em}
+h1{font:700 27px/1.45 "Noto Serif CJK KR","Nanum Myeongjo",Georgia,serif;margin:12px 0 26px;letter-spacing:-.02em}
+.ed{outline:none;font:17px/2 "Noto Serif CJK KR","Nanum Myeongjo",Georgia,serif;word-break:keep-all}.ed p{margin:0 0 14px}.ed p.h{font-weight:700;font-size:18px}
+q.qt{quotes:"「" "」";color:#4b3a2f;background:linear-gradient(transparent 62%,#f4e2c8 62%)}sup.n{color:var(--acc);font:600 11px system-ui;margin-left:1px;cursor:pointer}
+.refs{margin-top:34px;border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--mute)}.refs h3{font:600 12px system-ui;letter-spacing:.06em;margin:0 0 6px}.refs li{margin:3px 0}.refs button{color:var(--acc);text-decoration:underline;text-underline-offset:2px}
+.side{width:0;overflow:hidden;transition:width .22s ease;background:var(--sheet);border-left:1px solid var(--line);display:flex;flex-direction:column}.side.on{width:440px}
+.side-in{width:440px;display:flex;flex-direction:column;height:100%}
+.shead{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:12.5px}.shead .x{margin-left:auto;color:var(--mute)}
+.side input{margin:12px 16px 4px;font:15px "Noto Serif CJK KR",serif;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;outline:none}.side input:focus{border-color:var(--acc)}
+.list{overflow:auto;padding:4px 10px 16px;flex:1}
+.card{display:block;width:100%;text-align:left;padding:12px;border-radius:8px;margin:3px 0}.card[aria-selected=true]{background:#f6efe4}
+.card .t{font-size:11.5px;color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .x{font:14.5px/1.8 "Noto Serif CJK KR",serif;display:block;margin-top:3px}
+.read{overflow:auto;padding:18px 22px;font:15px/1.95 "Noto Serif CJK KR",serif;flex:1;position:relative}.read p{margin:0 0 12px}.read p.on{background:#f8ecd6;box-shadow:-8px 0 0 #f8ecd6,8px 0 0 #f8ecd6}
+.read .src-t{font:600 13px system-ui;color:var(--ink);margin-bottom:2px;word-break:break-all}.read .src-m{font:12px system-ui;color:var(--mute);margin-bottom:14px}
+.qbar{position:absolute;display:none;gap:4px;background:#3a302a;border-radius:8px;padding:4px}.qbar button{color:#fff;font:12px system-ui;padding:5px 10px;border-radius:5px}.qbar button:hover,.qbar button:focus-visible{background:#5b4c42}
+mark{background:#f6dca8;color:inherit}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#3a302a;color:#fff;font-size:12.5px;padding:7px 14px;border-radius:7px;display:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+<div class="app">
+  <nav class="dock" aria-label="작업 공간"><b>R.</b><button aria-current="true" title="파일 탐색">▤</button><button title="자료함">◫</button><button title="캘린더">▦</button><button title="3D 지도">◎</button></nav>
+  <div class="work">
+    <div class="tabs" id="tabs" role="tablist" aria-label="열린 메모"></div>
+    <main class="desk" id="desk"><div class="sheet-memo"><div class="memo-meta">메모 · 저장됨</div><h1 id="title"></h1><div class="ed" id="ed" contenteditable="true" spellcheck="false" aria-label="메모 본문"></div>
+      <div class="refs" id="refs" hidden><h3>출처</h3><ol id="reflist"></ol></div></div></main>
+    <aside class="side" id="side" aria-label="원문 시트"><div class="side-in">
+      <div class="shead"><button id="backBtn" hidden>← 결과</button><b id="shTitle">원문 찾기</b><button class="x" id="closeBtn" aria-label="원문 시트 닫기">닫기 ✕</button></div>
+      <input id="q" aria-label="원문 찾기" autocomplete="off">
+      <div class="list" id="list" role="listbox" aria-label="찾은 문장"></div>
+      <div class="read" id="read" hidden></div>
+      <div class="qbar" id="qbar" role="toolbar" aria-label="고른 문장"></div>
+    </div></aside>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="proto.js"></script>
+<script>
+const P=PROTO,$=id=>document.getElementById(id),ed=$("ed");let results=[],cur=0,src=null,n=0;
+$("title").textContent=P.memo.title;
+P.memo.paras.forEach((t,i)=>{const p=document.createElement("p");p.textContent=t;if(i===0)p.className="h";ed.append(p)});
+P.caretAtEndOf(ed.children[P.memo.caretPara]);
+// only memos are tabs; the open sources fold into one "원문 N" item
+[P.memo.title,...P.otherMemos].forEach((t,i)=>{const b=document.createElement("button");b.className="tab";b.role="tab";b.textContent=P.middle(t,24);b.title=t;b.setAttribute("aria-selected",String(i===0));$("tabs").append(b)});
+const srcs=document.createElement("button");srcs.className="srcs";srcs.textContent="원문 4";srcs.title="열어 둔 원문 4개";srcs.onclick=()=>openSheet("");$("tabs").append(srcs);
+const cmd=document.createElement("button");cmd.className="cmd";cmd.textContent="찾기 Ctrl K";cmd.onclick=()=>openSheet(P.query);$("tabs").append(cmd);
+// the tab bar fades while writing and comes back on hover or focus
+ed.addEventListener("input",()=>$("tabs").classList.add("quiet"));ed.addEventListener("keydown",()=>$("tabs").classList.add("quiet"));
+$("desk").addEventListener("mousemove",e=>{if(e.clientY<60)$("tabs").classList.remove("quiet")});
+// Ctrl K turns the right sheet into search → results → page, all in one sheet
+const openSheet=(q)=>{P.saveCaret();$("side").classList.add("on");$("read").hidden=true;$("list").hidden=false;$("q").hidden=false;$("backBtn").hidden=true;$("shTitle").textContent="원문 찾기";$("q").value=q;run();setTimeout(()=>{$("q").focus();$("q").select()},30)};
+const closeSheet=()=>{$("side").classList.remove("on");$("qbar").style.display="none";P.restoreCaret(ed)};
+const run=()=>{results=$("q").value.trim()?P.search($("q").value):P.sources.map(s=>({source:s,para:s.hit,text:s.paras[s.hit]}));cur=0;draw()};
+const draw=()=>{$("list").innerHTML="";results.forEach((r,i)=>{const b=document.createElement("div");b.className="card";b.role="option";b.setAttribute("aria-selected",String(i===cur));
+  b.innerHTML=`<span class="t"></span><span class="x">${P.mark(r.text,$("q").value)}</span>`;b.querySelector(".t").textContent=`${r.source.kind} · ${r.source.page}쪽 · ${P.middle(r.source.title,40)}`;b.onclick=()=>{cur=i;read()};$("list").append(b)});$("list").children[cur]?.scrollIntoView({block:"nearest"})};
+const read=(para)=>{const r=results[cur];src=r.source;const at=para??r.para;$("list").hidden=true;$("q").hidden=true;$("read").hidden=false;$("backBtn").hidden=false;$("shTitle").textContent=`${src.kind} ${src.page}쪽`;
+  $("read").innerHTML=`<div class="src-t"></div><div class="src-m">${src.kind} · ${src.page}쪽 / ${src.pages} · 저장된 본문</div>`+src.paras.map((t,i)=>`<p class="${i===at?"on":""}">${t}</p>`).join("");$("read").querySelector(".src-t").textContent=src.title;$("read").append($("qbar"));
+  $("read").querySelector(".on")?.scrollIntoView({block:"center"})};
+$("q").oninput=run;
+$("q").onkeydown=e=>{if(e.key==="ArrowDown"){e.preventDefault();cur=Math.min(results.length-1,cur+1);draw()}else if(e.key==="ArrowUp"){e.preventDefault();cur=Math.max(0,cur-1);draw()}else if(e.key==="Enter"){e.preventDefault();read()}else if(e.key==="Escape"){e.preventDefault();closeSheet()}};
+$("backBtn").onclick=()=>{$("read").hidden=true;$("list").hidden=false;$("q").hidden=false;$("backBtn").hidden=true;$("shTitle").textContent="원문 찾기";$("q").focus()};
+$("closeBtn").onclick=closeSheet;
+// a long selection offers part or whole of it
+$("read").addEventListener("mouseup",(e)=>{if(e.target.closest("#qbar"))return;const s=getSelection(),t=s.toString().trim();if(!t){$("qbar").style.display="none";return}
+  const r=s.getRangeAt(0).getBoundingClientRect(),box=$("read").getBoundingClientRect();
+  $("qbar").innerHTML="";const add=(label,text)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>quote(text);$("qbar").append(b)};
+  if(t.length>120){add("앞부분만 인용",t.slice(0,t.indexOf(".")+1||80));add("전체 인용",t)}else add("인용",t);
+  $("qbar").style.display="flex";$("qbar").style.left=Math.max(6,r.left-box.left)+"px";$("qbar").style.top=(r.top-box.top+$("read").scrollTop-42)+"px";$("qbar").firstChild.focus()});
+const quote=(text)=>{n++;const q=document.createElement("q");q.className="qt";q.textContent=text;const sup=document.createElement("sup");sup.className="n";sup.textContent=n;sup.dataset.src=src.id;sup.title=src.title;
+  const frag=document.createElement("span");frag.contentEditable="false";frag.append(q,sup);P.insertAtCaret(ed,frag);
+  $("refs").hidden=false;const li=document.createElement("li");const b=document.createElement("button");b.textContent=`${src.short}, ${src.page}쪽`;b.onclick=()=>{openSheet("");results=[{source:src,para:src.hit,text:""}];cur=0;read()};li.append(b);$("reflist").append(li);
+  $("qbar").style.display="none";getSelection().removeAllRanges();P.restoreCaret(ed);toast("쓰던 자리에 「인용」과 각주 번호를 넣었어요")};
+ed.addEventListener("click",e=>{const s=e.target.closest("sup.n");if(!s)return;const so=P.sources.find(x=>x.id===s.dataset.src);openSheet("");results=[{source:so,para:so.hit,text:""}];cur=0;read()});
+ed.addEventListener("keyup",P.saveCaret);ed.addEventListener("mouseup",P.saveCaret);
+addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openSheet(P.query)}if(e.key==="Escape"&&$("side").classList.contains("on")&&document.activeElement!==$("q"))closeSheet()});
+const toast=t=>{$("toast").textContent=t;$("toast").style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").style.display="none",2200)};
+ed.focus();P.restoreCaret(ed);
+window.demo={open:()=>openSheet(P.query),read:()=>read(),quote:()=>quote(P.sources[0].paras[2].slice(0,62)),close:closeSheet};
+</script>
