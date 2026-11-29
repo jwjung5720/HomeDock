@@ -16,11 +16,41 @@ const token = (name: string) => {
 };
 const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
 
-// "memory space" colours from the ReFind v4 design (the map is always dark, whatever the app theme)
-export const SPACE = { bg: "#0b1018", text: "#e9edf4", muted: "#94a3b8", dim: "#66778d", accent: "#86abf4", mint: "#8bcfbb", gold: "#dfbd83", purple: "#b8a3e0" };
-export const SPACE_KIND: Record<NodeKind, string> = { pdf: SPACE.gold, image: "#e6a582", text: SPACE.accent, link: SPACE.purple, file: "#9fb5d4", note: SPACE.mint };
-const GROUP_COLORS = [SPACE.accent, SPACE.mint, SPACE.gold, SPACE.purple, "#9fb5d4", "#e3a7a0", "#a7d0e8", "#c9b98a"];
-export const groupColorAt = (i: number) => GROUP_COLORS[i % GROUP_COLORS.length];
+// Two looks that follow the app theme. Light: a matte architectural model on the workspace's paper
+// (neutral scene, colour only where it means something). Dark: the "memory space" of the v4 design.
+type Palette = { light: boolean; bg: string; muted: string; dim: string; line: string; accent: string; mint: string; purple: string; root: string; kind: Record<NodeKind, string>; groups: string[] };
+const LIGHT: Palette = {
+  light: true, bg: "#eef0f3", muted: "#5c6675", dim: "#9aa3b1", line: "#7d8796", accent: "#375dcc", mint: "#2b8a6e", purple: "#7a52b8", root: "#26334b",
+  kind: { pdf: "#a86f12", image: "#b9532e", text: "#375dcc", link: "#7a52b8", file: "#5d7190", note: "#2b8a6e" },
+  groups: ["#375dcc", "#2b8a6e", "#a86f12", "#7a52b8", "#5d7190", "#b9532e", "#2f7f9e", "#8a7a3a"],
+};
+const DARK: Palette = {
+  light: false, bg: "#0b1018", muted: "#94a3b8", dim: "#66778d", line: "#66778d", accent: "#86abf4", mint: "#8bcfbb", purple: "#b8a3e0", root: "#94a3b8",
+  kind: { pdf: "#dfbd83", image: "#e6a582", text: "#86abf4", link: "#b8a3e0", file: "#9fb5d4", note: "#8bcfbb" },
+  groups: ["#86abf4", "#8bcfbb", "#dfbd83", "#b8a3e0", "#9fb5d4", "#e3a7a0", "#a7d0e8", "#c9b98a"],
+};
+const groupColor = (P: Palette, i: number) => P.groups[i % P.groups.length];
+/** a clay matcap drawn in code: light from the upper left, a warm bounce from below, darker rim */
+function clayMatcap() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const base = g.createRadialGradient(46, 40, 4, 64, 64, 64);
+  base.addColorStop(0, "#ffffff");
+  base.addColorStop(0.5, "#f4f3f0");
+  base.addColorStop(0.82, "#dad7d1");
+  base.addColorStop(1, "#b3afa8");
+  g.fillStyle = base;
+  g.fillRect(0, 0, 128, 128);
+  const bounce = g.createRadialGradient(70, 118, 0, 70, 118, 46);
+  bounce.addColorStop(0, "rgba(255,236,214,.45)");
+  bounce.addColorStop(1, "rgba(255,236,214,0)");
+  g.fillStyle = bounce;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 /** a round soft light, drawn once on a small canvas */
 /** the camera lens, and how much closer the camera stands than with the old 42° lens to frame the same things */
 const FOV = 52;
@@ -74,6 +104,7 @@ type ViewState = {
  */
 export default function MapView({ data, selected, onOpen, onCompare, embedded = false, onSelect, marked }: { data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void; embedded?: boolean; onSelect?: (id: string | null) => void; marked?: string[] }) {
   const dark = useDark();
+  const P = dark ? DARK : LIGHT;
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const viewport = useRef<Viewport | null>(null);
@@ -161,19 +192,23 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // colours: the "memory space" of the v4 design
-    const bg = new THREE.Color(SPACE.bg);
-    const muted = new THREE.Color(SPACE.dim);
-    const primary = new THREE.Color(SPACE.accent);
+    const bg = new THREE.Color(P.bg);
+    const muted = new THREE.Color(P.dim);
+    const primary = new THREE.Color(P.accent);
     // depth: far dots and lines fade into the background (adjusted to the camera distance every frame)
     scene.fog = new THREE.Fog(bg, 4, 30);
     const degree = new Map(nodes.map((n) => [n.id, new Set((connections.get(n.id) ?? []).map((l) => (l.a === n.id ? l.b : l.a))).size]));
     const baseScale = (id: string) => 0.85 + Math.min(0.8, Math.sqrt(degree.get(id) ?? 0) * 0.3);
     // lit balls instead of flat discs: shading and one ball hiding another show which is nearer
-    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x10151f, 2.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.9);
-    sun.position.set(-3, 6, 4);
-    scene.add(sun);
-    const lit = (color?: THREE.Color) => new THREE.MeshLambertMaterial({ color, emissive: 0x1a2232 });
+    // light: a clay matcap (no lights needed); dark: lit Lambert balls in space
+    const matcap = P.light ? clayMatcap() : null;
+    if (!P.light) {
+      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x10151f, 2.4));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+      sun.position.set(-3, 6, 4);
+      scene.add(sun);
+    }
+    const lit = (color?: THREE.Color): THREE.MeshMatcapMaterial | THREE.MeshLambertMaterial => matcap ? new THREE.MeshMatcapMaterial({ color, matcap }) : new THREE.MeshLambertMaterial({ color, emissive: 0x1a2232 });
     const pointGeo = new THREE.SphereGeometry(0.075, 20, 14);
     const pointMat = lit();
     const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);
@@ -192,23 +227,40 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     };
     const glow = makeGlow(nodes.length, 0.95);
     const hubGlow = makeGlow(groups.size, 1.6);
+    // additive light vanishes on paper: the light look marks things by size, colour and the ring instead
+    glow.visible = hubGlow.visible = !P.light;
     // ReFind in the middle, one hub per place on a ring around it, an arc from the middle to each place
     const origin = new THREE.Vector3();
     const hubGeo = new THREE.SphereGeometry(0.1, 24, 16);
-    const rootMat = lit(new THREE.Color(SPACE.muted));
+    // a rounded disc, 0.06 thick: profile turned around the vertical axis
+    const plinthGeo = new THREE.LatheGeometry([
+      new THREE.Vector2(0, -0.03), new THREE.Vector2(0.17, -0.03), new THREE.Vector2(0.185, -0.02), new THREE.Vector2(0.19, 0), new THREE.Vector2(0.185, 0.02), new THREE.Vector2(0.17, 0.03), new THREE.Vector2(0, 0.03),
+    ], 40);
+    const rimGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 48 }, (_, k) => new THREE.Vector3(Math.cos((k / 48) * Math.PI * 2) * 0.172, 0.031, Math.sin((k / 48) * Math.PI * 2) * 0.172)));
+    const rims: THREE.LineLoop[] = [];
+    const rootMat = lit(new THREE.Color(P.root));
     const root = new THREE.Mesh(new THREE.SphereGeometry(0.075, 24, 16), rootMat);
     scene.add(root);
     const groupsVisuals = [...groups].map(([id, group], i) => {
-      const color = new THREE.Color(groupColorAt(i));
-      const material = lit(color.clone());
-      const hub = new THREE.Mesh(hubGeo, material);
+      const color = new THREE.Color(groupColor(P, i));
+      // light: a place is a small round plinth (pale top in its colour, a coloured rim); dark: a lit ball
+      const material = lit(P.light ? color.clone().lerp(new THREE.Color("#ffffff"), 0.72) : color.clone());
+      const hub = new THREE.Mesh(P.light ? plinthGeo : hubGeo, material);
       hub.position.copy(group.center);
+      if (P.light) hub.scale.setScalar(1.6 + Math.sqrt(group.count) * 0.18);
       scene.add(hub);
+      if (P.light) {
+        const rim = new THREE.LineLoop(rimGeo, new THREE.LineBasicMaterial({ color }));
+        rim.position.copy(group.center);
+        rim.scale.copy(hub.scale);
+        scene.add(rim);
+        rims.push(rim);
+      }
       (hubGlow.geometry.getAttribute("position") as THREE.BufferAttribute).setXYZ(i, group.center.x, group.center.y, group.center.z);
       const spokeMaterial = new THREE.LineBasicMaterial({ color, opacity: 0.36, transparent: true, depthWrite: false });
       const geometry = new THREE.BufferGeometry().setFromPoints(arc(origin, group.center));
       scene.add(new THREE.LineSegments(geometry, spokeMaterial));
-      return { id, color, material, spokeMaterial, geometry };
+      return { id, color, tint: material.color.clone(), material, spokeMaterial, geometry };
     });
     hubGlow.geometry.getAttribute("position").needsUpdate = true;
     // a faint floor under everything: rings and spokes that narrow with distance give the ground a perspective
@@ -223,14 +275,20 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       const a = (k / 8) * Math.PI * 2;
       floorLines.push(new THREE.Vector3(Math.cos(a) * reach * 0.25, floor, Math.sin(a) * reach * 0.25), new THREE.Vector3(Math.cos(a) * reach, floor, Math.sin(a) * reach));
     }
-    const floorGrid = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(floorLines), new THREE.LineBasicMaterial({ color: muted, opacity: 0.1, transparent: true, depthWrite: false }));
+    const floorGrid = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(floorLines), new THREE.LineBasicMaterial({ color: muted, opacity: P.light ? 0.28 : 0.1, transparent: true, depthWrite: false }));
     scene.add(floorGrid);
+    // light: the model stands on a round paper board a shade lighter than the page
+    const board = new THREE.Mesh(new THREE.CircleGeometry(reach * 1.04, 96).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#f7f7f4", depthWrite: false }));
+    board.position.y = floor - 0.004;
+    board.renderOrder = -2;
+    board.visible = P.light;
+    scene.add(board);
     // a thin line from each place (and the chosen document) straight down to the floor, with a soft shadow where it lands
-    const drops = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: muted, opacity: 0.32, transparent: true, depthWrite: false }));
+    const drops = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: muted, opacity: P.light ? 0.55 : 0.32, transparent: true, depthWrite: false }));
     drops.frustumCulled = false;
     scene.add(drops);
     const shadowGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
-    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, map: glowTex, transparent: true, opacity: 0.85, depthWrite: false });
+    const shadowMat = new THREE.MeshBasicMaterial({ color: P.light ? 0x232c3b : 0x000000, map: glowTex, transparent: true, opacity: P.light ? 0.2 : 0.85, depthWrite: false });
     const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, groups.size + 2 + TIE_CAP);
     shadows.frustumCulled = false;
     shadows.renderOrder = -1;
@@ -253,8 +311,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const pointsFor = (links: MapLink[]) => links.flatMap((link) => arc(positions.get(link.a)!, positions.get(link.b)!, 0.1));
     // the chosen item's ties by kind: memo evidence mint, same file blue, similar text dashed lavender
     const strongSame = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: primary, opacity: 0.75, transparent: true }));
-    const strongSimilar = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: new THREE.Color(SPACE.purple), opacity: 0.7, transparent: true, dashSize: 0.09, gapSize: 0.08 }));
-    const strongEvidence = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: new THREE.Color(SPACE.mint), opacity: 0.85, transparent: true }));
+    const strongSimilar = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: new THREE.Color(P.purple), opacity: 0.7, transparent: true, dashSize: 0.09, gapSize: 0.08 }));
+    const strongEvidence = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: new THREE.Color(P.mint), opacity: 0.85, transparent: true }));
     const strongs = [strongSame, strongSimilar, strongEvidence];
     for (const l of strongs) l.frustumCulled = false;
     scene.add(...strongs);
@@ -263,7 +321,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     halo.renderOrder = 10;
     halo.visible = false;
     scene.add(halo);
-    const colors = nodes.map((node) => new THREE.Color(SPACE_KIND[node.kind] ?? SPACE_KIND.file));
+    // light: near-white balls with a pastel tint of their kind; dark: the kind colour itself
+    const colors = nodes.map((node) => new THREE.Color(P.kind[node.kind] ?? P.kind.file).lerp(new THREE.Color("#ffffff"), P.light ? 0.5 : 0));
     const neutral = muted.clone().lerp(bg, 0.45);
     const black = new THREE.Color(0, 0, 0);
     const tmpColor = new THREE.Color();
@@ -289,7 +348,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       for (const visual of groupsVisuals) {
         const focused = activeGroup === visual.id;
         const quiet = (!!activeGroup && !focused) || (!!hits && !hits.has(visual.id));
-        visual.material.color.copy(visual.color).lerp(bg, quiet ? 0.6 : 0);
+        visual.material.color.copy(visual.tint).lerp(bg, quiet ? 0.6 : 0);
         visual.spokeMaterial.opacity = focused ? 0.4 : quiet ? 0.095 : 0.36;
         const g = groupsVisuals.indexOf(visual);
         tmpColor.copy(visual.color).multiplyScalar(focused ? 0.6 : quiet ? 0.12 : 0.4);
@@ -536,7 +595,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       const b = document.createElement("button");
       b.type = "button";
       b.className = "rf-label rf-cluster";
-      chip(b, groupColorAt(gi), groupId, String(g.count));
+      chip(b, groupColor(P, gi), groupId, String(g.count));
       b.title = `${groupId} · 자료 ${g.count}개`;
       b.dataset.mapGroup = groupId;
       b.onclick = () => chooseGroup(groupId === activeGroup ? null : groupId);
@@ -546,7 +605,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const rootButton = document.createElement("button");
     rootButton.type = "button";
     rootButton.className = "rf-label rf-root";
-    rootButton.textContent = "ReFind / Space";
+    rootButton.textContent = "전체 자료";
     rootButton.title = "처음 보기 (전체)";
     rootButton.onclick = () => chooseGroup(null, true);
     labels.appendChild(rootButton);
@@ -608,7 +667,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
           screenHubs.push({ id: key, x: point.x, y: point.y });
           const focused = key === activeGroup;
           const n = hits.get(key) ?? 0;
-          chip(b, groupColorAt(i), key, n ? `${g.count} · ${n}건` : String(g.count), focused && g.count > GROUP_CAP ? `연결 많은 ${GROUP_CAP}개만 보여요` : "");
+          chip(b, groupColor(P, i), key, n ? `${g.count} · ${n}건` : String(g.count), focused && g.count > GROUP_CAP ? `연결 많은 ${GROUP_CAP}개만 보여요` : "");
           b.setAttribute("aria-pressed", String(focused));
           b.style.opacity = (activeGroup && !focused) || (searchMatches && !n) ? "0.38" : "1";
           b.hidden = !place(b, point.x + 14, point.y - b.offsetHeight / 2);
@@ -634,7 +693,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         const link = activeId && n.id !== activeId ? (connections.get(n.id) ?? []).find((l) => l.a === activeId || l.b === activeId) : undefined;
         // the chosen one says where it lives; a neighbour says why it is tied; the one under the pointer both
         const sub = n.id === activeId ? `${n.kind === "note" ? "메모" : n.where.label}` : link ? why(link) : n.id === hotId ? `연결 ${degree.get(n.id) ?? 0} · ${n.where.label}` : "";
-        chip(b, SPACE_KIND[n.kind] ?? SPACE_KIND.file, n.title, "", sub);
+        chip(b, P.kind[n.kind] ?? P.kind.file, n.title, "", sub);
         b.title = n.title;
         b.dataset.mapNode = n.id;
         b.setAttribute("aria-pressed", String(n.id === activeId));
@@ -749,6 +808,12 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       drops.geometry.dispose();
       (drops.material as THREE.Material).dispose();
       shadowGeo.dispose();
+      plinthGeo.dispose();
+      rimGeo.dispose();
+      for (const r of rims) (r.material as THREE.Material).dispose();
+      board.geometry.dispose();
+      (board.material as THREE.Material).dispose();
+      matcap?.dispose();
       shadowMat.dispose();
       shadows.dispose();
       host.removeEventListener("wheel", onWheel, { capture: true });
@@ -880,11 +945,11 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     </div>
   );
   const ficon = (k: NodeKind) => (
-    <span className="rf-ficon" style={{ color: SPACE_KIND[k], background: `${SPACE_KIND[k]}1f` }} aria-hidden>{k === "pdf" ? "P" : k === "image" ? "I" : k === "link" ? "W" : k === "note" ? "M" : "T"}</span>
+    <span className="rf-ficon" style={{ color: P.kind[k], background: `${P.kind[k]}1f` }} aria-hidden>{k === "pdf" ? "P" : k === "image" ? "I" : k === "link" ? "W" : k === "note" ? "M" : "T"}</span>
   );
   const crumbChip = "rf-chip rf-frost !shadow-none min-w-0 truncate";
   return (
-    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className="rf-space [container-type:inline-size] relative h-full min-h-[440px] overflow-hidden">
+    <section aria-label="3D 자료 지도" onKeyDown={onKeys} className={`rf-space ${P.light ? "" : "rf-dark"} [container-type:inline-size] relative h-full min-h-[440px] overflow-hidden`}>
       <p className="sr-only" aria-live="polite">{announce}</p>
       <div className="rf-grid" aria-hidden />
       <div className="rf-vignette" aria-hidden />
@@ -936,7 +1001,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
               )) : <p className="p-4 text-[13px] text-[var(--s-muted)]">지도에 맞는 자료가 없어요.</p>
             ) : data.groups.map((g) => (
               <button key={g.id} className="rf-item" aria-current={group === g.id} onClick={() => viewport.current?.group(g.id)}>
-                <span className="rf-eyebrow flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full" style={{ background: groupColorAt(groupIndex.get(g.id) ?? 0) }} />위치 묶음</span>
+                <span className="rf-eyebrow flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full" style={{ background: groupColor(P, groupIndex.get(g.id) ?? 0) }} />위치 묶음</span>
                 <span className="mt-1.5 block truncate text-[15px] font-semibold">{g.id}</span>
                 <span className="mt-1 block text-[11px] text-[var(--s-dim)]">{g.count}개 자료 · 눌러서 연결 펼치기</span>
               </button>
@@ -969,10 +1034,10 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       <div id="map-legend" className={`${legend ? "flex" : "hidden"} absolute bottom-16 left-3 right-3 z-10 flex-col gap-1.5 text-[11px] text-[var(--s-muted)] sm:bottom-4 sm:right-auto sm:flex [@container(max-width:520px)]:!bottom-16 [@container(max-width:520px)]:!right-3 ${embedded ? "" : "[@container(min-width:1000px)]:left-[374px] [@container(min-width:1280px)]:left-[414px]"}`} aria-label="범례" style={!embedded && active ? { maxWidth: "min(420px, max(220px, calc(100% - 760px)))" } : undefined}>
         <p id="map-keys" className={`text-[var(--s-dim)] [@container(max-width:520px)]:sr-only ${!embedded && active ? "[@container(min-width:1000px)]:sr-only" : ""}`}>드래그로 회전 · 휠로 확대 · 점을 눌러 연결 탐색 · Esc 한 단계 위로<span className="sr-only"> · 키보드: + − 확대·축소, 0 처음 보기, [ ] 이어진 자료 짚기·Enter 이동, Backspace 지도 뒤로</span></p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {kinds.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: SPACE_KIND[k] }} />{kindName(k)} <span className="tabular-nums text-[var(--s-dim)]">{kindCounts[k]}</span></span>)}
-          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={SPACE.mint} strokeWidth="1.6" /></svg>메모 근거</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={SPACE.accent} strokeWidth="1.6" /></svg>같은 파일</span>
-          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={SPACE.purple} strokeWidth="1.6" strokeDasharray="3 3" /></svg>비슷한 글</span>
+          {kinds.map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: P.kind[k] }} />{kindName(k)} <span className="tabular-nums text-[var(--s-dim)]">{kindCounts[k]}</span></span>)}
+          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={P.mint} strokeWidth="1.6" /></svg>메모 근거</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={P.accent} strokeWidth="1.6" /></svg>같은 파일</span>
+          <span className="inline-flex items-center gap-1.5"><svg width="16" height="6" aria-hidden><line x1="0" y1="3" x2="16" y2="3" stroke={P.purple} strokeWidth="1.6" strokeDasharray="3 3" /></svg>비슷한 글</span>
         </div>
       </div>
 
@@ -1007,7 +1072,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
               {related.map(({ link, node }) => (
                 <li key={node.id} data-related className="flex items-center gap-1 rounded-[10px] border border-[var(--s-line)] bg-[var(--s-panel2)] hover:border-[var(--s-line2)]" onMouseEnter={() => viewport.current?.hover(node.id)} onMouseLeave={() => viewport.current?.hover(null)}>
                   <button onClick={() => jump(node.id)} onFocus={() => viewport.current?.hover(node.id)} onBlur={() => viewport.current?.hover(null)} className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5 text-left" title={node.title}>
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: SPACE_KIND[node.kind] }} />
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: P.kind[node.kind] }} />
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-semibold">{node.title}</span>
                       <span className="mt-0.5 block truncate text-[11px] text-[var(--s-muted)]">{why(link)}{alike.has(titleKey(node.title)) || node.kind !== "note" ? ` · ${node.where.label}` : ""}</span>
