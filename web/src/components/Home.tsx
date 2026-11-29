@@ -67,6 +67,25 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
       else localStorage.removeItem(draftKey);
     } catch {}
   };
+  // pasted or picked images become Markdown at the caret (one after another), saved like the editor's captures
+  const addImages = async (images: File[], caret: number) => {
+    if (pasting) return;
+    setPasting(true);
+    setPasteError("");
+    let at = caret;
+    let before = latest.current;
+    try {
+      for (const file of images) {
+        const md = await captureMarkdown(file);
+        if (latest.current !== before) at = input.current?.selectionEnd ?? latest.current.length;
+        before = latest.current.slice(0, at) + md + latest.current.slice(at);
+        edit(before);
+        at += md.length;
+      }
+    } catch (err) { setPasteError((err as Error).message); }
+    finally { setPasting(false); }
+  };
+  const picker = useRef<HTMLInputElement>(null);
   const submit = async () => {
     if (!draft.trim() || creating || pasting) return;
     if (await onNew(draft)) edit("");
@@ -76,26 +95,11 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
       <textarea
         id="home-note"
         ref={input}
-        onPaste={async e => {
+        onPaste={e => {
           const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/"));
           if (!images.length) return;
           e.preventDefault();
-          if (pasting) return;
-          setPasting(true);
-          setPasteError("");
-          let at = e.currentTarget.selectionEnd;
-          let before = latest.current;
-          try {
-            for (const file of images) {
-              const md = await captureMarkdown(file);
-              if (latest.current !== before) at = input.current?.selectionEnd ?? latest.current.length;
-              before = latest.current.slice(0, at) + md + latest.current.slice(at);
-              edit(before);
-              at += md.length;
-              requestAnimationFrame(() => input.current?.setSelectionRange(at, at));
-            }
-          } catch (err) { setPasteError((err as Error).message); }
-          finally { setPasting(false); }
+          void addImages(images, e.currentTarget.selectionEnd);
         }}
         aria-label="빠른 메모"
         placeholder="떠오른 것을 바로 적어 두세요"
@@ -113,6 +117,15 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
       {pasteError && <p role="alert" className="px-4 text-xs text-bad">{pasteError}</p>}
       {pasting && <p role="status" className="px-4 text-xs">캡처 저장 중…</p>}
       <div className="flex items-center justify-end gap-3 px-3 pb-3">
+        <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? []).filter((f) => f.type.startsWith("image/"));
+          e.currentTarget.value = "";
+          if (files.length) void addImages(files, input.current?.selectionEnd ?? latest.current.length);
+        }} />
+        <button type="button" disabled={creating || pasting} onClick={() => picker.current?.click()} title="사진·캡처 넣기 (붙여넣기도 돼요)"
+          className="mr-auto inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
+          <ImageIcon className="h-4 w-4" />사진 넣기
+        </button>
         <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
         <button disabled={creating || pasting || !draft.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground">
           {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장

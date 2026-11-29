@@ -37,6 +37,16 @@ try{
       p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
       p.on("console",m=>{if(m.type()==="error"&&!/ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())}); // the offline step expects failed loads
       await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
+      if(width<500){
+        // phone: a photo goes into the quick note from the 사진 넣기 button (upload mocked: nothing reaches Karakeep)
+        await p.route("**/api/ingest/file",r=>r.fulfill({json:{bookmarkId:"demo",step:"저장"}}));
+        await p.route("**/api/items/demo*",r=>r.fulfill({json:{id:"demo",kind:"image",title:"칠판.png",original:"/api/assets/demo",where:{type:"stored"},tags:[],createdAt:new Date().toISOString(),passage:null}}));
+        const quick=p.getByRole("textbox",{name:"빠른 메모"});await quick.fill("칠판 사진: ");
+        await p.locator("input[type=file][accept='image/*']").setInputFiles({name:"칠판.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==","base64")});
+        await p.waitForFunction(()=>document.querySelector("textarea[aria-label='빠른 메모']")?.value.includes("!["));
+        assert((await quick.boundingBox()).width>=320,"quick note too narrow on a phone");
+        await quick.fill("");await p.unrouteAll();
+      }
       let dock=p.getByRole("navigation",{name:"작업 공간"});
       if(width>=1000){
         const handle=p.getByRole("separator",{name:"파일 탐색 너비"});
@@ -230,7 +240,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{
