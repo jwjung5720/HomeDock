@@ -54,10 +54,14 @@ function readHash() {
     kind: (k && k in KIND ? k : null) as Kind | null,
     open: h.get("open"),
     focus: h.get("focus"),
+    // the page or line a search opened the original at (so a reload lands there again)
+    hint: h.get("open") && !h.get("at") && (h.get("page") || h.get("line"))
+      ? { query: h.get("hq") || q || undefined, page: Number(h.get("page")) || null, line: Number(h.get("line")) || null }
+      : null,
   };
 }
 type Mode = "word" | "sentence";
-function writeHash(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null }) {
+function writeHash(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
@@ -79,6 +83,10 @@ function writeHash(s: { focus?: string | null; view: View; day: string; q: strin
     h.set("rev", s.place.revision);
     // the words too, so a reload after the document changed can still find (or honestly not find) them
     if (s.place.hit.quote.length <= QUOTE_MAX) h.set("quote", s.place.hit.quote);
+  } else if (s.open && s.hint) {
+    if (s.hint.page) h.set("page", String(s.hint.page));
+    else if (s.hint.line) h.set("line", String(s.hint.line));
+    if (s.hint.query && s.hint.query !== s.q && (s.hint.page || s.hint.line)) h.set("hq", s.hint.query.slice(0, 200));
   }
   const next = h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
   if (location.hash.slice(1) !== next) history.replaceState(null, "", next ? "#" + next : location.pathname);
@@ -159,7 +167,7 @@ export default function App() {
     if (searching) todosApi.recent().then((r) => setRecentOpens(r.slice(0, 6)), () => setRecentOpens([]));
   }, [searching]);
   const qRef = useRef<HTMLInputElement>(null);
-  const [hint, setHint] = useState<OpenHint | null>(null);
+  const [hint, setHint] = useState<OpenHint | null>(init.hint);
   // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
   const opener = useRef<HTMLElement | null>(null);
   const pendingCitation = useRef<AbortController | null>(null);
@@ -206,15 +214,15 @@ export default function App() {
   const ignoreHashChange = useRef<string | null>(null);
   useEffect(() => {
     if (pendingCitation.current && !pendingCitation.current.signal.aborted) return;
-    writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus });
+    writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus, hint });
     renderedUrl.current = location.href;
-  }, [view, day, q, kind, open, loc, mode, place, noteId, mapFocus]);
+  }, [view, day, q, kind, open, loc, mode, place, noteId, mapFocus, hint]);
   // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
   // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
   const viewerEntry = useRef(false);
   const ownBack = useRef(false); // the next popstate is our own history.back()
   const hashNow = useRef(() => {});
-  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus });
+  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus, hint });
   const popRef = useRef(() => {});
   popRef.current = () => {
     viewerEntry.current = false;

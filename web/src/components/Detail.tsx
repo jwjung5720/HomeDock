@@ -1,6 +1,6 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
+import { findPassage, highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
 import type { Seg } from "../../shared/match.ts";
 import type { Place } from "./Sentence.tsx";
@@ -182,7 +182,9 @@ export default function Detail({
   // A result may carry a more specific page (for example, an AI citation)
   // than the passage independently chosen by the detail request.
   const page = active?.page ?? hint?.page ?? d?.passage?.page ?? null;
-  const passage = d?.passage && (page === null || d.passage.page === page) ? d.passage : null;
+  // the search's matched sentence; after a reload (only the query and page are in the address) found again in the text
+  const found = d?.passage ?? (hint?.query && raw?.text ? findPassage(raw.text, hint.query) : null);
+  const passage = found && (page === null || found.page === page) ? found : null;
   const openHref = d?.original ? d.original + (d.kind === "pdf" && page ? `#page=${page}` : "") : null;
   const pages = d?.kind === "pdf" ? pdfPageCount(raw?.text ?? d.text) ?? 0 : 0;
   const long = !!d && ((d.kind === "pdf" && pages >= LONG_PAGES) || (d.text?.length ?? 0) > LONG_CHARS);

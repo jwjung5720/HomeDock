@@ -64,6 +64,12 @@ try{
       await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
       const bytes=await p.request.get(new URL(await frame.getAttribute("src"),url).href);
       assert.equal((await bytes.body()).subarray(0,5).toString(),"%PDF-");
+      // the page the search opened is in the address, so a reload opens the same page
+      if(width===1280){
+        const src0=await frame.getAttribute("src");const pg=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("page");
+        assert(pg&&src0.endsWith("#page="+pg),"search page not in the address: "+p.url());
+        await p.reload();const frame2=p.locator("iframe").first();await frame2.waitFor();assert.equal(await frame2.getAttribute("src"),src0);
+      }
       if(width>=1000){
         // the original is a source tab after the "원문" divider; below 1440 the side panel steps aside for the memo
         assert.equal(await p.locator(".desk-tab[data-source][data-active=true]").count(),1);
