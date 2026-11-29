@@ -9,10 +9,111 @@ export function noteFile(title: string, body: string, ext: "txt" | "md", date = 
   const clean = title.replace(BAD, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 80).trim();
   const day = date.toLocaleDateString("sv-SE"); // 2026-11-29
   const name = `${clean || `메모 ${day}`}.${ext}`;
-  // in-app evidence links ("[문서 · 4쪽](#open=…)") mean nothing outside ReFind: keep the readable label only
-  body = body.replace(/\[([^\]\n]{0,300})\]\((#open=[^)\s]+)\)/g, (all, label: string, href: string) => (parseEvidenceHash(href) ? `(출처: ${label})` : all));
+  body = evidenceAsText(body);
   const head = title.trim();
   const text = (head ? (ext === "md" ? `# ${head}` : head) + "\n\n" : "") + body.replace(/\s+$/, "") + "\n";
   // Notepad on older Windows shows "\n"-only text as one line
   return { name, text: ext === "txt" ? text.replace(/\r?\n/g, "\r\n") : text };
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const EVIDENCE = /\[([^\]\n]{0,300})\]\((#open=[^)\s]+)\)/y;
+
+/**
+ * In-app evidence links ("[문서 · 4쪽](#open=…)") mean nothing outside ReFind: each real one becomes "(출처: 문서 · 4쪽)".
+ * Markdown code is copied as written (fenced and indented blocks, inline code), and so is a backslash-escaped
+ * "\[", so an example of the link syntax in a spec or how-to note survives. Everything else stays byte for byte.
+ * (Plain scanning, no Markdown library: the server runs on Node's own modules.)
+ */
+export function evidenceAsText(body: string): string {
+  if (!body.includes("#open=")) return body;
+  const lines = body.split(/(?<=\n)/);
+  let out = "";
+  let fence: { ch: string; len: number } | null = null;
+  let blankBefore = true, inIndented = false;
+  let para = ""; // a run of ordinary lines: inline code may span them
+  const flush = () => {
+    out += inline(para);
+    para = "";
+  };
+  for (const line of lines) {
+    const text = line.replace(/\r?\n$/, "");
+    if (fence) {
+      out += line;
+      const m = text.match(FENCE);
+      if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = null;
+      continue;
+    }
+    const open = text.match(FENCE);
+    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+      flush();
+      fence = { ch: open[1][0], len: open[1].length };
+      out += line;
+      blankBefore = inIndented = false;
+      continue;
+    }
+    const blank = !text.trim();
+    if (!blank && (blankBefore || inIndented) && /^( {4}|\t)/.test(text) && !para) {
+      out += line; // indented code block
+      inIndented = true;
+      blankBefore = false;
+      continue;
+    }
+    if (blank) {
+      flush();
+      out += line;
+      blankBefore = true;
+      continue;
+    }
+    inIndented = false;
+    blankBefore = false;
+    para += line;
+  }
+  flush();
+  return out;
+}
+
+/** links outside inline code and escapes */
+function inline(s: string): string {
+  if (!s.includes("#open=")) return s;
+  let out = "";
+  for (let i = 0; i < s.length; ) {
+    const c = s[i];
+    if (c === "\\") {
+      out += s.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (c === "`") {
+      let n = 1;
+      while (s[i + n] === "`") n++;
+      const ticks = "`".repeat(n);
+      // the span ends at the next run of exactly as many backticks; without one the backticks are plain text
+      let j = i + n, end = -1;
+      while ((j = s.indexOf(ticks, j)) >= 0) {
+        if (s[j + n] !== "`" && s[j - 1] !== "`") { end = j + n; break; }
+        while (s[j] === "`") j++;
+      }
+      if (end > 0) {
+        out += s.slice(i, end);
+        i = end;
+      } else {
+        out += ticks;
+        i += n;
+      }
+      continue;
+    }
+    if (c === "[") {
+      EVIDENCE.lastIndex = i;
+      const m = EVIDENCE.exec(s);
+      if (m && !m[1].includes("`") && parseEvidenceHash(m[2])) {
+        out += `(출처: ${m[1]})`;
+        i += m[0].length;
+        continue;
+      }
+    }
+    out += c;
+    i++;
+  }
+  return out;
 }

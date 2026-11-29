@@ -17,4 +17,47 @@ describe("noteFile", () => {
     expect(noteFile("제목", "첫 줄\n둘째 줄\n\n", "txt", day).text).toBe("제목\r\n\r\n첫 줄\r\n둘째 줄\r\n");
     expect(noteFile("제목", "## 소제목\n본문", "md", day).text).toBe("# 제목\n\n## 소제목\n본문\n");
   });
+  it("changes only real evidence links: code fences, inline code, escapes and other links stay as written", () => {
+    const link = "[강의.pdf · 1쪽](#open=nas%3A1&at=2-4&rev=abcd&quote=%EA%B0%9C%EB%85%90)";
+    const body = [
+      `인용: ${link} 끝`,
+      "",
+      "```md",
+      link,
+      "```",
+      "",
+      "~~~",
+      `  ${link}`,
+      "~~~",
+      "",
+      `문법은 \`${link}\` 처럼 써요.`,
+      `이스케이프: \\${link.slice(0, -1)}\\)`,
+      "[외부](https://example.com/#open=x) · [다른 메모](#view=notes&note=n123)",
+      `> — [한글 파일명_최종(2).hwp · 3줄](#open=ab12cd34&at=0-2&rev=r1&quote=%EA%B0%80)`,
+    ].join("\n");
+    const md = noteFile("t", body, "md", day).text;
+    expect(md).toContain("인용: (출처: 강의.pdf · 1쪽) 끝");
+    expect(md).toContain("```md\n" + link + "\n```");
+    expect(md).toContain("~~~\n  " + link + "\n~~~");
+    expect(md).toContain("`" + link + "`");
+    expect(md).toContain("[외부](https://example.com/#open=x) · [다른 메모](#view=notes&note=n123)");
+    expect(md).toContain("> — (출처: 한글 파일명_최종(2).hwp · 3줄)");
+    expect(md.match(/\(출처:/g)).toHaveLength(2);
+    // txt: the same, with Windows line ends
+    const txt = noteFile("t", body, "txt", day).text;
+    expect(txt).toContain("```md\r\n" + link + "\r\n```");
+    expect(txt.match(/\(출처:/g)).toHaveLength(2);
+  });
+  it("leaves a note without evidence byte for byte", () => {
+    const body = "* 별표 목록\n\n1) 괄호 번호\n\n|a|b|\n|-|-|\n|1|2|";
+    expect(noteFile("t", body, "md", day).text).toBe("# t\n\n" + body + "\n");
+  });
+  it("keeps indented code, and treats a lone backtick as plain text", () => {
+    const link = "[문서 · 2쪽](#open=ab12cd34&at=0-2&rev=r1&quote=%EA%B0%80)";
+    const body = `설명\n\n    ${link}\n\n홑 \` 다음 ${link}\n\n\`\`이어진\n${link}\`\``;
+    const md = noteFile("t", body, "md", day).text;
+    expect(md).toContain("    " + link);
+    expect(md).toContain("홑 ` 다음 (출처: 문서 · 2쪽)");
+    expect(md).toContain("``이어진\n" + link + "``");
+  });
 });
