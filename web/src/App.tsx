@@ -486,7 +486,7 @@ export default function App() {
     askApi(q).then((r) => {
       if (request !== searchRequest.current) return;
       setAskResponse({ query: q, result: r });
-      setItems(r.evidence.map((e) => e.item));
+      setItems(r.items ?? r.evidence.map((e) => e.item)); // every match; the first 8 are the numbered evidence
     }, fail);
   }, [q, mode]);
   const hl = asked ? asked.plan.terms.join(" ") : q; // what to highlight in originals
@@ -783,6 +783,7 @@ export default function App() {
             <SearchWorkspace
               q={q}
               items={items}
+              more={!!asked?.more}
               shown={shown}
               err={err}
               counts={counts}
@@ -866,7 +867,7 @@ export default function App() {
             )}
             {!!shown.length && q && (
               <div className="mt-8 flex items-center gap-2 border-b border-border pb-2">
-                <h2 className="text-sm font-semibold text-muted-foreground">자료 {shown.length}</h2>
+                <h2 className="text-sm font-semibold text-muted-foreground">자료 {shown.length}{asked?.more ? "+" : ""}</h2>
                 <button onClick={() => { closeDetail(); setMapFocus(shown[0].id); setView("map"); }} title={`1번 “${shown[0].title}”에서 지도 시작`} className="ml-auto inline-flex h-7 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
                   <Orbit className="h-4 w-4" />지도에서 보기
                 </button>
@@ -875,6 +876,7 @@ export default function App() {
             {!!shown.length && q && (
               <div className="-mx-2 mt-1 sm:-mx-3" aria-label="검색 결과">
                 {shown.map(resultRow)}
+                {asked?.more && <p role="note" data-more className="px-2 py-3 text-sm text-muted-foreground sm:px-3">관련도 높은 {asked.items.length}개까지만 보여요. 더 찾으려면 검색어를 구체적으로 쓰거나 종류·출처·태그로 좁혀 보세요.</p>}
               </div>
             )}
             {!!shown.length && !q && !gallery && (
@@ -914,6 +916,7 @@ export default function App() {
                   {items?.length === 0 && !err && <p className="text-sm text-muted-foreground">일치하는 자료가 없어요.</p>}
                   {filters}<select aria-label="검색 결과 종류" value={kind || ""} onChange={e=>setKind(e.target.value as Kind || null)}><option value="">모든 종류</option>{Object.entries(KIND).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select>
                   {shown.map(resultRow)}
+                  {asked?.more && <p role="note" data-more className="px-2 py-3 text-sm text-muted-foreground sm:px-3">관련도 높은 {asked.items.length}개까지만 보여요. 더 찾으려면 검색어를 구체적으로 쓰거나 종류·출처·태그로 좁혀 보세요.</p>}
                 </div>
               )}
             </div>

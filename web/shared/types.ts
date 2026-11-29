@@ -99,6 +99,10 @@ export interface Answer {
 export interface AskResult {
   plan: QueryPlan;
   evidence: Evidence[];
+  /** every file matched (at most 50), best first; `evidence` is the first 8 of them, numbered for an answer */
+  items: Item[];
+  /** more files matched than `items` holds */
+  more: boolean;
   answer: Answer | null;
   ai: "off" | "ready" | "on" | "error";
   aiError?: string;

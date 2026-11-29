@@ -97,21 +97,23 @@ function locate(it: Item, fullText?: string | null): { page: number | null; line
   return { page: null, line: at < 0 ? null : fullText.slice(0, at).split("\n").length };
 }
 
-export async function retrieve(
-  p: QueryPlan,
-  search: (q: string) => Promise<Item[]>,
-  textOf: (id: string) => Promise<string | null> = async () => null,
-  limit = 8,
-): Promise<Evidence[]> {
+/** what a search answers; `more` says it stopped short of everything that matched */
+type Found = Item[] & { more?: boolean };
+/** files shown for one question (the evidence for an answer is only the first few of them) */
+export const MATCH_MAX = 50;
+
+/** Every file the plan matches (filters applied), best first, at most MATCH_MAX; `more` if there were more. */
+export async function matches(p: QueryPlan, search: (q: string) => Promise<Found>): Promise<{ items: Item[]; more: boolean }> {
   const q = p.terms.join(" ");
   // no words, only "어제" / "PDF" / "NAS": start from the recent list and filter
-  let items = q ? await search(q) : p.when || p.kind || p.nas ? await search("") : [];
+  let items: Item[] = q ? await search(q) : p.when || p.kind || p.nas ? await search("") : [];
+  let more = !!(items as Found).more;
   if (!items.length && p.terms.length > 1) {
     // a question rarely uses the exact words of the file ("모으면" vs "모아 오시면"):
     // search word by word and rank by how many words a file matched
     const score = new Map<string, { it: Item; n: number; first: number }>();
     for (const [i, t] of p.terms.entries())
-      for (const it of await search(t)) {
+      for (const it of await search(t).then((r) => ((more ||= !!r.more), r))) {
         const s = score.get(it.id);
         if (s) s.n++;
         else score.set(it.id, { it, n: 1, first: i });
@@ -125,6 +127,20 @@ export async function retrieve(
       (!p.from || dateOf(it) >= p.from) &&
       (!p.to || dateOf(it) <= p.to),
   );
+  return { items: items.slice(0, MATCH_MAX), more: more || items.length > MATCH_MAX };
+}
+
+/** Numbered evidence with locations: the first `limit` matches (what an answer may cite). */
+export async function retrieve(
+  p: QueryPlan,
+  search: (q: string) => Promise<Found>,
+  textOf: (id: string) => Promise<string | null> = async () => null,
+  limit = 8,
+): Promise<Evidence[]> {
+  return evidenceOf((await matches(p, search)).items, textOf, limit);
+}
+
+async function evidenceOf(items: Item[], textOf: (id: string) => Promise<string | null>, limit: number): Promise<Evidence[]> {
   const out: Evidence[] = [];
   for (const it of items.slice(0, limit)) {
     const loc = it.kind === "text" ? locate(it, await textOf(it.id)) : locate(it);
@@ -200,20 +216,23 @@ export async function widen(e: Evidence, textOf?: (id: string) => Promise<string
 
 export async function ask(
   question: string,
-  deps: { search: (q: string) => Promise<Item[]>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date; generate?: boolean },
+  deps: { search: (q: string) => Promise<Found>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date; generate?: boolean },
 ): Promise<AskResult> {
   const p = plan(question, deps.now);
-  const evidence = await retrieve(p, deps.search, deps.textOf);
-  if (!deps.ai) return { plan: p, evidence, answer: null, ai: "off" };
+  // the list shows every match; an answer cites only the first 8 (numbered evidence)
+  const { items, more } = await matches(p, deps.search);
+  const evidence = await evidenceOf(items, deps.textOf ?? (async () => null), 8);
+  const base = { plan: p, evidence, items, more };
+  if (!deps.ai) return { ...base, answer: null, ai: "off" };
   const sources = deps.ai.onDemand ? evidence.filter((source) => source.quote.trim()) : evidence;
-  if (!sources.length) return { plan: p, evidence, answer: null, ai: "on" };
-  if (deps.ai.onDemand && !deps.generate) return { plan: p, evidence, answer: null, ai: "ready" };
+  if (!sources.length) return { ...base, answer: null, ai: "on" };
+  if (deps.ai.onDemand && !deps.generate) return { ...base, answer: null, ai: "ready" };
   try {
     // the on-screen excerpt is ~150 chars and often stops before the answer: the model reads a wider window
     const wide = await Promise.all(sources.map(async (e) => ({ ...e, quote: await widen(e, deps.textOf) })));
     const raw = await deps.ai.chat(prompt(question, wide));
-    return { plan: p, evidence, answer: checkAnswer(raw, sources), ai: "on" };
+    return { ...base, answer: checkAnswer(raw, sources), ai: "on" };
   } catch (e) {
-    return { plan: p, evidence, answer: null, ai: "error", aiError: String((e as Error).message).slice(0, 200) };
+    return { ...base, answer: null, ai: "error", aiError: String((e as Error).message).slice(0, 200) };
   }
 }

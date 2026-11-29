@@ -46,9 +46,17 @@ beforeAll(async () => {
     const u = new URL(req.url || "/", "http://x");
     const json = (c: number, b: unknown) => (res.writeHead(c, { "content-type": "application/json" }), res.end(JSON.stringify(b)));
     if (u.pathname === "/api/v1/users/me") return json(200, { id: "u" });
+    // a common word over a large library: 230 hits, 100 per page
+    if (u.pathname === "/api/v1/bookmarks/search" && u.searchParams.get("q") === "대량단어") {
+      const from = Number(u.searchParams.get("cursor") || 0);
+      const page = Array.from({ length: Math.min(100, 230 - from) }, (_, i) => ({ ...bk(), id: `bk_many_${from + i}`, title: `대량 문서 ${from + i}`, content: { type: "text", text: "대량단어가 들어 있는 글" } }));
+      return json(200, { bookmarks: page, nextCursor: from + 100 < 230 ? String(from + 100) : null });
+    }
     if (u.pathname === "/api/v1/bookmarks/search") return json(200, { bookmarks: text.includes(u.searchParams.get("q") || "\0") ? [bk()] : [], nextCursor: null });
     if (u.pathname === "/api/v1/bookmarks") return json(200, { bookmarks: [bk()], nextCursor: null });
     if (u.pathname === "/api/v1/bookmarks/bk_e2e_1") return json(200, bk());
+    const many = u.pathname.match(/^\/api\/v1\/bookmarks\/bk_many_(\d+)$/);
+    if (many) return json(200, { ...bk(), id: `bk_many_${many[1]}`, title: `대량 문서 ${many[1]}`, content: { type: "text", text: "대량단어가 들어 있는 글" } });
     json(404, { error: "not found" });
   });
   await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
@@ -135,6 +143,16 @@ describe("ReFind server with notes", () => {
     // the old range would now cover other words; the edited sentence is reported missing instead of painted
     expect(t2.text.slice(e2.start, e2.end)).not.toBe(EDITED);
     expect(checkEvidence(t2.text, t2.revision, e2)).toEqual({ status: "gone" });
+  });
+
+  it("a word matching more than one page shows 50 files and says there are more", async () => {
+    const r = await fetch(url + "/api/items?q=" + encodeURIComponent("대량단어"));
+    expect((await r.json()).length).toBe(50);
+    expect(r.headers.get("x-refind-more")).toBe("1");
+    const a = (await call("GET", "/api/ask?q=" + encodeURIComponent("대량단어"))).body;
+    expect(a.items).toHaveLength(50);
+    expect(a.evidence).toHaveLength(8);
+    expect(a.more).toBe(true);
   });
 
   it("writes only to its temporary data folder and never prints note text", () => {

@@ -14,6 +14,8 @@ const KINDS: (Kind | null)[] = [null, "image", "pdf", "text", "link"];
 type Props = {
   q: string;
   items: Item[] | null; // everything the search found (before the kind filter)
+  /** the search found more than `items` holds (only the best ones are listed) */
+  more?: boolean;
   shown: Item[]; // after the kind filter
   err: string;
   counts: Record<string, number>;
@@ -91,6 +93,7 @@ export default function SearchWorkspace(p: Props) {
             const line = e?.line ?? null;
             return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={p.tells.get(it.id)} selected={sel === it.id} onOpen={() => setSel(it.id)} />;
           })}
+          {p.more && <p role="note" data-more className="px-1 py-4 text-sm leading-relaxed text-muted-foreground">관련도 높은 {items?.length}개까지만 보여요. 더 찾으려면 검색어를 구체적으로 쓰거나 종류로 좁혀 보세요.</p>}
         </div>
       )}
     </>
@@ -102,7 +105,7 @@ export default function SearchWorkspace(p: Props) {
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">
           <button onClick={p.onEditSearch} title="검색어 바꾸기" className="max-w-full truncate rounded text-left hover:text-primary">{p.q}</button>
         </h1>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{items ? `자료 ${shown.length}` : "찾는 중"}</span>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{items ? `자료 ${shown.length}${p.more ? "+" : ""}` : "찾는 중"}</span>
       </div>
       <div role="group" aria-label="종류" className="mt-2.5 flex flex-wrap gap-1.5">
         {KINDS.map((k) => (

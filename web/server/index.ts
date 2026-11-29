@@ -168,30 +168,42 @@ async function candidatePageKk(term: string, cursor: string | null): Promise<Can
   }
   return { cands, next: data.nextCursor ?? null };
 }
+/** results shown for one search; beyond it the answer says there are more (`more`) */
+const ITEMS_MAX = 50;
+/** search pages (100 hits each) read to fill ITEMS_MAX files: one file's text pieces can take many hits */
+const ITEMS_PAGES = 5;
 /** Search Karakeep and turn NAS text pieces back into one file each (NAS only, from ReFind's copy, when Karakeep is down). */
-async function searchItems(q: string) {
-  return kkOr(() => searchItemsKk(q), () => (q ? nas.searchLocal(q, 50) : []));
+async function searchItems(q: string): Promise<{ items: any[]; more: boolean }> {
+  return kkOr(() => searchItemsKk(q), () => {
+    const all = q ? nas.searchLocal(q, ITEMS_MAX + 1) : [];
+    return { items: all.slice(0, ITEMS_MAX), more: all.length > ITEMS_MAX };
+  });
 }
-async function searchItemsKk(q: string) {
+async function searchItemsKk(q: string): Promise<{ items: any[]; more: boolean }> {
   const running = jobs.running();
-  const data = q
-    ? await kkJson(c, `/bookmarks/search?includeContent=true&limit=100&q=${encodeURIComponent(q)}`)
-    : await kkJson(c, `/bookmarks?includeContent=true&limit=100&sortOrder=desc`);
-  const chunks = nas.chunkMap(data.bookmarks.map((b: any) => b.id));
   const out: any[] = [];
   const seenDocs = new Set<string>();
-  for (const b of data.bookmarks) {
-    const ch = chunks.get(b.id);
-    if (!ch) {
-      out.push(toItem(b, q, running.has(b.id)));
-      continue;
+  let cursor: string | null = null;
+  for (let page = 0; page < (q ? ITEMS_PAGES : 1); page++) {
+    const data: any = q
+      ? await kkJson(c, `/bookmarks/search?includeContent=true&limit=100&q=${encodeURIComponent(q)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`)
+      : await kkJson(c, `/bookmarks?includeContent=true&limit=100&sortOrder=desc`);
+    const chunks = nas.chunkMap(data.bookmarks.map((b: any) => b.id));
+    for (const b of data.bookmarks) {
+      const ch = chunks.get(b.id);
+      if (!ch) {
+        out.push(toItem(b, q, running.has(b.id)));
+        continue;
+      }
+      if (!q || seenDocs.has(ch.docId)) continue; // the recent list shows what you added, not the NAS index
+      seenDocs.add(ch.docId);
+      const it = nas.item(ch.docId, q, textOf(b).text, ch.pageStart);
+      if (it) out.push(it);
     }
-    if (!q || seenDocs.has(ch.docId)) continue; // the recent list shows what you added, not the NAS index
-    seenDocs.add(ch.docId);
-    const it = nas.item(ch.docId, q, textOf(b).text, ch.pageStart);
-    if (it) out.push(it);
+    cursor = data.nextCursor ?? null;
+    if (!cursor || out.length > ITEMS_MAX) break;
   }
-  return out.slice(0, 50);
+  return { items: out.slice(0, ITEMS_MAX), more: out.length > ITEMS_MAX || (!!q && !!cursor) };
 }
 jobs.known = { get: (h) => store.uploadOf(h), set: (h, id) => store.rememberUpload(h, id), forget: (h) => store.forgetUpload(h) };
 
@@ -326,7 +338,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (await projects(req, res, u)) return;
   let m: RegExpMatchArray | null = null;
   if (p === "/api/items" && req.method === "GET") {
-    return send(res, 200, await searchItems((u.searchParams.get("q") || "").trim()));
+    // the list stays a plain array (older pages read it so); "x-refind-more" says the search found more than it shows
+    const r = await searchItems((u.searchParams.get("q") || "").trim());
+    if (r.more) res.setHeader("x-refind-more", "1");
+    return send(res, 200, r.items);
   }
   // ---- sentence → exact places (5단계)
   if (p === "/api/locate" && req.method === "GET") {
@@ -423,7 +438,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const value = generate ? (await jsonBody(req))?.q : u.searchParams.get("q");
     const q = typeof value === "string" ? value.trim().slice(0, 300) : "";
     if (!q) throw new UserError("질문을 써 주세요");
-    return send(res, 200, await ask(q, { search: searchItems, textOf: fullText, ai, generate }));
+    return send(res, 200, await ask(q, { search: async (s) => { const r = await searchItems(s); return Object.assign(r.items, { more: r.more }); }, textOf: fullText, ai, generate }));
   }
   m = p.match(/^\/api\/items\/nas:([\w-]+)$/);
   if (m && req.method === "GET") {
@@ -521,7 +536,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const h = id.startsWith("nas:") ? nas.row(id.slice(4))?.hash : uploaded.get(id);
       return h && /^[0-9a-f]{64}$/.test(h) ? h : null;
     };
-    return send(res, 200, await dayItems(dates, store.todos(from, to), { search: searchItems, item: one, recent: () => searchItems(""), hash }));
+    return send(res, 200, await dayItems(dates, store.todos(from, to), { search: async (q) => (await searchItems(q)).items, item: one, recent: async () => (await searchItems("")).items, hash }));
   }
   // one day's own activity for the calendar: memos written or edited that day, originals opened that day
   if (p === "/api/day-activity" && req.method === "GET") {

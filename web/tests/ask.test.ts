@@ -148,3 +148,17 @@ describe("ask: the model reads around the excerpt, not only the excerpt", () => 
     expect(JSON.stringify(chat.mock.calls[0][0])).toContain("컵홀더를 모아요");
   });
 });
+
+describe("ask lists every match, not only the numbered evidence", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => item(`doc${i}`, "pdf", "정규화 정리", "정규화"));
+  it("shows all 20 matches while an answer may cite the first 8", async () => {
+    const r = await ask("정규화", { search: async () => many(20), ai: null, now });
+    expect(r.items).toHaveLength(20);
+    expect(r.evidence).toHaveLength(8);
+    expect(r.more).toBe(false);
+  });
+  it("says there are more past 50 (or when the search itself stopped short)", async () => {
+    expect(await ask("정규화", { search: async () => many(60), ai: null, now })).toMatchObject({ more: true, items: { length: 50 } });
+    expect((await ask("정규화", { search: async () => Object.assign(many(50), { more: true }), ai: null, now })).more).toBe(true);
+  });
+});
