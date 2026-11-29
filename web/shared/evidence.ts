@@ -165,3 +165,15 @@ export function evidenceTargets(body: string): Set<string> {
   const refs = [...findEvidence(body), ...[...origins].flatMap((o) => findEvidence(body, o))];
   return new Set(refs.map((r) => r.itemId));
 }
+
+/**
+ * Point every link in a note body that uses `oldHref` at the place the quoted words are now, and update the
+ * "· N쪽/N줄" at the end of the link's label to match. Text outside those links is left exactly as it was.
+ */
+export function relinkEvidence(body: string, oldHref: string, now: EvidenceRef & { page: number | null; line: number }): string {
+  const href = evidenceHash(now);
+  const where = now.page ? `${now.page}쪽` : `${now.line}줄`;
+  const esc = oldHref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return body.replace(new RegExp(`\\[([^\\]\\n]{0,300})\\]\\(${esc}\\)`, "g"), (_all, label: string) =>
+    `[${/ · \d+(쪽|줄)$/.test(label) ? label.replace(/ · \d+(쪽|줄)$/, ` · ${where}`) : label}](${href})`);
+}

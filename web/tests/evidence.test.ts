@@ -107,3 +107,16 @@ describe("evidenceTargets (memo → item links on the map)", () => {
     expect(evidenceTargets("링크 없는 메모").size).toBe(0);
   });
 });
+
+import { relinkEvidence } from "../shared/evidence.ts";
+describe("relinkEvidence", () => {
+  it("moves a link to where the quote is now and updates its page, leaving the rest alone", () => {
+    const old = evidenceHash({ itemId: "bk1", start: 10, end: 14, revision: "r1", quote: "근거" });
+    const body = `앞 문장\n> 근거\n> — [보고서 · 2쪽](${old})\n뒤 [다른 링크](#view=notes&note=n${"1".repeat(20)})`;
+    const out = relinkEvidence(body, old, { itemId: "bk1", start: 50, end: 54, revision: "r2", quote: "근거", page: 3, line: 7 });
+    expect(out).toContain(`[보고서 · 3쪽](${evidenceHash({ itemId: "bk1", start: 50, end: 54, revision: "r2", quote: "근거" })})`);
+    expect(out.startsWith("앞 문장\n> 근거\n> — [보고서 · 3쪽]")).toBe(true);
+    expect(out.endsWith(`뒤 [다른 링크](#view=notes&note=n${"1".repeat(20)})`)).toBe(true);
+    expect(out).not.toContain(old);
+  });
+});

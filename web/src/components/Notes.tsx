@@ -2,10 +2,10 @@ import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, File
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { findEvidence, type EvidenceRef } from "../../shared/evidence.ts";
+import { checkEvidence, findEvidence, relinkEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
 import type { ProjectInfo } from "../../shared/projects.ts";
-import { notesApi, projectsApi } from "../api.ts";
+import { locateApi, notesApi, projectsApi } from "../api.ts";
 import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { SyncState } from "../noteSync.ts";
 import CitationContext from "./CitationContext.tsx";
@@ -329,9 +329,10 @@ export default function Notes({
   setNoteId,
   onNew,
   creating,
-  onOpenEvidence, onSearch,
+  onOpenEvidence, onSearch, onFindSentence,
 }: {
   onSearch: () => void;
+  onFindSentence?: (text: string) => void;
   noteId: string | null;
   setNoteId: (id: string | null) => void;
   onNew: () => void;
@@ -368,6 +369,7 @@ export default function Notes({
             reload();
           }}
           onOpenEvidence={onOpenEvidence}
+          onFindSentence={onFindSentence}
         />
         </fieldset>
       </section>
@@ -487,7 +489,7 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   );
 }
 
-function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void }) {
+function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -634,7 +636,8 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
         )}
 
         <div className="mt-8 space-y-5 border-t border-border pt-5">
-          {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} />}
+          {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence}
+            onRelink={(oldHref, now) => { const body = sync?.state.draft?.body; if (sync && body !== undefined) { sync.edit({ body: relinkEvidence(body, oldHref, now) }); void sync.flush(); } }} />}
           <details onToggle={e => setReadsOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
             <div className="pt-4">{readsOpen && <ReadsPanel id={id} title={noteTitle(d.title)} />}</div>
@@ -675,13 +678,39 @@ function Conflict({ st, onMine, onTheirs }: { st: SyncState; onMine: () => void;
   );
 }
 
-function EvidencePanel({ items, onOpen }: { items: ReturnType<typeof findEvidence>; onOpen: (e: EvidenceRef) => void }) {
+type EvidenceState = { kind: "same" } | { kind: "moved"; now: EvidenceRef & { page: number | null; line: number }; where: string } | { kind: "gone" } | { kind: "unknown"; why: string };
+/** each citation checked against the original as it is today; moved ones can be re-pointed in one click */
+function useEvidenceStates(items: ReturnType<typeof findEvidence>) {
+  const [states, setStates] = useState<Record<string, EvidenceState>>({});
+  const key = items.map((e) => e.href).join("\n");
+  useEffect(() => {
+    let live = true;
+    const texts = new Map<string, Promise<{ text: string | null; revision: string }>>();
+    for (const e of items) {
+      if (!texts.has(e.itemId)) texts.set(e.itemId, locateApi.text(e.itemId));
+      texts.get(e.itemId)!.then(({ text, revision }) => {
+        const c = checkEvidence(text, revision, e);
+        const st: EvidenceState = c.status === "same" || (c.status === "found" && c.samePlace) ? { kind: "same" }
+          : c.status === "found" ? { kind: "moved", now: { itemId: e.itemId, start: c.hit.start, end: c.hit.end, revision, quote: c.hit.quote, page: c.hit.page ?? null, line: c.hit.line }, where: c.hit.page ? `${c.hit.page}쪽` : `${c.hit.line}줄` }
+          : c.status === "gone" ? { kind: "gone" } : { kind: "unknown", why: "원문 글자를 읽을 수 없어요" };
+        if (live) setStates((s) => ({ ...s, [e.href]: st }));
+      }, () => live && setStates((s) => ({ ...s, [e.href]: { kind: "unknown", why: "원문을 열 수 없어요" } })));
+    }
+    return () => { live = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return states;
+}
+
+function EvidencePanel({ items, onOpen, onRelink, onFind }: { items: ReturnType<typeof findEvidence>; onOpen: (e: EvidenceRef) => void; onRelink: (oldHref: string, now: EvidenceRef & { page: number | null; line: number }) => void; onFind?: (text: string) => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const states = useEvidenceStates(items);
+  const broken = items.filter((e) => states[e.href]?.kind === "moved" || states[e.href]?.kind === "gone").length;
   return (
     <section aria-label="근거" className="min-w-0">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
         <Link2 className="h-4 w-4 text-muted-foreground" />
         근거 <span className="font-normal text-muted-foreground">{items.length}</span>
+        {broken > 0 && <span className="ml-auto rounded bg-hl/30 px-1.5 py-0.5 text-xs font-medium">확인 필요 {broken}</span>}
       </h2>
       {!items.length && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
@@ -699,6 +728,19 @@ function EvidencePanel({ items, onOpen }: { items: ReturnType<typeof findEvidenc
               </div>
               {e.quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-hl pl-2 text-sm leading-5 text-muted-foreground">{e.quote.replace(/\s+/g, " ")}</p>}
             </button>
+            {(() => {
+              const st = states[e.href];
+              if (!st || st.kind === "same") return null;
+              return (
+                <div role="status" className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md bg-hl/15 px-2.5 py-1.5 text-xs">
+                  {st.kind === "moved" && <><span className="flex-1">원문이 바뀌어 인용한 문장이 {st.where}로 옮겨졌어요</span>
+                    <button type="button" className="rounded border border-border bg-background px-2 py-1 font-medium hover:bg-accent" onClick={() => onRelink(e.href, st.now)}>링크 고치기</button></>}
+                  {st.kind === "gone" && <><span className="flex-1">인용한 문장이 지금 원문에 없어요</span>
+                    {onFind && e.quote && <button type="button" className="rounded border border-border bg-background px-2 py-1 font-medium hover:bg-accent" onClick={() => onFind(e.quote!.replace(/\s+/g, " ").slice(0, 120))}>문장으로 다시 찾기</button>}</>}
+                  {st.kind === "unknown" && <span>{st.why}</span>}
+                </div>
+              );
+            })()}
             <div className="flex items-center justify-between gap-2 px-3 pb-2">
               <span className="font-mono text-xs text-muted-foreground">본문 {e.line}줄</span>
               <button type="button" aria-expanded={expanded === e.href} className="-mr-2 min-h-8 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
