@@ -69,6 +69,19 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   function replace(text: string, start: number, end: number, caret = start + text.length) {
     const current = sync.state.draft?.body;
     if (current === undefined) return;
+    // through the browser's own editing, so Ctrl+Z undoes a format or a moved line like typing
+    // (the input event it fires saves the text through onChange)
+    const box = input.current;
+    if (box?.isConnected && !box.hidden && box.value === current) {
+      box.focus();
+      box.setSelectionRange(start, end);
+      if (document.execCommand("insertText", false, text) && box.value === current.slice(0, start) + text + current.slice(end)) {
+        sync.rememberCursor(caret);
+        box.setSelectionRange(caret, caret);
+        setMenu(null);
+        return;
+      }
+    }
     sync.edit({body: current.slice(0, start) + text + current.slice(end)});
     sync.rememberCursor(caret);
     const el = input.current;
@@ -146,7 +159,15 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         }}/>
         <button className={btn} aria-expanded={menu === "notes"} onClick={() => {noteTrigger.current = null; setQuery(""); setNotes([]); setMenu(menu === "notes" ? null : "notes");}}>메모 연결</button>
       </>}
-      <button className={btn + " ml-auto"} aria-pressed={preview} onClick={() => {setMenu(null); setPreview(!preview);}}>{preview ? "편집" : "미리보기"}</button>
+      <details className="relative ml-auto">
+        <summary className={btn + " inline-flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden"} title="단축키">단축키</summary>
+        <dl className="absolute right-0 z-20 mt-1 grid w-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-border bg-background p-3 text-sm shadow-lg">
+          {([["/", "줄 맨 앞에서: 서식 고르기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B", "옆 패널 접기·펴기"], ["F2 · Delete", "메모 목록에서 이름 바꾸기 · 휴지통"]] as const).map(([k, v]) => (
+            <div key={k} className="contents"><dt><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs">{k}</kbd></dt><dd className="text-muted-foreground">{v}</dd></div>
+          ))}
+        </dl>
+      </details>
+      <button className={btn} aria-pressed={preview} onClick={() => {setMenu(null); setPreview(!preview);}}>{preview ? "편집" : "미리보기"}</button>
     </div>
     {menu === "format" && <div ref={formatMenu} className="flex flex-wrap gap-1 border-b border-border py-1">{formats.map(([label, prefix]) =>
       <button key={label} className={btn} onClick={() => format(prefix)}>{label}</button>)}
@@ -190,7 +211,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         }
         if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "Digit2") {e.preventDefault(); format("## ");}
       }}
-      placeholder="내용을 적거나 / 로 서식을 선택하세요." aria-label="본문 (Markdown)" spellCheck={false}
+      placeholder="내용을 적으세요. / 서식 · @ 메모 연결" aria-label="본문 (Markdown)" spellCheck={false}
       className={(preview ? "hidden" : "block") + " mt-5 min-h-80 w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"}/>
     {preview && <article className="rf-note-preview">
       <Suspense fallback={<p role="status">미리보기 여는 중…</p>}><Markdown onOpenNote={onOpenNote} onOpenEvidence={onOpenEvidence} components={{

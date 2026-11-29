@@ -147,6 +147,13 @@ try{
         const put2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.ok());
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await put2;
         const gid=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
+        // a format and a moved line are undone by Ctrl+Z like typing
+        {const ed=p.getByRole("textbox",{name:"본문 (Markdown)"});await ed.click();await p.keyboard.press("Control+Home");
+        await p.keyboard.press("Control+Alt+Digit2");assert.equal(await ed.inputValue(),"## 첫 줄\n둘째 줄");
+        await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
+        await p.keyboard.press("Alt+ArrowDown");assert.equal(await ed.inputValue(),"둘째 줄\n첫 줄");
+        await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
+        await p.waitForTimeout(1200);}
         for(const [label,ext,want] of [["텍스트 파일(.txt)로 저장","txt","내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n"],["Markdown(.md)으로 저장","md","# 내보낼 메모: 1차/초안\n\n첫 줄\n둘째 줄\n"]]){
           // the remote test Chrome reports every download as "download", so read the link the app builds instead
           await p.evaluate(()=>{const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)window.__dl=fetch(this.href).then(r=>r.text()).then(text=>({name:this.download,text}));return click.call(this)}});
@@ -240,7 +247,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{
