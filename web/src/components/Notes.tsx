@@ -112,6 +112,44 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
   const { list, err, reload } = useNoteList(q, null, 500, activeId);
   const [menu, setMenu] = useState<{ id: string; title: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // picking several memos at once: move them to a project, or to the trash
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const projects = useProjects();
+  const [bulkErr, setBulkErr] = useState("");
+  const togglePick = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const bulkProject = async (project: string | null) => {
+    setBulkErr("");
+    try {
+      for (const id of picked ?? []) {
+        const s = syncs.get(id);
+        await s.load();
+        s.edit({ project });
+        await s.flush();
+        if (s.state.status === "conflict" || s.state.status === "error") throw new Error("일부 메모를 옮기지 못했어요. 그 메모를 열어 확인해 주세요");
+      }
+      toast(`${picked?.size}개 메모를 ${project ? `‘${project}’ 프로젝트로` : "프로젝트 밖으로"} 옮겼어요`);
+      setPicked(null);
+      reload();
+    } catch (e) { setBulkErr((e as Error).message); }
+  };
+  const bulkTrash = async () => {
+    const ids = [...(picked ?? [])];
+    setBulkErr("");
+    try {
+      for (const id of ids) {
+        await syncs.peek(id)?.flush().catch(() => {});
+        await notesApi.remove(id);
+        syncs.forget(id);
+        dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id }));
+      }
+      setPicked(null);
+      toast(`${ids.length}개 메모를 휴지통으로 옮겼어요`, { label: "실행 취소", run: async () => {
+        for (const id of ids) await notesApi.restore(id).catch(() => {});
+        dispatchEvent(new CustomEvent("refind:note-restored", { detail: ids[0] }));
+        toast("메모를 되살렸어요");
+      } });
+    } catch (e) { setBulkErr((e as Error).message); }
+  };
   const [trashKey, setTrashKey] = useState(0);
   useEffect(() => {
     const again = () => { reload(); setTrashKey((k) => k + 1); };
@@ -127,7 +165,14 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
     for (const n of list ?? []) { const k = n.title.trim().toLowerCase(); c.set(k, (c.get(k) ?? 0) + 1); }
     return c;
   }, [list]);
-  const row = (n: NoteSummary) => <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} now={now}
+  const row = (n: NoteSummary) => picked ? (
+    <li key={n.id}>
+      <label className="flex min-h-7 cursor-pointer items-center gap-2 rounded pl-2 pr-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+        <input type="checkbox" checked={picked.has(n.id)} onChange={() => togglePick(n.id)} className="h-3.5 w-3.5 accent-primary" />
+        <span className="truncate">{n.title.trim() || n.snippet?.text.trim() || "제목 없는 메모"}</span>
+      </label>
+    </li>
+  ) : <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} now={now}
     twin={!n.title.trim() || (seen.get(n.title.trim().toLowerCase()) ?? 0) > 1}
     renaming={renaming === n.id} onRenamed={() => setRenaming(null)} onRename={() => setRenaming(n.id)}
     onMenu={(title, at) => setMenu({ id: n.id, title, at })} />;
@@ -140,6 +185,28 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
             onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setInput(""))}
             className="h-7 w-full rounded bg-background pl-7 pr-2 text-sm outline-none ring-1 ring-border placeholder:text-muted-foreground focus:ring-primary/50" />
         </label>
+      )}
+      {list && list.length > 1 && (
+        <div className="flex items-center justify-end px-1">
+          <button onClick={() => { setPicked(picked ? null : new Set()); setBulkErr(""); }} className="h-6 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
+            {picked ? "고르기 끝" : "여러 개 고르기"}
+          </button>
+        </div>
+      )}
+      {picked && (
+        <div role="toolbar" aria-label="고른 메모" className="sticky top-0 z-10 mb-1 space-y-1 rounded-md border border-border bg-background p-2 text-xs">
+          <p className="font-medium">{picked.size}개 골랐어요</p>
+          <div className="flex flex-wrap gap-1">
+            <select aria-label="프로젝트로 옮기기" disabled={!picked.size} value="" onChange={(e) => void bulkProject(e.target.value === "-" ? null : e.target.value)}
+              className="h-7 max-w-[10rem] rounded border border-border bg-background px-1">
+              <option value="" disabled>프로젝트로 옮기기…</option>
+              {projects.filter((x) => x.available).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+              <option value="-">프로젝트 없음</option>
+            </select>
+            <button disabled={!picked.size} onClick={() => void bulkTrash()} className="h-7 rounded border border-border px-2 text-bad hover:bg-accent disabled:opacity-50">휴지통으로</button>
+          </div>
+          {bulkErr && <p className="text-bad">{bulkErr}</p>}
+        </div>
       )}
       {err && <button onClick={reload} className="px-2 text-xs text-bad">메모 다시 불러오기</button>}
       {list?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{q ? "맞는 메모가 없어요" : "아직 메모가 없어요"}</p>}

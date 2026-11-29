@@ -213,6 +213,13 @@ try{
         const twins=[await mk("1주차 역할 나누기"),await mk("2주차 발표 준비")];
         await p.reload();const sideList=p.getByRole("complementary",{name:"파일 탐색"});
         for(const b of ["1주차 역할 나누기","2주차 발표 준비"])await sideList.getByRole("button",{name:new RegExp("팀플 회의록.*"+b)}).waitFor();
+        // pick both and send them to the trash at once; undo brings both back
+        await sideList.getByRole("button",{name:"여러 개 고르기"}).click();
+        for(const b of ["1주차 역할 나누기","2주차 발표 준비"])await sideList.getByRole("checkbox",{name:"팀플 회의록"}).nth(b.startsWith("1")?0:1).check();
+        await sideList.getByRole("toolbar",{name:"고른 메모"}).getByRole("button",{name:"휴지통으로"}).click();
+        for(const t of twins)assert.equal((await fetch(url+"/api/notes/"+t.id)).status,404);
+        await p.getByRole("button",{name:"실행 취소"}).click();
+        await p.waitForFunction(async ids=>{for(const id of ids)if((await fetch("/api/notes/"+id)).status!==200)return false;return true},twins.map(t=>t.id));
         for(const t of twins)await fetch(url+"/api/notes/"+t.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         await p.reload();await p.getByRole("tab").first().waitFor();
         // tabs survive a reload
@@ -247,7 +254,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{
