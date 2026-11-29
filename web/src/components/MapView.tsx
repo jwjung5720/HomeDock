@@ -208,7 +208,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       sun.position.set(-3, 6, 4);
       scene.add(sun);
     }
-    const lit = (color?: THREE.Color): THREE.MeshMatcapMaterial | THREE.MeshLambertMaterial => matcap ? new THREE.MeshMatcapMaterial({ color, matcap }) : new THREE.MeshLambertMaterial({ color, emissive: 0x1a2232 });
+    const lit = (color?: THREE.Color): THREE.MeshMatcapMaterial | THREE.MeshLambertMaterial => matcap ? new THREE.MeshMatcapMaterial({ ...(color && { color }), matcap }) : new THREE.MeshLambertMaterial({ ...(color && { color }), emissive: 0x1a2232 });
     const pointGeo = new THREE.SphereGeometry(0.075, 20, 14);
     const pointMat = lit();
     const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);

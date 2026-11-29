@@ -5,7 +5,7 @@ import { NoteSyncs, type NoteSync, type SyncState } from "./noteSync.ts";
 
 const storage = (() => {
   try {
-    return window.sessionStorage;
+    return window.localStorage; // unsaved text survives closing the tab or the browser (not only a reload)
   } catch {
     return null;
   }

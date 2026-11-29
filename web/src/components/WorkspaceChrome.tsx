@@ -26,6 +26,8 @@ function NoteLabel({ id }: { id: string }) {
   const state = useSyncExternalStore(f => store.subscribe(f), () => store.state);
   // a tab restored after a reload names a note that nothing has loaded yet
   useEffect(() => { if (store.state.status === "loading") void store.load().catch(() => {}); }, [store]);
+  // a tab kept from before names a memo that is gone (deleted elsewhere): close it
+  useEffect(() => { if (state.status === "missing") dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); }, [state.status, id]);
   return <>{state.draft?.title.trim() || state.draft?.body.trim().split("\n")[0] || "제목 없는 메모"}{["pending","saving","error","conflict"].includes(state.status) && <span aria-label={state.status === "conflict" ? "저장 충돌" : "저장 대기"}> ●</span>}</>;
 }
 

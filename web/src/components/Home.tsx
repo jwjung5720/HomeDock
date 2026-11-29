@@ -53,7 +53,7 @@ const row = "flex w-full min-w-0 items-center gap-3 rounded px-2 py-2 text-left 
 
 export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promise<boolean>; creating: boolean }) {
   const [draft, setDraft] = useState(() => {
-    try { return sessionStorage.getItem(draftKey) ?? ""; } catch { return ""; }
+    try { return localStorage.getItem(draftKey) ?? ""; } catch { return ""; }
   });
   const input = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(draft);
@@ -63,8 +63,8 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
     latest.current = value;
     setDraft(value);
     try {
-      if (value) sessionStorage.setItem(draftKey, value);
-      else sessionStorage.removeItem(draftKey);
+      if (value) localStorage.setItem(draftKey, value);
+      else localStorage.removeItem(draftKey);
     } catch {}
   };
   const submit = async () => {

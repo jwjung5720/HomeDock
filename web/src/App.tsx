@@ -8,6 +8,7 @@ import { syncs } from "./notesClient.ts";
 import Notes, { focusNewNote, NoteHits, SidebarNotes } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
 import DeskDraft from "./components/DeskDraft";
+import Toaster from "./components/Toast";
 import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import "./workspace.css";
 import Home from "./components/Home.tsx";
@@ -582,12 +583,14 @@ export default function App() {
   const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : view === "all" && q ? q : viewNames[view];
   const snapshot = {view,day,mode,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
   const historyByTab = useRef(new Map<string, typeof snapshot>((saved?.snaps ?? []) as [string, typeof snapshot][]));
-  useEffect(() => {
-    const t = setTimeout(() => {
-      try { localStorage.setItem("refind-tabs", JSON.stringify({ tabs, snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch {}
-    }, 300);
-    return () => clearTimeout(t);
-  });
+  // saved right away when the set of tabs changes, a moment later for what a tab shows, and when the page goes away
+  const saveTabs = useRef(() => {});
+  saveTabs.current = () => {
+    try { localStorage.setItem("refind-tabs", JSON.stringify({ tabs, snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch (e) { console.warn("tabs not saved", e); }
+  };
+  useEffect(() => saveTabs.current(), [tabs]);
+  useEffect(() => { const t = setTimeout(() => saveTabs.current(), 300); return () => clearTimeout(t); });
+  useEffect(() => { const bye = () => saveTabs.current(); addEventListener("pagehide", bye); return () => removeEventListener("pagehide", bye); }, []);
   useLayoutEffect(() => {historyByTab.current.set(tabKey,snapshot);});
   useLayoutEffect(() => {
     const row:DeskTab={key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined};
@@ -901,6 +904,7 @@ export default function App() {
       )}
         </div>
       </div>
+      <Toaster/>
       {compare && (
         <Compare
           a={compare.a}

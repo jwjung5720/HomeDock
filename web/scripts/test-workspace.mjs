@@ -33,11 +33,11 @@ try{
   for(const [width,height] of [[1280,800],[1440,900],[1920,1080],[390,844]]){
     const context=await browser.newContext({viewport:{width,height},locale:"ko-KR",timezoneId:"Asia/Seoul"});
     try{
-      const p=await context.newPage(),problems=[];
+      let p=await context.newPage(),p2,problems=[];
       p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
-      p.on("console",m=>{if(m.type()==="error")problems.push(m.text())});
+      p.on("console",m=>{if(m.type()==="error"&&!/ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())}); // the offline step expects failed loads
       await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
-      const dock=p.getByRole("navigation",{name:"작업 공간"});
+      let dock=p.getByRole("navigation",{name:"작업 공간"});
       if(width>=1000){
         const handle=p.getByRole("separator",{name:"파일 탐색 너비"});
         await handle.focus();await p.keyboard.press("ArrowRight");assert.equal(await handle.getAttribute("aria-valuenow"),"244");
@@ -138,6 +138,17 @@ try{
           const got=await p.evaluate(()=>window.__dl);
           assert.equal(got.name,"내보낼 메모 1차 초안."+ext);assert.equal(got.text,want);
         }
+        // typed while offline, tab closed: the text comes back in a new tab and is saved once online
+        await context.setOffline(true);
+        const ed2=p.getByRole("textbox",{name:"본문 (Markdown)"});await ed2.click();await p.keyboard.press("Control+End");await p.keyboard.type("\n오프라인에서 쓴 줄");
+        await p.waitForTimeout(900);
+        const notePath=new URL(p.url()).hash;
+        p2=await context.newPage();await p.close();await context.setOffline(false);
+        p=p2;p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));p.on("console",m=>{if(m.type()==="error"&&!/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())});
+        const resaved=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
+        await p.goto(url+"/"+notePath);await resaved;dock=p.getByRole("navigation",{name:"작업 공간"});
+        assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄\n오프라인에서 쓴 줄");
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
         // NAS: the same menu writes "<NAS>/ReFind 메모/<title>.txt"; saving again rewrites that file
         await p.getByRole("button",{name:"내보내기"}).click();await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:"/tmp/nas-fail.png"});throw e});
         await p.getByRole("status").filter({hasText:"저장했어요"}).waitFor();
@@ -156,11 +167,22 @@ try{
         await p.waitForFunction(()=>[...document.querySelectorAll("textarea")].some(t=>t.value==="이름 바꾼 메모 사본"));
         const copyId=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");assert.notEqual(copyId,gid);
         assert.equal((await fetch(url+"/api/notes/"+copyId).then(r=>r.json())).body,"첫 줄\n둘째 줄");
-        p.once("dialog",d=>d.accept());await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 메모 메뉴"}).click();await p.getByRole("menuitem",{name:/지우기/}).click();
+        // delete goes to the trash: "실행 취소" brings it back; the trash restores it too; "완전히 지우기" removes it
+        await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 메모 메뉴"}).click();await p.getByRole("menuitem",{name:/휴지통으로/}).click();
         await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor({state:"detached"});
         assert.equal((await fetch(url+"/api/notes/"+copyId)).status,404);
+        await p.getByRole("button",{name:"실행 취소"}).click();await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor();
+        assert.equal((await fetch(url+"/api/notes/"+copyId).then(r=>r.json())).body,"첫 줄\n둘째 줄");
+        await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).focus();await p.keyboard.press("Delete");
+        await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor({state:"detached"});
+        await side.locator("summary",{hasText:"휴지통"}).click();
+        await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 되살리기"}).click();await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor();
+        await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).focus();await p.keyboard.press("Delete");
+        p.once("dialog",d=>d.accept());await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).click();
+        await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).waitFor({state:"detached"});
+        assert.equal((await fetch(url+"/api/notes/"+copyId+"/restore",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:"{}"})).status,404);
         await side.getByRole("button",{name:"이름 바꾼 메모",exact:true}).click();
-        p.once("dialog",d=>d.accept());await p.getByRole("button",{name:"지우기",exact:true}).click();
+        await p.getByRole("button",{name:"지우기",exact:true}).click();
         await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"이름 바꾼 메모");
         assert.equal((await fetch(url+"/api/notes/"+gid)).status,404);
         // tabs survive a reload
@@ -190,7 +212,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; export .txt/.md, NAS save, rename, copy, delete (list and editor) OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

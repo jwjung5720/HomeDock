@@ -62,6 +62,10 @@ const docIndex = new DocIndex(projPaths.projectsFile, { dataDir: projPaths.dataD
 const mcpLog = new AccessLog(projPaths.logFile);
 // notes written in ReFind (own file; the only thing the notes API writes)
 const noteStore = new NoteStore(projPaths.notesFile);
+// the trash keeps deleted notes 30 days
+const emptyTrash = () => { try { const n = noteStore.purgeTrash(); if (n) console.log(`휴지통에서 30일 지난 메모 ${n}개를 지웠어요`); } catch (e) { console.error("trash", e); } };
+emptyTrash();
+setInterval(emptyTrash, 6 * 3_600_000).unref();
 const projects = projectRoutes(docIndex, mcpLog, noteStore);
 // notes can be saved as files into "<NAS root>/ReFind 메모/" — the only place ReFind writes on the NAS
 const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined);

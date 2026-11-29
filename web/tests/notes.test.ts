@@ -69,6 +69,33 @@ describe("NoteStore", () => {
     expect(t.list().length).toBe(3);
   });
 
+  it("moves a deleted note to the trash, where it can be restored or removed for good", () => {
+    const t = new NoteStore(":memory:");
+    const a = t.create({ title: "팀플 회의록", body: "본문\n" });
+    t.create({ title: "남는 메모" });
+    expect(t.remove(a.id)).toBe(true);
+    expect(t.get(a.id)).toBeNull();
+    expect(t.list().map((x) => x.title)).toEqual(["남는 메모"]);
+    expect(t.update(a.id, { title: "x", body: "", project: null }, 1)).toEqual({ ok: false, current: null });
+    expect(t.trash().map((x) => x.id)).toEqual([a.id]);
+    expect(t.restore(a.id)).toBe(true);
+    expect(t.get(a.id)).toMatchObject({ title: "팀플 회의록", body: "본문\n", version: 1 });
+    expect(t.trash()).toEqual([]);
+    t.remove(a.id);
+    expect(t.purge(a.id)).toBe(true);
+    expect(t.restore(a.id)).toBe(false);
+    expect(t.trash()).toEqual([]);
+  });
+
+  it("empties trash older than 30 days, keeping the rest", () => {
+    const t = new NoteStore(":memory:");
+    const old = t.create({ title: "오래 지운 것" }), fresh = t.create({ title: "어제 지운 것" });
+    t.remove(old.id, new Date("2026-10-01T00:00:00Z"));
+    t.remove(fresh.id, new Date("2026-11-28T00:00:00Z"));
+    expect(t.purgeTrash(new Date("2026-11-29T00:00:00Z"))).toBe(1);
+    expect(t.trash().map((x) => x.title)).toEqual(["어제 지운 것"]);
+  });
+
   it("keeps notes with key-like text away from MCP", () => {
     const t = new NoteStore(":memory:");
     const n = t.create({ title: "키", body: "AKIAABCDEFGHIJKLMNOP 배포키워드\n" });
@@ -89,7 +116,13 @@ describe("NoteStore", () => {
       { n: 3, text: "셋" },
     ]);
     expect(t.remove(n.id)).toBe(true);
+    // in the trash: unreadable, but back with the note when it is restored; gone when it is purged
     expect(() => t.readLines(n.id, n.revision, 1, 1)).toThrow(/보관본/);
+    t.restore(n.id);
+    expect(t.readLines(n.id, n.revision, 2, 2).lines).toEqual([{ n: 2, text: "둘" }]);
+    t.remove(n.id);
+    t.purge(n.id);
+    expect(t.db.prepare("SELECT COUNT(*) AS c FROM note_reads").get()).toEqual({ c: 0 });
   });
 
   it("leaves other ReFind data files as they were", () => {
@@ -279,6 +312,19 @@ describe("notes through MCP and the read log", () => {
     const e = (await call("GET", "/api/mcp/log")).body.find((x: any) => x.docId === n.id);
     expect(logState(e)).toBe("gone");
     expect(notes.hasRead(n.id, n.revision)).toBe(false);
+  });
+
+  it("restores from the trash through the API, and removes for good only from the trash", async () => {
+    const n = notes.create({ title: "되살릴 메모", body: "줄\n" });
+    expect((await call("DELETE", `/api/notes/${n.id}?forever=1`)).status).toBe(404); // not in the trash yet
+    expect((await call("DELETE", `/api/notes/${n.id}`)).status).toBe(204);
+    expect((await call("GET", "/api/notes/trash")).body.notes.map((x: any) => x.id)).toContain(n.id);
+    expect((await call("GET", `/api/notes/${n.id}`)).status).toBe(404);
+    expect((await call("POST", `/api/notes/${n.id}/restore`, {})).body).toMatchObject({ id: n.id, title: "되살릴 메모" });
+    expect((await call("GET", `/api/notes/${n.id}`)).status).toBe(200);
+    await call("DELETE", `/api/notes/${n.id}`);
+    expect((await call("DELETE", `/api/notes/${n.id}?forever=1`)).status).toBe(204);
+    expect((await call("POST", `/api/notes/${n.id}/restore`, {})).status).toBe(404);
   });
 });
 

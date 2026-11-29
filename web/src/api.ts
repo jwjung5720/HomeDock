@@ -116,6 +116,9 @@ export const notesApi = {
     throw new SaveError(r.status, data.error || `오류 ${r.status}`);
   },
   remove: (id: string) => send("DELETE", `/api/notes/${encodeURIComponent(id)}`).then(ok),
+  restore: (id: string) => send("POST", `/api/notes/${encodeURIComponent(id)}/restore`, {}).then((r) => j<Note>(r)),
+  purge: (id: string) => send("DELETE", `/api/notes/${encodeURIComponent(id)}?forever=1`).then(ok),
+  trash: () => fetch("/api/notes/trash", { cache: "no-store" }).then((r) => j<{ notes: { id: string; title: string; deletedAt: string; snippet: string }[] }>(r)),
   /** NAS roots this note can be saved to (404: no NAS configured) and where it already is */
   nasTargets: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/nas`, { cache: "no-store" }).then((r) => (r.status === 404 ? { targets: [] } : j<{ targets: { name: string; saved: { ext: "txt" | "md"; path: string; savedAt: string }[] }[] }>(r))),
   saveToNas: (id: string, root: string, format: "txt" | "md") => send("POST", `/api/notes/${encodeURIComponent(id)}/nas`, { root, format }).then((r) => j<{ path: string; replaced: boolean }>(r)),

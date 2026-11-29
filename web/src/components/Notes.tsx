@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
+import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
@@ -111,9 +112,12 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
   const { list, err, reload } = useNoteList(q, null, 500, activeId);
   const [menu, setMenu] = useState<{ id: string; title: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [trashKey, setTrashKey] = useState(0);
   useEffect(() => {
-    addEventListener("refind:note-deleted", reload);
-    return () => removeEventListener("refind:note-deleted", reload);
+    const again = () => { reload(); setTrashKey((k) => k + 1); };
+    addEventListener("refind:note-deleted", again);
+    addEventListener("refind:note-restored", again);
+    return () => { removeEventListener("refind:note-deleted", again); removeEventListener("refind:note-restored", again); };
   }, [reload]);
   const now = useNow();
   const groups = useMemo(() => (list && !q ? groupByDay(list, now) : null), [list, q, now]);
@@ -144,7 +148,46 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
         </details>
       ))}
       {menu && <NoteMenu id={menu.id} title={menu.title} at={menu.at} onClose={() => setMenu(null)} onOpen={onPick} onRename={() => setRenaming(menu.id)} />}
+      <Trash refresh={trashKey} onOpen={(id) => onPick(id)} />
     </div>
+  );
+}
+
+/** deleted memos, kept 30 days: bring one back, or remove it for good */
+function Trash({ refresh, onOpen }: { refresh: number; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<{ id: string; title: string; deletedAt: string; snippet: string }[] | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => notesApi.trash().then((r) => { setList(r.notes); setErr(""); }, (e) => setErr(e.message)), []);
+  useEffect(() => { void load(); }, [load, refresh]);
+  if (!list?.length && !err) return null;
+  const restore = async (id: string) => {
+    try { await notesApi.restore(id); dispatchEvent(new CustomEvent("refind:note-restored", { detail: id })); toast("메모를 되살렸어요", { label: "열기", run: () => onOpen(id) }); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  const purge = async (id: string, title: string) => {
+    if (!confirm(`‘${noteTitle(title)}’ 메모를 완전히 지울까요? 휴지통에서도 사라지고 되돌릴 수 없어요.`)) return;
+    try { await notesApi.purge(id); void load(); } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/t mt-2 border-t border-border pt-1">
+      <summary className="flex h-6 cursor-pointer list-none items-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-3 w-3 transition-transform group-open/t:rotate-90" />
+        <Trash2 className="h-3 w-3" />휴지통
+        <span className="ml-auto tabular-nums opacity-70">{list?.length ?? ""}</span>
+      </summary>
+      <p className="px-2 pb-1 text-[11px] text-muted-foreground">30일이 지나면 저절로 지워져요</p>
+      {err && <p className="px-2 text-xs text-bad">{err}</p>}
+      <ul>
+        {list?.map((n) => (
+          <li key={n.id} className="group/tr flex items-center gap-1 rounded pl-6 pr-1 text-sm text-muted-foreground hover:bg-accent">
+            <span className="min-w-0 flex-1 truncate" title={`${noteTitle(n.title)} · ${new Date(n.deletedAt).toLocaleString("ko-KR")}에 지움`}>{noteTitle(n.title) === "제목 없는 메모" && n.snippet ? n.snippet : noteTitle(n.title)}</span>
+            <button className="h-7 shrink-0 rounded px-1.5 text-xs hover:bg-background hover:text-foreground" onClick={() => void restore(n.id)} aria-label={`‘${noteTitle(n.title)}’ 되살리기`}>되살리기</button>
+            <button className="h-7 shrink-0 rounded px-1.5 text-xs hover:bg-background hover:text-bad" onClick={() => void purge(n.id, n.title)} aria-label={`‘${noteTitle(n.title)}’ 완전히 지우기`}>완전히 지우기</button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

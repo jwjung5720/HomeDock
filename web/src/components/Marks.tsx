@@ -75,7 +75,7 @@ export function MarkList({
     ).finally(() => setBusy(null));
   };
   const accept = (m: SavedMark, start: number, end: number) => act(m.id, locateApi.accept(m.id, { start, end, revision: m.revision }));
-  const forget = (m: SavedMark) => act(m.id, locateApi.forget(m.id));
+  const forget = (m: SavedMark) => { if (confirm("저장한 이 구절을 지울까요? 되돌릴 수 없어요.")) act(m.id, locateApi.forget(m.id)); };
   // changed ones first, so a change is the first thing you see
   const order = { changed: 0, ambiguous: 1, gone: 2, moved: 3, same: 4 } as const;
   const list = [...marks].sort((a, b) => order[a.status] - order[b.status]);

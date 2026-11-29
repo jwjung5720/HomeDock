@@ -7,12 +7,12 @@ const titleKey = "refind.desk-title";
 export default function DeskDraft({onNew,creating,search}:{onNew:(body?:string,title?:string)=>Promise<boolean>;creating:boolean;search:()=>void}) {
   const [date] = useState(()=>new Date().toLocaleDateString("ko-KR",{year:"numeric",month:"long",day:"numeric"}));
   // the title of the note about to be written; kept for this tab like the body draft
-  const [title,setTitle] = useState(()=>{try{return sessionStorage.getItem(titleKey)??""}catch{return ""}});
+  const [title,setTitle] = useState(()=>{try{return localStorage.getItem(titleKey)??""}catch{return ""}});
   const ref = useRef<HTMLTextAreaElement>(null);
   const edit = (value:string) => {
     const one = value.replace(/[\r\n\t]+/g," ");
     setTitle(one);
-    try{ if(one) sessionStorage.setItem(titleKey,one); else sessionStorage.removeItem(titleKey); }catch{}
+    try{ if(one) localStorage.setItem(titleKey,one); else localStorage.removeItem(titleKey); }catch{}
   };
   const create = async (body?:string) => {
     const ok = await onNew(body,title);

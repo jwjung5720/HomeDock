@@ -90,6 +90,9 @@ export class NoteStore {
         note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE, revision TEXT NOT NULL,
         body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (note_id, revision));
     `);
+    // deleting a note marks it (the trash): it, and what Claude read of it, can come back for 30 days
+    const cols = this.db.prepare("PRAGMA table_info(notes)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "deleted_at")) this.db.exec("ALTER TABLE notes ADD COLUMN deleted_at TEXT");
   }
   /** The MCP server opens the notes only if the web app has made the file (it never creates it). */
   static openIfExists(file: string): NoteStore | null {
@@ -113,7 +116,7 @@ export class NoteStore {
 
   get(id: unknown): Note | null {
     if (!isNoteId(id)) return null;
-    const r = this.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as Row | undefined;
+    const r = this.db.prepare("SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL").get(id) as Row | undefined;
     return r ? toNote(r) : null;
   }
 
@@ -129,22 +132,44 @@ export class NoteStore {
     if (sameContent(cur, v)) return { ok: true, note: cur };
     if (!Number.isSafeInteger(baseVersion) || baseVersion !== cur.version) return { ok: false, current: cur };
     const r = this.db
-      .prepare("UPDATE notes SET title = ?, body = ?, project = ?, updated_at = ?, version = version + 1, revision = ? WHERE id = ? AND version = ?")
+      .prepare("UPDATE notes SET title = ?, body = ?, project = ?, updated_at = ?, version = version + 1, revision = ? WHERE id = ? AND version = ? AND deleted_at IS NULL")
       .run(v.title, v.body, v.project, now.toISOString(), noteRevision(v.body), cur.id, cur.version);
     if (Number(r.changes) !== 1) return { ok: false, current: this.get(id) };
     return { ok: true, note: this.get(id)! };
   }
 
-  remove(id: unknown): boolean {
+  /** to the trash (kept 30 days, see purgeTrash) */
+  remove(id: unknown, now = new Date()): boolean {
     if (!isNoteId(id)) return false;
-    return Number(this.db.prepare("DELETE FROM notes WHERE id = ?").run(id).changes) === 1;
+    return Number(this.db.prepare("UPDATE notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL").run(now.toISOString(), id).changes) === 1;
+  }
+
+  restore(id: unknown): boolean {
+    if (!isNoteId(id)) return false;
+    return Number(this.db.prepare("UPDATE notes SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL").run(id).changes) === 1;
+  }
+
+  /** gone for good, only from the trash (with what Claude read of it) */
+  purge(id: unknown): boolean {
+    if (!isNoteId(id)) return false;
+    return Number(this.db.prepare("DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL").run(id).changes) === 1;
+  }
+
+  purgeTrash(now = new Date(), days = 30): number {
+    const before = new Date(now.getTime() - days * 86_400_000).toISOString();
+    return Number(this.db.prepare("DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?").run(before).changes);
+  }
+
+  trash(): { id: string; title: string; deletedAt: string; snippet: string }[] {
+    const rows = this.db.prepare("SELECT id, title, body, deleted_at FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC").all() as { id: string; title: string; body: string; deleted_at: string }[];
+    return rows.map((r) => ({ id: r.id, title: r.title, deletedAt: r.deleted_at, snippet: (r.body.split("\n").find((l) => l.trim()) ?? "").slice(0, 80) }));
   }
 
   private rows(project?: string | null): Row[] {
     return (
       project
-        ? this.db.prepare("SELECT * FROM notes WHERE project = ? ORDER BY updated_at DESC, id").all(project)
-        : this.db.prepare("SELECT * FROM notes ORDER BY updated_at DESC, id").all()
+        ? this.db.prepare("SELECT * FROM notes WHERE project = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id").all(project)
+        : this.db.prepare("SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC, id").all()
     ) as unknown as Row[];
   }
 
@@ -286,14 +311,15 @@ export class NoteStore {
   }
 
   hasRead(id: string, revision: string): boolean {
-    return !!this.db.prepare("SELECT 1 FROM note_reads WHERE note_id = ? AND revision = ?").get(id, revision);
+    // a note in the trash keeps its read bodies for a restore, but nothing can read them meanwhile
+    return !!this.db.prepare("SELECT 1 FROM note_reads r JOIN notes n ON n.id = r.note_id AND n.deleted_at IS NULL WHERE r.note_id = ? AND r.revision = ?").get(id, revision);
   }
 
   /** Lines of the body Claude read at `revision`, exactly as it was then. */
   readLines(id: unknown, revision: unknown, from: unknown, to: unknown): SnapshotLines {
     if (!isNoteId(id)) throw new ProjectError(400, "메모 id가 잘못됐어요");
     if (typeof revision !== "string" || !REVISION_RE.test(revision)) throw new ProjectError(400, "리비전이 잘못됐어요");
-    const r0 = this.db.prepare("SELECT body, at FROM note_reads WHERE note_id = ? AND revision = ?").get(id, revision) as { body: string; at: string } | undefined;
+    const r0 = this.db.prepare("SELECT r.body, r.at FROM note_reads r JOIN notes n ON n.id = r.note_id AND n.deleted_at IS NULL WHERE r.note_id = ? AND r.revision = ?").get(id, revision) as { body: string; at: string } | undefined;
     if (!r0) throw new ProjectError(404, "그 리비전의 보관본이 없어요");
     const lines = splitLines(r0.body);
     const r = checkRange(from, to, lines.length);

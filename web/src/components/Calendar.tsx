@@ -1,3 +1,4 @@
+import { toast } from "./Toast";
 import { Paperclip, Check, ChevronLeft, ChevronRight, FileSearch, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayItem, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
@@ -235,7 +236,12 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
                   )}
                 </div>
               </div>
-              <button onClick={() => act(todosApi.remove(t.id))} className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100" aria-label={`${t.title} 지우기`}>
+              <button onClick={() => act(todosApi.remove(t.id).then(() => toast(`할 일 ‘${t.title}’을 지웠어요`, { label: "실행 취소", run: async () => {
+                // back as it was (a new id), done or not
+                const back = await todosApi.add({ title: t.title, date: t.date, time: t.time, itemId: t.itemId ?? undefined, itemTitle: t.itemTitle ?? undefined });
+                if (t.done) await todosApi.update(back.id, { done: true });
+                onChange();
+              } })))} className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100" aria-label={`${t.title} 지우기`}>
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>

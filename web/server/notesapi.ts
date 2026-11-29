@@ -3,7 +3,9 @@
 //   POST   /api/notes                      new note {title?, body?, project?}
 //   GET    /api/notes/:id                  one note
 //   PUT    /api/notes/:id                  {title, body, project, baseVersion} → note, or 409 {current} if it changed since
-//   DELETE /api/notes/:id                  delete a note (and the revisions kept for Claude's reads)
+//   DELETE /api/notes/:id                  to the trash (30 days); ?forever=1 on a note in the trash removes it for good
+//   POST   /api/notes/:id/restore          back from the trash
+//   GET    /api/notes/trash                notes in the trash
 //   GET    /api/notes/:id/reads            MCP reads of this note, each with its state and whether the read body is kept
 //   GET    /api/notes/:id/snapshot?rev&from&to   lines of the body Claude read at that revision
 //   GET    /api/notes/:id/nas              NAS roots it can be saved to, and where it already is
@@ -83,7 +85,11 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
       json(res, 405, { error: "지원하지 않는 요청이에요" });
       return true;
     }
-    const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(reads|snapshot|nas))?$/);
+    if (p === "/api/notes/trash" && method === "GET") {
+      json(res, 200, { notes: notes.trash() });
+      return true;
+    }
+    const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(reads|snapshot|nas|restore))?$/);
     if (!m) {
       json(res, 404, { error: "없는 주소" });
       return true;
@@ -95,6 +101,12 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
       if (!notes.get(id)) throw new ProjectError(404, "없는 메모예요");
       const views = await logViews(log.list({ docId: id, limit: 100 }), index, notes);
       json(res, 200, views.map((v): NoteRead => ({ ...v, snapshot: v.status === "ok" && notes.hasRead(id, v.revision) })));
+      return true;
+    }
+    if (m[2] === "restore" && method === "POST") {
+      sameSite(req);
+      if (!notes.restore(id)) throw new ProjectError(404, "휴지통에 없는 메모예요");
+      json(res, 200, notes.get(id));
       return true;
     }
     if (m[2] === "nas") {
@@ -149,8 +161,10 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
     }
     if (method === "DELETE") {
       sameSite(req);
-      if (!notes.remove(id)) throw new ProjectError(404, "없는 메모예요");
-      saver?.forget(id); // copies already saved on the NAS stay there
+      if (u.searchParams.get("forever") === "1") {
+        if (!notes.purge(id)) throw new ProjectError(404, "휴지통에 없는 메모예요");
+        saver?.forget(id); // copies already saved on the NAS stay there
+      } else if (!notes.remove(id)) throw new ProjectError(404, "없는 메모예요");
       json(res, 204, null);
       return true;
     }

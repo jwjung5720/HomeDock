@@ -4,6 +4,7 @@ import { noteFile } from "../../shared/noteFile.ts";
 import { noteTitle } from "../../shared/notes.ts";
 import { notesApi } from "../api.ts";
 import { syncs } from "../notesClient.ts";
+import { toast } from "./Toast.tsx";
 
 type Target = { name: string; saved: { ext: "txt" | "md"; path: string; savedAt: string }[] };
 export type NoteMenuSection = "open" | "edit" | "export" | "delete";
@@ -29,11 +30,25 @@ export function downloadNote(title: string, body: string, ext: "txt" | "md") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** to the trash, with "실행 취소" for a few seconds (and the trash in the side list for 30 days) */
 export async function deleteNote(id: string, title: string) {
-  if (!confirm(`‘${noteTitle(title)}’ 메모를 지울까요? 되돌릴 수 없어요.\n(NAS에 저장해 둔 파일은 그대로 남아요)`)) return false;
+  const s = syncs.peek(id);
+  if (s) await s.flush().catch(() => {}); // the trash keeps the last thing typed
   await notesApi.remove(id);
   syncs.forget(id);
   dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); // tabs and lists drop it
+  toast(`‘${noteTitle(title)}’ 메모를 휴지통으로 옮겼어요`, {
+    label: "실행 취소",
+    run: async () => {
+      try {
+        await notesApi.restore(id);
+        dispatchEvent(new CustomEvent("refind:note-restored", { detail: id }));
+        toast("메모를 되살렸어요");
+      } catch (e) {
+        toast(`되살리지 못했어요: ${(e as Error).message}`);
+      }
+    },
+  });
   return true;
 }
 
@@ -133,7 +148,7 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
       </>}
       {has("delete") && <>
         <div className="my-1 border-t border-border" />
-        <button role="menuitem" className={`${item} text-bad`} disabled={!!busy} onClick={run("delete", async () => { await deleteNote(id, title); })}>지우기<kbd className="ml-auto text-[11px] text-muted-foreground">Delete</kbd></button>
+        <button role="menuitem" title="휴지통으로 (30일 동안 되살릴 수 있어요)" className={`${item} text-bad`} disabled={!!busy} onClick={run("delete", async () => { await deleteNote(id, title); })}>휴지통으로<kbd className="ml-auto text-[11px] text-muted-foreground">Delete</kbd></button>
       </>}
       {msg && <p role="status" className={`mx-1 mb-1 mt-1 rounded px-2 py-1.5 text-xs break-all ${msg.ok ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"}`}>{msg.text}</p>}
     </div>
