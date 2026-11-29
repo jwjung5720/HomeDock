@@ -56,6 +56,32 @@ export async function stopOcr() {
   worker = null;
 }
 
+/**
+ * A scanned PDF (no text layer): each page rendered to an image and read by OCR, at most `maxPages` pages,
+ * with the same page separators as pdfText. Slow (seconds per page), so only run when asked.
+ */
+export async function pdfOcr(path: string, cacheDir: string, maxPages = 40, onPage?: (done: number, total: number) => void): Promise<string> {
+  const { mkdtemp, readdir, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { stdout } = await run("pdfinfo", [path]).catch(() => ({ stdout: "" }));
+  const total = Math.min(maxPages, Number(/Pages:\s+(\d+)/.exec(stdout)?.[1] || maxPages));
+  const dir = await mkdtemp(join(tmpdir(), "refind-ocr-"));
+  try {
+    let out = "";
+    for (let i = 1; i <= total; i++) {
+      await run("pdftoppm", ["-png", "-r", "150", "-f", String(i), "-l", String(i), "-singlefile", path, join(dir, "p")]);
+      const file = (await readdir(dir)).find((f) => f.endsWith(".png"));
+      out += (file ? await ocr(join(dir, file), cacheDir) : "") + pageBreak(i - 1);
+      if (file) await rm(join(dir, file));
+      onPage?.(i, total);
+    }
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function extract(path: string, kind: FileKind, cacheDir: string): Promise<string | null> {
   if (kind === "text") return decodeText(new Uint8Array(await readFile(path)));
   if (kind === "pdf") return pdfText(path);

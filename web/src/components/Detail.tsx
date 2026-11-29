@@ -8,6 +8,7 @@ import { api, locateApi, similarApi, todosApi } from "../api.ts";
 import { isoDay } from "./Calendar.tsx";
 import { MarkList } from "./Marks.tsx";
 import AttachNote from "./AttachNote.tsx";
+import { toast } from "./Toast.tsx";
 import { fmtDate, KIND, placeLabel, Segs, Source, useMedia } from "./ui.tsx";
 
 const SOURCE_LABEL = { ocr: "이미지에서 읽은 글자 (OCR)", pdf: "PDF에서 뽑은 글자", page: "페이지 본문", note: "본문" } as const;
@@ -64,6 +65,7 @@ export default function Detail({
   onOpenNote?: (noteId: string) => void;
 }) {
   const [d, setD] = useState<ItemDetail | null>(null);
+  const [reloadKey, setReloadKey] = useState(0); // bumped after a scanned PDF was read by OCR
   // exact range to highlight (from "문장으로 찾기" or a saved place), in the ORIGINAL text
   const [active, setActive] = useState<{ start: number; end: number; quote: string; line?: number; page?: number | null } | null>(
     place ? { start: place.hit.start, end: place.hit.end, quote: place.hit.quote, line: place.hit.line, page: place.hit.page } : null,
@@ -100,7 +102,7 @@ export default function Detail({
     return () => {
       live = false;
     };
-  }, [id, q, onIdentify]);
+  }, [id, q, onIdentify, reloadKey]);
   useEffect(() => {
     if(passive)return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -134,7 +136,7 @@ export default function Detail({
     return () => {
       live = false;
     };
-  }, [id, place]);
+  }, [id, place, reloadKey]);
   const exact: Seg[] | null = useMemo(() => {
     if (!active || !raw?.text) return null;
     const t = raw.text;
@@ -191,11 +193,14 @@ export default function Detail({
   // the place shown in the bar / side panel
   const at = active ? placeLabel({ page: active.page, line: active.page ? null : active.line }) : placeLabel({ page, line: page ? null : hint?.line });
 
+  // a NAS PDF whose text layer is empty (scanned): offered OCR right above the page, not only in the folded tools
+  const needsOcr = !!(d && raw && d.id.startsWith("nas:") && d.kind === "pdf" && !d.processing && !(raw.text || "").replace(/-{6,}Page \(\d+\) Break-{6,}/g, "").trim());
   const place_ = (compact: boolean) => {
     const box = compact ? "" : "rounded-lg border-l-[3px] border-hl bg-muted/60 p-3";
     const chip = "shrink-0 rounded bg-hl/30 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-foreground";
     return (
       <>
+        {needsOcr && d && <OcrPdf id={d.id.slice(4)} onDone={() => { setReloadKey((k) => k + 1); setRaw(null); }} />}
         {notice && (
           <div role="status" data-notice={notice.tone} className={`rounded-lg border text-xs leading-relaxed ${compact ? "px-2.5 py-1.5" : "p-3"} ${notice.tone === "ok" ? "border-ok/40 bg-ok/5" : "border-hl/70 bg-hl/10"}`}>
             <p className="flex items-start gap-2">
@@ -355,13 +360,16 @@ export default function Detail({
               <Segs segs={segs} />
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">{d.processing ? "아직 읽는 중이에요" : "읽어낸 글자가 없어요"}</p>
+            <>
+              <p className="text-sm text-muted-foreground">{d.processing ? "아직 읽는 중이에요" : "읽어낸 글자가 없어요"}</p>
+              {d.id.startsWith("nas:") && d.kind === "pdf" && !d.processing && !needsOcr && raw === null && <p className="mt-1 text-xs text-muted-foreground">원문 글자를 확인하는 중…</p>}
+            </>
           )}
         </div>
       )}
     </div>
   );
-  const hasPlace = !!(notice || stale || active || passage || (d?.kind === "pdf" && page !== null));
+  const hasPlace = !!(notice || stale || active || passage || needsOcr || (d?.kind === "pdf" && page !== null));
 
   return (
     <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} className={`${docked ? "flex-1 min-w-0" : "fixed inset-0 z-40"} flex min-h-0 flex-col bg-background`}>
@@ -496,5 +504,39 @@ function RelatedDocs({ id, onCompare }: { id: string; onCompare: (other: string)
         ))}
       </div>
     </section>
+  );
+}
+
+/** A scanned NAS PDF has no text layer: read its pages by OCR on request (slow on a small PC, so never automatic). */
+function OcrPdf({ id, onDone }: { id: string; onDone: () => void }) {
+  const [job, setJob] = useState<{ done: number; total: number; error: string | null; finished: boolean; later?: string } | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(async () => {
+      const j = await fetch(`/api/nas/ocr/${id}`).then((r) => r.json()).catch(() => null);
+      if (!j) return;
+      setJob(j);
+      if (j.finished) { setBusy(false); if (!j.error) { toast(`${j.total}쪽의 글자를 인식했어요. 이제 찾고 인용할 수 있어요`); onDone(); } }
+    }, 1500);
+    return () => clearInterval(t);
+  }, [busy, id, onDone]);
+  const start = async () => {
+    setErr("");
+    const r = await fetch(`/api/nas/ocr/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    if (!r.ok) return setErr(((await r.json().catch(() => ({}))) as { error?: string }).error || `오류 ${r.status}`);
+    setJob(null);
+    setBusy(true);
+  };
+  return (
+    <div className="mt-2 rounded-md border border-border p-2.5 text-sm">
+      <p className="text-xs text-muted-foreground">스캔한 PDF 같아요. 쪽마다 글자를 인식하면 찾기·인용할 수 있어요 (최대 40쪽, 쪽마다 몇 초).</p>
+      {busy ? <p role="status" className="mt-1.5 text-xs">{job?.total ? `${job.done}/${job.total}쪽 읽는 중…` : "준비 중…"}</p>
+        : <button onClick={() => void start()} className="mt-1.5 inline-flex h-8 items-center rounded-md border border-border px-2.5 text-xs font-medium hover:bg-accent">글자 인식하기</button>}
+      {job?.finished && job.error && <p className="mt-1 text-xs text-bad">{job.error}</p>}
+      {job?.finished && !job.error && job.later && <p className="mt-1 text-xs text-muted-foreground">{job.later}</p>}
+      {err && <p className="mt-1 text-xs text-bad">{err}</p>}
+    </div>
   );
 }

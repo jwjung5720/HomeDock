@@ -464,6 +464,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     void nas.scanAll().catch((e) => console.error("nas scan", e));
     return send(res, 202, nas.status());
   }
+  // a scanned NAS PDF: start reading its pages by OCR (answers at once; GET shows progress)
+  m = p.match(/^\/api\/nas\/ocr\/([\w-]+)$/);
+  if (m && req.method === "POST") {
+    const id = m[1];
+    nas.ocrCheck(id);
+    void nas.ocrPdf(id).then(() => { mapCache = null; }, (e) => console.error("ocr", e.message));
+    return send(res, 202, { started: true });
+  }
+  if (m && req.method === "GET") return send(res, 200, nas.ocrJob?.docId === m[1] ? nas.ocrJob : null);
   if (p === "/api/folders") {
     const r = u.searchParams.get("root") || "";
     if (!nas.status().roots.some((x) => x.name === r)) return send(res, 404, { error: "없는 폴더" });

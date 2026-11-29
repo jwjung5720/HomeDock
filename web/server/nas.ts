@@ -7,7 +7,7 @@ import { join, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanText, findPassage } from "../shared/match.ts";
 import type { FolderFile, FolderView, Item, ItemDetail, NasRootStatus, NasStatus } from "../shared/types.ts";
-import { chunkText, extract, kindOfName, pdfThumb, readableLength, type FileKind } from "./extract.ts";
+import { chunkText, extract, kindOfName, pdfOcr, pdfThumb, readableLength, type FileKind } from "./extract.ts";
 import { kkJson, type KK } from "./karakeep.ts";
 import { NAS_SAVE_DIR } from "./nasSave.ts";
 
@@ -205,9 +205,9 @@ export class Nas {
     }
   }
 
-  private async indexOne(row: Row) {
+  private async indexOne(row: Row, given?: string) {
     const path = await this.resolve(row);
-    const text = (await extract(path, row.kind, join(this.dataDir, "tessdata"))) ?? "";
+    const text = given ?? (await extract(path, row.kind, join(this.dataDir, "tessdata"))) ?? "";
     if (row.kind === "pdf") {
       mkdirSync(join(this.dataDir, "thumbs"), { recursive: true });
       await pdfThumb(path, join(this.dataDir, "thumbs", row.doc_id)).catch((e) => console.error("thumb", row.name, e.message));
@@ -237,6 +237,38 @@ export class Nas {
       .prepare("UPDATE nas_files SET state=?, text=?, text_len=?, error=NULL, indexed_at=? WHERE doc_id=?")
       .run(row.kind === "other" ? "unsupported" : "indexed", row.kind === "other" ? null : text, row.kind === "other" ? null : readable, new Date().toISOString(), row.doc_id);
     if (readable && this.onIndexed) this.onIndexed(row.doc_id, row.name, text, new Date(row.mtime));
+  }
+
+  /** a scanned PDF read by OCR on request (one at a time); the text then replaces the empty one, here and in Karakeep */
+  ocrJob: { docId: string; done: number; total: number; error: string | null; finished: boolean; later?: string } | null = null;
+  /** throws when this file can't be OCR'd now (checked before answering the request) */
+  ocrCheck(docId: string): Row {
+    const row = this.row(docId);
+    if (!row || row.kind !== "pdf") throw new NasError(404, "NAS의 PDF가 아니에요");
+    if (this.ocrJob && !this.ocrJob.finished) throw new NasError(409, "다른 PDF의 글자를 인식하는 중이에요. 끝나면 다시 눌러 주세요");
+    if (readableLength(row.text)) throw new NasError(400, "이미 글자가 있는 PDF예요");
+    return row;
+  }
+  async ocrPdf(docId: string): Promise<void> {
+    const row = this.ocrCheck(docId);
+    const job: NonNullable<Nas["ocrJob"]> = (this.ocrJob = { docId, done: 0, total: 0, error: null, finished: false });
+    try {
+      const path = await this.resolve(row);
+      const text = await pdfOcr(path, join(this.dataDir, "tessdata"), 40, (done, total) => { job.done = done; job.total = total; });
+      try {
+        await this.indexOne(row, text);
+      } catch (e) {
+        // the text is kept (and searchable in ReFind); Karakeep gets it on a later pass
+        if (!readableLength(this.row(docId)?.text)) throw e;
+        this.db.prepare("UPDATE nas_files SET state='failed', error=? WHERE doc_id=?").run(String((e as Error).message).slice(0, 300), docId);
+        job.later = "자료 수집함(Karakeep)에는 연결되면 올려요";
+      }
+    } catch (e) {
+      job.error = (e as Error).message;
+      throw e;
+    } finally {
+      job.finished = true;
+    }
   }
 
   // ---------------- reading originals (read-only, inside the configured folder only)
