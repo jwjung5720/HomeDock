@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, FileSearch, History, Link2, Loader2, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { noteFile } from "../../shared/noteFile.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { findEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { noteTitle, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
@@ -318,6 +319,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const [exporting, setExporting] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
@@ -378,10 +380,25 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
     try {
       await notesApi.remove(id);
       syncs.forget(id);
+      dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); // its tab closes too
       onDeleted();
     } catch (e) {
       alert((e as Error).message);
     }
+  };
+
+  // download what is on screen (the draft, so nothing typed in the last second is left out)
+  const download = (ext: "txt" | "md") => {
+    const f = noteFile(d.title, d.body, ext);
+    const url = URL.createObjectURL(new Blob([f.text], { type: ext === "txt" ? "text/plain;charset=utf-8" : "text/markdown;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = f.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExporting(false);
   };
 
   return (
@@ -393,8 +410,19 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           </button>
           <div className="ml-auto flex items-center gap-2">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
-          <button onClick={remove} aria-label="메모 지우기" title="메모 지우기" className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-bad">
-            <Trash2 className="h-4 w-4" />
+          <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setExporting(false); }}>
+            <button onClick={() => setExporting((v) => !v)} aria-expanded={exporting} aria-haspopup="menu" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+              <Download className="h-4 w-4" />내보내기
+            </button>
+            {exporting && (
+              <div role="menu" aria-label="메모 내보내기" onKeyDown={(e) => e.key === "Escape" && setExporting(false)} className="absolute right-0 top-9 z-20 w-52 rounded-lg border border-border bg-background p-1 shadow-lg">
+                <button role="menuitem" autoFocus onClick={() => download("txt")} className="block w-full rounded px-2.5 py-2 text-left text-sm hover:bg-accent">텍스트 파일(.txt)로 저장</button>
+                <button role="menuitem" onClick={() => download("md")} className="block w-full rounded px-2.5 py-2 text-left text-sm hover:bg-accent">Markdown(.md)으로 저장</button>
+              </div>
+            )}
+          </div>
+          <button onClick={remove} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
+            <Trash2 className="h-4 w-4" />지우기
           </button>
           </div>
         </div>

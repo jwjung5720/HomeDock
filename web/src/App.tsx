@@ -629,6 +629,12 @@ export default function App() {
     historyByTab.current.delete(key);
     setTabs(remaining);
   };
+  // a deleted note takes its tab with it (the editor has already left it)
+  useEffect(()=>{
+    const gone=(e:Event)=>{const id=(e as CustomEvent<string>).detail;setTabs(old=>old.filter(t=>{const keep=!(t.view==="notes"&&t.note===id&&!t.source);if(!keep)historyByTab.current.delete(t.key);return keep;}));};
+    addEventListener("refind:note-deleted",gone);
+    return()=>removeEventListener("refind:note-deleted",gone);
+  },[]);
   const reorder=(from:string,to:string)=>{
     if(from===to)return;
     setTabs(old=>{

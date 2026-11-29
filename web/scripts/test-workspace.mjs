@@ -122,6 +122,22 @@ try{
       }
       let calendarNote="";
       if(width===1440){
+        // export a note as .txt and .md, then delete it (its tab goes too)
+        await p.getByRole("button",{name:"새 메모 탭"}).click();
+        await p.getByPlaceholder("제목 없음",{exact:true}).fill("내보낼 메모: 1차/초안");
+        const put2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.ok());
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await put2;
+        const gid=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
+        for(const [label,ext,want] of [["텍스트 파일(.txt)로 저장","txt","내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n"],["Markdown(.md)으로 저장","md","# 내보낼 메모: 1차/초안\n\n첫 줄\n둘째 줄\n"]]){
+          // the remote test Chrome reports every download as "download", so read the link the app builds instead
+          await p.evaluate(()=>{const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)window.__dl=fetch(this.href).then(r=>r.text()).then(text=>({name:this.download,text}));return click.call(this)}});
+          await p.getByRole("button",{name:"내보내기"}).click();await p.getByRole("menuitem",{name:label}).click();
+          const got=await p.evaluate(()=>window.__dl);
+          assert.equal(got.name,"내보낼 메모 1차 초안."+ext);assert.equal(got.text,want);
+        }
+        p.once("dialog",d=>d.accept());await p.getByRole("button",{name:"지우기",exact:true}).click();
+        await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"내보낼 메모");
+        assert.equal((await fetch(url+"/api/notes/"+gid)).status,404);
         // tabs survive a reload
         const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
         // calendar: a day with documents → one document → its original (only if this library has dated documents)
@@ -149,7 +165,7 @@ try{
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
         await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1440?"; export .txt/.md and delete OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{
