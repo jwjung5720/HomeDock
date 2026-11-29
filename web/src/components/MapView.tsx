@@ -631,9 +631,15 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     };
     let screenNodes: { node: MapNode; x: number; y: number }[] = [];
     let screenHubs: { id: string; x: number; y: number }[] = [];
+    // a label pushed off its point gets a short line back to it
+    const leaders = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    leaders.setAttribute("class", "rf-leaders");
+    leaders.setAttribute("aria-hidden", "true");
+    labels.prepend(leaders);
     const drawLabels = () => {
       const occupied: { left: number; top: number; right: number; bottom: number }[] = [];
-      const place = (button: HTMLButtonElement, x: number, y: number) => {
+      const lines: string[] = [];
+      const place = (button: HTMLButtonElement, x: number, y: number, depth = 1) => {
         const w = button.offsetWidth;
         const h = button.offsetHeight;
         const left = Math.max(5, Math.min(x, width - w - 5));
@@ -643,7 +649,11 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
           const rect = { left, top, right: left + w, bottom: top + h };
           if (occupied.some((o) => rect.left < o.right + 5 && rect.right + 5 > o.left && rect.top < o.bottom + 4 && rect.bottom + 4 > o.top)) continue;
           occupied.push(rect);
-          button.style.transform = `translate(${left}px, ${top}px)`;
+          // nearer labels a little bigger, farther ones a little smaller (0.92–1.08), so labels share the scene's depth
+          const k = Math.max(0.92, Math.min(1.08, depth));
+          button.style.transform = `translate(${left}px, ${top}px) scale(${k.toFixed(3)})`;
+          button.style.transformOrigin = "0 50%";
+          if (dy) lines.push(`M${x - 9} ${y + h / 2}L${left + 2} ${top + h / 2}`); // from the point (x − 12, its middle) to the label
           return true;
         }
         return false;
@@ -680,7 +690,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         || Number(b.node.id === hotId) - Number(a.node.id === hotId)
         || Number(neighbors.has(b.node.id)) - Number(neighbors.has(a.node.id)));
       let i = 0;
-      const maxLabels = width < 500 ? 10 : pool.length;
+      const maxLabels = width < 500 ? 6 : 14;
       let groupsPlaced = false;
       for (const point of labelsToShow) {
         if (!groupsPlaced && point.node.id !== activeId) {
@@ -702,11 +712,12 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         b.style.opacity = n.id === activeId || n.id === hotId || neighbors.has(n.id) ? "1" : String(Math.max(0.5, Math.min(1, f * f)));
         b.onclick = () => choose(point.node.id, true);
         b.hidden = false;
-        if (!place(b, point.x + 12, point.y - b.offsetHeight / 2)) continue;
+        if (!place(b, point.x + 12, point.y - b.offsetHeight / 2, f)) continue;
         i++;
       }
       if (!groupsPlaced) placeGroups();
       for (; i < pool.length; i++) pool[i].hidden = true;
+      leaders.innerHTML = lines.length ? `<path d="${lines.join("")}"/>` : "";
     };
 
     const pointers = new Set<number>();

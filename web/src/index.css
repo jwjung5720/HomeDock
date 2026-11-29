@@ -33,6 +33,7 @@ kbd{font-family:inherit}
 .rf-label.rf-root{background:transparent;border:0;box-shadow:none;backdrop-filter:none;font-size:11.5px;color:var(--s-muted);font-weight:650}
 .rf-label.rf-root:hover{color:var(--s-text);background:transparent}
 .rf-label .rf-dot.rf-square{border-radius:2px}
+.rf-leaders{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.rf-leaders path{fill:none;stroke:var(--s-line2);stroke-width:1}
 .rf-chip{border:1px solid var(--s-line);border-radius:6px;color:var(--s-muted);padding:5px 9px;font-size:11.5px;white-space:nowrap;background:transparent}
 .rf-chip:hover,.rf-chip[aria-pressed="true"]{border-color:var(--s-line2);color:var(--s-text)}
 .rf-chip[aria-pressed="true"]{background:var(--s-panel2)}
