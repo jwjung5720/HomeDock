@@ -87,7 +87,7 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
           <p className="flex items-start gap-2 text-sm text-muted-foreground">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
             {r.ai === "off"
-              ? `AI 연결 전이라 답 문장은 만들지 않았어요. ${r.evidence.length ? `아래 근거 ${r.evidence.length}개가 찾은 원본이에요.` : ""}`
+              ? `AI 연결 전이라 답 문장은 만들지 않았어요. ${r.evidence.length ? (r.items && r.items.length > r.evidence.length ? `찾은 원본은 아래 ${r.items.length}${r.more ? "개 이상" : "개"}이고, 번호 붙은 ${r.evidence.length}개가 가장 가까운 근거예요.` : `아래 근거 ${r.evidence.length}개가 찾은 원본이에요.`) : ""}`
               : r.ai === "error"
                 ? "AI가 답하지 못했어요. 찾은 근거만 보여 드려요."
                 : "자료에서 답을 찾지 못했어요."}

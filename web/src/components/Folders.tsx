@@ -145,7 +145,8 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
             폴더 {view?.dirs.length ?? 0}개 · 파일 {view?.files.length ?? 0}개
           </span>
           <span className="ml-auto hidden sm:inline">
-            읽음 {rs.indexed.toLocaleString()} / {rs.files.toLocaleString()}
+            읽음 {(rs.indexed + (rs.waiting ?? 0)).toLocaleString()} / {rs.files.toLocaleString()}
+            {rs.waiting ? ` · ${rs.waiting.toLocaleString()}개는 Karakeep에 다시 올리는 중` : ""}
             {rs.lastScan ? ` · ${new Date(rs.lastScan).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} 확인` : ""}
           </span>
         </div>

@@ -184,6 +184,8 @@ export interface NasRootStatus {
   indexed: number;
   pending: number;
   unsupported: number;
+  /** read and searchable in ReFind; only the copy in Karakeep is missing (sent again on the next scan) */
+  waiting: number;
   failed: number;
   missing: number;
 }

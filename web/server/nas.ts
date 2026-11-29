@@ -305,7 +305,8 @@ export class Nas {
         const c = this.db
           .prepare(
             `SELECT COUNT(*) AS n, SUM(state='indexed' AND present=1) AS n_indexed, SUM(state='pending' AND present=1) AS n_pending,
-                    SUM(state='unsupported' AND present=1) AS n_unsupported, SUM(state='failed' AND present=1) AS n_failed, SUM(present=0) AS n_missing
+                    SUM(state='unsupported' AND present=1) AS n_unsupported, SUM(state='failed' AND present=1) AS n_failed, SUM(present=0) AS n_missing,
+                    SUM(state='failed' AND present=1 AND text IS NOT NULL) AS n_waiting
              FROM nas_files WHERE root = ?`,
           )
           .get(r.name) as any;
@@ -318,7 +319,9 @@ export class Nas {
           indexed: Number(c.n_indexed || 0),
           pending: Number(c.n_pending || 0),
           unsupported: Number(c.n_unsupported || 0),
-          failed: Number(c.n_failed || 0),
+          // read and searchable in ReFind, only the copy in Karakeep is missing (sent again on the next scan)
+          waiting: Number(c.n_waiting || 0),
+          failed: Number(c.n_failed || 0) - Number(c.n_waiting || 0),
           missing: Number(c.n_missing || 0),
         };
       });
@@ -342,7 +345,8 @@ export class Nas {
           kind: r.kind,
           size: Number(r.size),
           mtime: r.mtime,
-          state: !r.present ? "missing" : r.state,
+          // a file read here whose Karakeep copy is still missing is searchable and openable: not a failure to the user
+          state: !r.present ? "missing" : r.state === "failed" && r.text_len != null ? "indexed" : r.state,
           textLen: r.text_len == null ? null : Number(r.text_len),
         });
     }
@@ -372,10 +376,28 @@ export class Nas {
    */
   searchLocal(query: string, limit = 50): Item[] {
     const terms = [...new Set(query.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8);
-    const out: Item[] = [];
+    const phrase = terms.join(" ");
+    // best first: the words in the file name, then in its folder, then the whole phrase in the text, then how often
+    const hits: { f: ReturnType<Nas["all"]>[number]; score: number }[] = [];
     for (const f of this.all()) {
-      const hay = `${f.root}/${f.rel}\n${f.text}`.normalize("NFC").toLowerCase();
-      if (terms.length && !terms.every((t) => hay.includes(t))) continue;
+      const name = f.name.normalize("NFC").toLowerCase().replace(/[_\-.]+/g, " ");
+      const folder = `${f.root}/${f.rel}`.normalize("NFC").toLowerCase().replace(/[_\-.]+/g, " ");
+      const text = f.text.normalize("NFC").toLowerCase();
+      if (terms.length && !terms.every((t) => folder.includes(t) || text.includes(t))) continue;
+      let score = 0;
+      for (const t of terms) {
+        if (name.includes(t)) score += 100;
+        else if (folder.includes(t)) score += 20;
+        let n = 0;
+        for (let i = text.indexOf(t); i >= 0 && n < 20; i = text.indexOf(t, i + t.length)) n++;
+        score += n;
+      }
+      if (terms.length > 1 && (name.includes(phrase) || text.includes(phrase))) score += 30;
+      hits.push({ f, score });
+    }
+    hits.sort((a, b) => b.score - a.score);
+    const out: Item[] = [];
+    for (const { f } of hits) {
       const it = this.item(f.docId, query, f.text);
       if (it) out.push(it);
       if (out.length >= limit) break;

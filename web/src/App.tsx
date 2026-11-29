@@ -760,7 +760,7 @@ export default function App() {
         </>}
         </div>
         <div className="desk-connections"><HardDrive size={15}/> {health ? health.karakeep ? "저장소 연결됨" : "저장소 연결 끊김" : "저장소 확인 중"}
-        {nas?.configured && <button title="NAS 색인 상태" onClick={()=>fromPanel(()=>navigate("folders"))}>NAS · {nas.roots.reduce((n,r)=>n+r.indexed,0)}개</button>}</div>
+        {nas?.configured && <button title="NAS 색인 상태" onClick={()=>fromPanel(()=>navigate("folders"))}>NAS · {nas.roots.reduce((n,r)=>n+r.indexed+(r.waiting??0),0)}개</button>}</div>
       </aside>}
       {panelOpen && <div className="desk-panel-handle"><Resizer label="파일 탐색 너비" min={175} max={360} value={panelWidth} change={setPanelWidth}/></div>}
       <div className="flex min-w-0 flex-1 flex-col">

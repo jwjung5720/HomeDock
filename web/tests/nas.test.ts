@@ -39,11 +39,25 @@ const fingerprint = (p: string) => {
 };
 
 describe("NAS indexing", () => {
+  it("ranks its own search: the file named after the words first, then the folder, then how often", async () => {
+    const { nas, share } = setup();
+    mkdirSync(join(share, "데이터베이스/읽기자료"), { recursive: true });
+    mkdirSync(join(share, "데이터베이스/강의노트"), { recursive: true });
+    writeFileSync(join(share, "데이터베이스/읽기자료/읽기_9.txt"), "이 글은 고립 수준의 정의를 소개한다.");
+    writeFileSync(join(share, "데이터베이스/강의노트/10주차_고립_수준.md"), "# 고립 수준\n고립 수준은 네 가지. 고립 수준마다 막는 현상이 다르다.");
+    writeFileSync(join(share, "데이터베이스/읽기자료/읽기_3.txt"), "고립 수준, 고립 수준, 고립 수준을 여러 번 말하는 글.");
+    vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+    await nas.scanAll();
+    expect(nas.searchLocal("고립 수준").map((x) => x.title)).toEqual(["10주차_고립_수준.md", "읽기_3.txt", "읽기_9.txt"]);
+    expect(nas.searchLocal("고립 수준", 1)).toHaveLength(1);
+  });
+
   it("keeps the text searchable while Karakeep is down, and hands it over once Karakeep is back", async () => {
     const { nas } = setup();
     vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
     await nas.scanAll();
-    expect(nas.status().roots[0]).toMatchObject({ indexed: 0, failed: 3 });
+    // the two readable files are searchable here (waiting only for Karakeep); the HWP could not be sent at all
+    expect(nas.status().roots[0]).toMatchObject({ indexed: 0, waiting: 2, failed: 1 });
     expect(nas.searchLocal("제출 마감").map((x) => x.title)).toEqual(["과제안내.md"]);
     vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => new Response(JSON.stringify((init.method || "GET") === "POST" ? { id: "kk" + ++n } : {}), { status: 200 }));
     await nas.scanAll();
