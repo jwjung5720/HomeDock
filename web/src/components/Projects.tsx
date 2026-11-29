@@ -1,3 +1,4 @@
+import { lineDiff } from "../../shared/lineDiff.ts";
 import { BookOpen, History, ListTodo, ListTree, Loader2, RefreshCw, Terminal, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { SnapshotLines } from "../../shared/notes.ts";
@@ -263,6 +264,7 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
       (x) => live && setR(x),
       (e) => live && setErr(e.message),
     );
+    // what Claude received then: ReFind keeps it for notes only (project file contents are never stored)
     if (v.entry && v.entry.kind === "note" && v.entry.status === "ok")
       notesApi.snapshot(v.docId, v.entry.revision, v.entry.from, v.entry.to).then(
         (x) => live && setThen(x),
@@ -282,7 +284,11 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
   const read = st ? LOG_STATE_TEXT[st].linesAreRead : false;
   // a changed note whose read body ReFind kept: show what Claude received, then today's lines
   const kept = st === "changed" && then && then.revision === v.entry?.revision ? then : null;
-  const banner = kept ? "조회한 뒤 메모가 바뀌었어요. 위는 Claude가 읽은 당시 줄(ReFind 보관본), 아래는 지금 메모의 같은 줄 번호예요." : st ? LOG_STATE_TEXT[st].banner : "";
+  const isNote = v.entry?.kind === "note" || v.docId.startsWith("n");
+  const [both, setBoth] = useState(false);
+  const diff = kept && r ? lineDiff(kept.lines, r.lines) : null;
+  const changes = diff ? diff.filter((x) => x.kind !== "same").length : 0;
+  const banner = kept ? `조회한 뒤 ${isNote ? "메모" : "파일"}가 바뀌었어요. 아래는 Claude가 읽은 당시 줄(ReFind 보관본)과 지금의 같은 범위를 비교한 거예요.` : st ? LOG_STATE_TEXT[st].banner : "";
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3" onClick={onClose}>
       <div role="dialog" aria-label="원문 줄" className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border border-border bg-background shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -306,7 +312,25 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
             </div>
           </div>
         )}
-        {kept && (
+        {diff && !both && (
+          <div className="flex min-h-0 flex-1 flex-col" data-block="diff">
+            <div className="flex items-center gap-2 px-4 pt-3 text-xs font-medium text-muted-foreground">
+              <span className="flex-1">바뀐 부분 · {changes ? `${diff.filter((x) => x.kind === "del").length}줄 빠짐 · ${diff.filter((x) => x.kind === "add").length}줄 생김` : "이 범위의 글자는 같아요 (다른 곳이 바뀌었어요)"}</span>
+              <button onClick={() => setBoth(true)} className="rounded px-2 py-1 hover:bg-accent hover:text-foreground">따로 보기</button>
+            </div>
+            <pre className="scroll-thin m-4 mt-2 flex-1 overflow-auto rounded-md border border-border p-3 font-mono text-xs leading-5">
+              {diff.map((x, i) => (
+                <div key={i} className={`flex gap-3 ${x.kind === "del" ? "bg-bad/10 text-bad line-through decoration-bad/40" : x.kind === "add" ? "bg-ok/10 text-ok" : ""}`}>
+                  <span className="w-8 shrink-0 select-none text-right text-muted-foreground">{x.then ?? ""}</span>
+                  <span className="w-8 shrink-0 select-none text-right text-muted-foreground">{x.now ?? ""}</span>
+                  <span className="w-3 shrink-0 select-none">{x.kind === "del" ? "−" : x.kind === "add" ? "+" : ""}</span>
+                  <span className="whitespace-pre-wrap break-all">{x.text}</span>
+                </div>
+              ))}
+            </pre>
+          </div>
+        )}
+        {kept && (!diff || both) && (
           <div className="flex max-h-[42vh] min-h-0 shrink-0 flex-col" data-block="read">
             <div className="px-4 pt-3 text-xs font-medium text-muted-foreground">
               Claude가 읽은 당시 줄 · {kept.from}–{kept.to}줄 · rev {short(kept.revision)} · 보관본
@@ -320,7 +344,7 @@ export function Lines({ v, onClose }: { v: View; onClose: () => void }) {
             <Loader2 className="h-5 w-5 animate-spin" />
           </div>
         )}
-        {r && (
+        {r && (!diff || both) && (
           <>
             <div className="px-4 pt-3 text-xs font-medium text-muted-foreground" data-block="now">
               {read ? "Claude가 읽은 줄" : v.entry?.kind === "note" || v.docId.startsWith("n") ? "지금 메모의 줄" : "지금 파일의 줄"} · {r.from}–{r.to}줄 / {r.lineCount}줄 · rev {short(r.revision)}
