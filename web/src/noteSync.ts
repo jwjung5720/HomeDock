@@ -259,6 +259,16 @@ export class NoteSync {
     this.writeBackup();
   }
 
+  /** The server saved a newer version on our behalf (a restored earlier version): show it, as if this tab had saved it. */
+  adopt(n: Note) {
+    const cur = this.state.note;
+    if (!cur || n.id !== this.id || n.version <= cur.version) return;
+    this.edits++;
+    this.set({ note: n, draft: content(n), conflict: null, status: "saved", restored: false, error: "", retryIn: null });
+    this.writeBackup();
+    this.onSaved?.(n);
+  }
+
   /**
    * Coming back to a note: if nothing is unsaved here, pick up a newer version saved elsewhere.
    * An answer that arrives after the user started typing is ignored.

@@ -87,6 +87,54 @@ describe("NoteStore", () => {
     expect(t.trash()).toEqual([]);
   });
 
+  it("keeps earlier versions per sitting and on big cuts, and restores one undoably", () => {
+    const t = new NoteStore(":memory:");
+    const T = (min: number) => new Date(Date.parse("2026-11-29T09:00:00Z") + min * 60_000);
+    const a = t.create({ title: "강의 정리", body: "" }, T(0));
+    const save = (body: string, at: number) => {
+      const r = t.update(a.id, { title: "강의 정리", body, project: null }, t.get(a.id)!.version, T(at));
+      expect(r.ok).toBe(true);
+    };
+    // typing in the first ten minutes keeps nothing (not one version per keystroke, not the first letters)
+    save("1장", 1);
+    save("1장 정규화", 2);
+    expect(t.versions(a.id)).toEqual([]);
+    // coming back after a pause keeps the note as it was before this sitting
+    save("1장 정규화\n2장 트랜잭션", 30);
+    expect(t.versions(a.id)!.map((v) => [v.reason, t.version(a.id, v.id)!.body])).toEqual([["time", "1장 정규화"]]);
+    save("1장 정규화\n2장 트랜잭션\n3장", 31);
+    expect(t.versions(a.id)).toHaveLength(1);
+    // cutting most of a long note at once keeps what was there, even right after the last version
+    const long = "가".repeat(400);
+    save(long, 32);
+    save("짧게", 33);
+    const vs = t.versions(a.id)!;
+    expect(vs.map((v) => v.reason)).toEqual(["cut", "time"]);
+    expect(t.version(a.id, vs[0].id)!.body).toBe(long);
+    expect(vs[0]).toMatchObject({ title: "강의 정리", lines: 1, chars: 400 });
+
+    // restoring saves on top of the version it was based on, and keeps what it replaced
+    expect(t.restoreVersion(a.id, vs[0].id, 1, T(34))).toMatchObject({ ok: false });
+    const r = t.restoreVersion(a.id, vs[0].id, t.get(a.id)!.version, T(34));
+    if (!r.ok) throw new Error("restore failed");
+    expect(r.note.body).toBe(long);
+    expect(t.version(a.id, r.undo)!.body).toBe("짧게");
+    const back = t.restoreVersion(a.id, r.undo, r.note.version, T(35));
+    expect(back.ok && back.note.body).toBe("짧게");
+    expect(t.restoreVersion(a.id, 999_999, t.get(a.id)!.version)).toMatchObject({ ok: false, missing: true });
+    // another note's version id is not this note's
+    const b = t.create({ title: "다른 메모" });
+    expect(t.version(b.id, vs[0].id)).toBeNull();
+
+    // at most KEEP_VERSIONS, oldest dropped; gone with the note
+    for (let i = 0; i < 40; i++) save(`판 ${i}`, 100 + i * 11);
+    expect(t.versions(a.id)!.length).toBe(30);
+    t.remove(a.id);
+    expect(t.versions(a.id)).toBeNull();
+    t.purge(a.id);
+    expect((t.db.prepare("SELECT count(*) AS n FROM note_versions WHERE note_id = ?").get(a.id) as { n: number }).n).toBe(0);
+  });
+
   it("empties trash older than 30 days, keeping the rest", () => {
     const t = new NoteStore(":memory:");
     const old = t.create({ title: "오래 지운 것" }), fresh = t.create({ title: "어제 지운 것" });
@@ -224,6 +272,27 @@ describe("notes web API", () => {
     expect((await call("POST", "/api/notes", { title: "x" }, { "sec-fetch-site": "same-origin" })).status).toBe(201);
     const big = await call("POST", "/api/notes", { body: "a".repeat(1024 * 1024 + 1) });
     expect(big.status).toBe(413);
+  });
+
+  it("lists earlier versions and restores one, refusing stale bases and other sites", async () => {
+    const id = (await call("POST", "/api/notes", { title: "버전 메모" })).body.id;
+    const long = "정리 ".repeat(100);
+    await call("PUT", `/api/notes/${id}`, { title: "버전 메모", body: long, project: null, baseVersion: 1 });
+    await call("PUT", `/api/notes/${id}`, { title: "버전 메모", body: "실수로 지움", project: null, baseVersion: 2 });
+    const list = await call("GET", `/api/notes/${id}/versions`);
+    expect(list.status).toBe(200);
+    expect(list.body.versions).toHaveLength(1);
+    expect(list.body.versions[0]).toMatchObject({ reason: "cut", title: "버전 메모", chars: long.length });
+    expect(list.body.versions[0].body).toBeUndefined(); // the list carries no text
+    const vid = list.body.versions[0].id;
+    expect((await call("GET", `/api/notes/${id}/versions/${vid}`)).body.body).toBe(long);
+    expect((await call("POST", `/api/notes/${id}/versions/${vid}/restore`, { baseVersion: 2 })).status).toBe(409);
+    expect((await call("POST", `/api/notes/${id}/versions/${vid}/restore`, { baseVersion: 3 }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    const r = await call("POST", `/api/notes/${id}/versions/${vid}/restore`, { baseVersion: 3 });
+    expect(r).toMatchObject({ status: 200, body: { note: { body: long, version: 4 } } });
+    expect((await call("GET", `/api/notes/${id}/versions/${r.body.undo}`)).body.body).toBe("실수로 지움");
+    expect((await call("GET", `/api/notes/${id}/versions/99999999`)).status).toBe(404);
+    expect((await call("GET", `/api/notes/nope/versions`)).status).toBe(404);
   });
 
   it("deletes a note", async () => {

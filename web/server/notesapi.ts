@@ -8,6 +8,9 @@
 //   GET    /api/notes/trash                notes in the trash
 //   GET    /api/notes/:id/reads            MCP reads of this note, each with its state and whether the read body is kept
 //   GET    /api/notes/:id/snapshot?rev&from&to   lines of the body Claude read at that revision
+//   GET    /api/notes/:id/versions         earlier versions kept to go back to (no text), newest first
+//   GET    /api/notes/:id/versions/:vid    one of them with its title and body
+//   POST   /api/notes/:id/versions/:vid/restore  {baseVersion} → {note, undo} (what it replaced is kept as version `undo`), 409 {current}
 //   GET    /api/notes/:id/nas              NAS roots it can be saved to, and where it already is
 //   POST   /api/notes/:id/nas              {root, format: "txt"|"md"} → saved into "<root>/ReFind 메모/" (the only NAS write)
 // Writes need a JSON body and are refused from other sites (Sec-Fetch-Site), so a web page can't post here.
@@ -87,6 +90,35 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
     }
     if (p === "/api/notes/trash" && method === "GET") {
       json(res, 200, { notes: notes.trash() });
+      return true;
+    }
+    const v = p.match(/^\/api\/notes\/([^/]+)\/versions(?:\/(\d{1,12})(\/restore)?)?$/);
+    if (v) {
+      if (!isNoteId(v[1])) throw new ProjectError(404, "없는 메모예요");
+      const vid = v[2] ? Number(v[2]) : null;
+      if (vid === null && method === "GET") {
+        const list = notes.versions(v[1]);
+        if (!list) throw new ProjectError(404, "없는 메모예요");
+        json(res, 200, { versions: list });
+        return true;
+      }
+      if (vid !== null && !v[3] && method === "GET") {
+        const one = notes.version(v[1], vid);
+        if (!one) throw new ProjectError(404, notes.get(v[1]) ? "없는 버전이에요" : "없는 메모예요");
+        json(res, 200, one);
+        return true;
+      }
+      if (vid !== null && v[3] && method === "POST") {
+        sameSite(req);
+        const x = await readJson(req);
+        const r = notes.restoreVersion(v[1], vid, x.baseVersion);
+        if (r.ok) json(res, 200, { note: r.note, undo: r.undo });
+        else if (!r.current) throw new ProjectError(404, "없는 메모예요");
+        else if (r.missing) throw new ProjectError(404, "없는 버전이에요");
+        else json(res, 409, { error: "다른 곳에서 이 메모가 먼저 바뀌었어요", current: r.current } satisfies NoteConflict);
+        return true;
+      }
+      json(res, 405, { error: "지원하지 않는 요청이에요" });
       return true;
     }
     const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(reads|snapshot|nas|restore))?$/);

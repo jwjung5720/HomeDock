@@ -179,6 +179,19 @@ try{
         assert.equal(await readFile(nasFile,"utf8"),"내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n");
         await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click();await p.getByRole("status").filter({hasText:"고쳐 저장했어요"}).waitFor();
         await p.keyboard.press("Escape");
+        // earlier versions: cutting most of a memo at once keeps it; "이전 버전" puts it back, and the toast undoes that
+        {const ed=p.getByRole("textbox",{name:"본문 (Markdown)"});const longBody="첫 줄\n둘째 줄\n"+"길게 정리한 문단 ".repeat(30).trim();
+        const put=()=>p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
+        let w=put();await ed.fill(longBody);await w;w=put();await ed.fill("첫 줄\n둘째 줄");await w;
+        await p.getByRole("button",{name:"이전 버전"}).click();const hist=p.getByRole("dialog",{name:"이전 버전"});
+        await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();await hist.getByText("1줄 돌아옴").waitFor();
+        await hist.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist.waitFor({state:"detached"});
+        await p.waitForFunction(b=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value===b,longBody);
+        assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,longBody);
+        await p.getByRole("button",{name:"실행 취소"}).click();
+        await p.waitForFunction(()=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value==="첫 줄\n둘째 줄");
+        assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄");
+        await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");}
         // side list: rename (F2), copy, delete from the ⋯ menu
         const side=p.getByRole("complementary",{name:"파일 탐색"});
         const rowBtn=side.getByRole("button",{name:"내보낼 메모: 1차/초안",exact:true});
@@ -261,7 +274,7 @@ try{
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
         assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
       }
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

@@ -10,6 +10,7 @@ import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { SyncState } from "../noteSync.ts";
 import CitationContext from "./CitationContext.tsx";
 import NoteBody from "./NoteBody.tsx";
+import NoteHistory from "./NoteHistory.tsx";
 import { Lines, LogRow, type View as LinesView } from "./Projects.tsx";
 
 /** a note made a moment ago: its title gets the focus once it is shown */
@@ -496,6 +497,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const [exporting, setExporting] = useState<{ x: number; y: number } | null>(null);
+  const [history, setHistory] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
@@ -574,6 +576,11 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
             <Download className="h-4 w-4" />내보내기
           </button>
           {exporting && <NoteMenu id={id} title={d.title} at={exporting} sections={["export"]} onClose={() => setExporting(null)} />}
+          <button onClick={() => setHistory(true)} title="이 메모의 이전 버전을 보고 되돌리기"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+            <History className="h-4 w-4" />이전 버전
+          </button>
+          {history && <NoteHistory id={id} onClose={() => { setHistory(false); bodyRef.current?.focus({ preventScroll: true }); }} />}
           <button onClick={remove} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
             <Trash2 className="h-4 w-4" />지우기
           </button>

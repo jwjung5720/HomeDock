@@ -9,12 +9,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, sameContent, type Note, type NoteContent, type NoteSummary, type SnapshotLines } from "../shared/notes.ts";
+import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, sameContent, type Note, type NoteContent, type NoteSummary, type NoteVersionInfo, type VersionReason, type SnapshotLines } from "../shared/notes.ts";
 import { checkRange, PROJECT_NAME_RE, REVISION_RE, sliceLines, splitLines, type LinesResponse } from "../shared/projects.ts";
 import { ProjectError, secretLike } from "./projects.ts";
 
 /** revisions of one note kept for "what Claude read" (oldest dropped first) */
 const KEEP_READS = 50;
+/** earlier versions of one note kept to go back to (oldest dropped first) */
+export const KEEP_VERSIONS = 30;
+/** a save after this long since the last kept version keeps the note as it was before it */
+export const VERSION_GAP_MS = 10 * 60_000;
+
 
 export const noteRevision = (body: string) => createHash("sha256").update(body, "utf8").digest("hex").slice(0, 16);
 
@@ -89,6 +94,10 @@ export class NoteStore {
       CREATE TABLE IF NOT EXISTS note_reads (
         note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE, revision TEXT NOT NULL,
         body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (note_id, revision));
+      CREATE TABLE IF NOT EXISTS note_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        at TEXT NOT NULL, reason TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS note_versions_note ON note_versions(note_id, id);
     `);
     // deleting a note marks it (the trash): it, and what Claude read of it, can come back for 30 days
     const cols = this.db.prepare("PRAGMA table_info(notes)").all() as { name: string }[];
@@ -131,11 +140,80 @@ export class NoteStore {
     const v = checkContent(c) as NoteContent;
     if (sameContent(cur, v)) return { ok: true, note: cur };
     if (!Number.isSafeInteger(baseVersion) || baseVersion !== cur.version) return { ok: false, current: cur };
+    this.checkpoint(cur, v, now);
     const r = this.db
       .prepare("UPDATE notes SET title = ?, body = ?, project = ?, updated_at = ?, version = version + 1, revision = ? WHERE id = ? AND version = ? AND deleted_at IS NULL")
       .run(v.title, v.body, v.project, now.toISOString(), noteRevision(v.body), cur.id, cur.version);
     if (Number(r.changes) !== 1) return { ok: false, current: this.get(id) };
     return { ok: true, note: this.get(id)! };
+  }
+  // ---- earlier versions (the note's own text, in this file only; the MCP read log never holds text)
+
+  /**
+   * Before a save replaces `cur`, keep `cur` as a version when
+   * - the last kept version (or the note's creation) is older than VERSION_GAP_MS, or the note sat untouched that long:
+   *   about one version per sitting, not per keystroke
+   * - the save cuts a lot at once (selected all and typed, a bad paste): those are the ones people want back
+   * - `force` (a restore keeps what it replaces, so the restore itself can be undone)
+   */
+  private checkpoint(cur: Note, next: NoteContent, now: Date, force?: VersionReason) {
+    if (!cur.title && !cur.body) return;
+    const last = this.db.prepare("SELECT id, at, title, body FROM note_versions WHERE note_id = ? ORDER BY id DESC LIMIT 1").get(cur.id) as { id: number; at: string; title: string; body: string } | undefined;
+    if (last && last.title === cur.title && last.body === cur.body) return force ? last.id : undefined;
+    const cut = cur.body.length - next.body.length;
+    // a new note gets its first version 10 minutes in, not at its first letters
+    const since = Date.parse(last ? last.at : cur.createdAt);
+    const sitting = now.getTime() - since >= VERSION_GAP_MS || now.getTime() - Date.parse(cur.updatedAt) >= VERSION_GAP_MS;
+    const reason: VersionReason | null = force ?? (sitting ? "time" : cut >= 200 && cut >= cur.body.length * 0.3 ? "cut" : null);
+    if (!reason) return;
+    const r = this.db.prepare("INSERT INTO note_versions (note_id, at, reason, title, body) VALUES (?,?,?,?,?)").run(cur.id, now.toISOString(), reason, cur.title, cur.body);
+    this.db.prepare("DELETE FROM note_versions WHERE note_id = ? AND id NOT IN (SELECT id FROM note_versions WHERE note_id = ? ORDER BY id DESC LIMIT ?)").run(cur.id, cur.id, KEEP_VERSIONS);
+    return Number(r.lastInsertRowid);
+  }
+
+  /** kept versions of a note, newest first (without their text) */
+  versions(id: unknown): NoteVersionInfo[] | null {
+    const n = this.get(id);
+    if (!n) return null;
+    const rows = this.db.prepare("SELECT id, at, reason, title, body FROM note_versions WHERE note_id = ? ORDER BY id DESC").all(n.id) as { id: number; at: string; reason: VersionReason; title: string; body: string }[];
+    return rows.map((r) => ({ id: Number(r.id), at: r.at, reason: r.reason, title: r.title, lines: splitLines(r.body).length, chars: r.body.length }));
+  }
+
+  version(id: unknown, vid: unknown): { id: number; at: string; title: string; body: string } | null {
+    const n = this.get(id);
+    if (!n || !Number.isSafeInteger(vid)) return null;
+    const r = this.db.prepare("SELECT id, at, title, body FROM note_versions WHERE note_id = ? AND id = ?").get(n.id, vid as number) as { id: number; at: string; title: string; body: string } | undefined;
+    return r ? { ...r, id: Number(r.id) } : null;
+  }
+
+  /**
+   * Put a kept version's title and body back (the project stays), based on `baseVersion` like any save.
+   * What it replaces is kept first, and its id is returned so the restore can be undone.
+   */
+  restoreVersion(id: unknown, vid: unknown, baseVersion: unknown, now = new Date()): { ok: true; note: Note; undo: number | null } | { ok: false; current: Note | null; missing?: boolean } {
+    const cur = this.get(id);
+    if (!cur) return { ok: false, current: null };
+    const v = this.version(id, vid);
+    if (!v) return { ok: false, current: cur, missing: true };
+    if (!Number.isSafeInteger(baseVersion) || baseVersion !== cur.version) return { ok: false, current: cur };
+    const next = { title: v.title, body: v.body, project: cur.project };
+    if (sameContent(cur, next)) return { ok: true, note: cur, undo: null };
+    this.db.exec("BEGIN");
+    try {
+      const undo = this.checkpoint(cur, next, now, "restore") ?? null;
+      const r = this.db
+        .prepare("UPDATE notes SET title = ?, body = ?, updated_at = ?, version = version + 1, revision = ? WHERE id = ? AND version = ? AND deleted_at IS NULL")
+        .run(next.title, next.body, now.toISOString(), noteRevision(next.body), cur.id, cur.version);
+      if (Number(r.changes) !== 1) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, current: this.get(id) };
+      }
+      this.db.exec("COMMIT");
+      return { ok: true, note: this.get(id)!, undo };
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   /** to the trash (kept 30 days, see purgeTrash) */

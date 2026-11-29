@@ -1,4 +1,4 @@
-import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, SnapshotLines } from "../shared/notes.ts";
+import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
 import type { DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
@@ -124,6 +124,10 @@ export const notesApi = {
   /** NAS roots this note can be saved to (404: no NAS configured) and where it already is */
   nasTargets: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/nas`, { cache: "no-store" }).then((r) => (r.status === 404 ? { targets: [] } : j<{ targets: { name: string; saved: { ext: "txt" | "md"; path: string; savedAt: string }[] }[] }>(r))),
   saveToNas: (id: string, root: string, format: "txt" | "md") => send("POST", `/api/notes/${encodeURIComponent(id)}/nas`, { root, format }).then((r) => j<{ path: string; replaced: boolean }>(r)),
+  versions: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/versions`, { cache: "no-store" }).then((r) => j<{ versions: NoteVersionInfo[] }>(r)),
+  version: (id: string, vid: number) => fetch(`/api/notes/${encodeURIComponent(id)}/versions/${vid}`, { cache: "no-store" }).then((r) => j<{ id: number; at: string; title: string; body: string }>(r)),
+  restoreVersion: (id: string, vid: number, baseVersion: number) =>
+    send("POST", `/api/notes/${encodeURIComponent(id)}/versions/${vid}/restore`, { baseVersion }).then((r) => j<{ note: Note; undo: number | null }>(r)),
   reads: (id: string) => fetch(`/api/notes/${encodeURIComponent(id)}/reads`).then((r) => j<NoteRead[]>(r)),
   snapshot: (id: string, rev: string, from: number, to: number) =>
     fetch(`/api/notes/${encodeURIComponent(id)}/snapshot?rev=${encodeURIComponent(rev)}&from=${from}&to=${to}`).then((r) => j<SnapshotLines>(r)),
