@@ -26,6 +26,13 @@ describe("stepLayout", () => {
     for (let i = 0; i < gs.length; i++)
       for (let j = i + 1; j < gs.length; j++) expect(gs[i].center.distanceTo(gs[j].center)).toBeGreaterThan(gs[i].radius + gs[j].radius);
   });
+  it("spreads groups over different heights above one floor", () => {
+    const { groups, positions, floor } = stepLayout(make({ A: 40, B: 3, C: 8, D: 1, E: 12 }));
+    const heights = [...groups.values()].map((g) => g.center.y);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(1.5);
+    for (const p of positions.values()) expect(p.y).toBeGreaterThan(floor + 0.3);
+    for (const g of groups.values()) expect(g.center.y).toBeGreaterThan(floor + 0.3);
+  });
   it("places a single group off the centre", () => {
     const { groups } = stepLayout(make({ A: 4 }));
     const g = groups.get("A")!;

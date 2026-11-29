@@ -27,8 +27,9 @@ export function shownInGroup(data: MapData, groupId: string, connections: Map<st
 }
 
 /**
- * Fixed places: ReFind at the origin, the places on one ring around it (spaced by their size),
- * each place's documents on shells around the place. The same data always gives the same positions.
+ * Fixed places: ReFind at the origin, the places on one tilted ring around it (spaced by their size,
+ * every other one a step higher, so the places stand at different heights and read as 3D),
+ * each place's documents on shells around the place, all above one floor. The same data always gives the same positions.
  */
 export function stepLayout(data: MapData) {
   const radii = data.groups.map((g) => groupRadius(g.count));
@@ -41,7 +42,8 @@ export function stepLayout(data: MapData) {
     const r = radii[i];
     const angle = -Math.PI / 2 + ((walked + r + GAP / 2) / Math.max(arc, 1e-6)) * 2 * Math.PI;
     walked += 2 * r + GAP;
-    const lift = data.groups.length > 1 ? (i % 2 ? 0.35 : -0.2) : 0;
+    // the ring leans (high at the back right, low at the front left) and alternate places step up or down
+    const lift = data.groups.length > 1 ? Math.sin(angle + Math.PI / 4) * ring * 0.3 + (i % 2 ? 0.55 : -0.45) : 0;
     groups.set(g.id, { center: new THREE.Vector3(Math.cos(angle) * ring, lift, Math.sin(angle) * ring), radius: r, count: g.count, order: i });
   });
 
@@ -62,15 +64,19 @@ export function stepLayout(data: MapData) {
       const shell = Math.floor(i / GROUP_CAP);
       const k = i % GROUP_CAP;
       const n = Math.min(GROUP_CAP, ids.length - shell * GROUP_CAP);
-      // a Fibonacci sphere, flattened a little so labels overlap less
+      // a Fibonacci sphere, flattened only a little so it still looks round
       const y = n === 1 ? 0 : 1 - ((k + 0.5) / n) * 2;
       const around = Math.sqrt(Math.max(0, 1 - y * y));
       const theta = k * Math.PI * (3 - Math.sqrt(5)) + spot.order;
       const r = spot.radius * (1 + shell * 0.35);
-      positions.set(id, spot.center.clone().add(new THREE.Vector3(Math.cos(theta) * around * r, y * r * 0.6, Math.sin(theta) * around * r)));
+      positions.set(id, spot.center.clone().add(new THREE.Vector3(Math.cos(theta) * around * r, y * r * 0.85, Math.sin(theta) * around * r)));
     });
   }
-  return { groups, positions, span: ring + maxR };
+  // the floor sits under the lowest document, where drop lines and shadows land
+  let low = 0;
+  for (const p of positions.values()) low = Math.min(low, p.y);
+  for (const g of groups.values()) low = Math.min(low, g.center.y - g.radius * 0.85);
+  return { groups, positions, span: ring + maxR, floor: low - 1.1 };
 }
 
 /** The documents drawn for the current step. Nothing at the top level; places are drawn separately. */

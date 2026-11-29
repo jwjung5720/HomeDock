@@ -7,7 +7,7 @@ import { api } from "../api.ts";
 import { useDark } from "./ui.tsx";
 import { kindName, mapConnections, strength, why, type NodeKind } from "./mapShared.ts";
 import { titleKey } from "../../shared/distinguish.ts";
-import { GROUP_CAP, stepLayout, topTies, visibleNodes } from "../../shared/mapStructure.ts";
+import { GROUP_CAP, TIE_CAP, stepLayout, topTies, visibleNodes } from "../../shared/mapStructure.ts";
 
 /** "211 80% 45%" (a CSS token) → a colour three.js understands */
 const token = (name: string) => {
@@ -22,6 +22,9 @@ export const SPACE_KIND: Record<NodeKind, string> = { pdf: SPACE.gold, image: "#
 const GROUP_COLORS = [SPACE.accent, SPACE.mint, SPACE.gold, SPACE.purple, "#9fb5d4", "#e3a7a0", "#a7d0e8", "#c9b98a"];
 export const groupColorAt = (i: number) => GROUP_COLORS[i % GROUP_COLORS.length];
 /** a round soft light, drawn once on a small canvas */
+/** the camera lens, and how much closer the camera stands than with the old 42° lens to frame the same things */
+const FOV = 52;
+const LENS = Math.tan(THREE.MathUtils.degToRad(21)) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 function glowTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
@@ -129,7 +132,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const host = hostRef.current;
     const labels = labelRef.current;
     if (!host || !labels) return;
-    const { groups, positions, span } = layout;
+    const { groups, positions, span, floor } = layout;
     const nodes = data.nodes.filter((node) => positions.has(node.id));
     const validLinks = data.links.filter((link) => positions.has(link.a) && positions.has(link.b));
     let renderer: THREE.WebGLRenderer;
@@ -143,15 +146,16 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     canvas.className = "absolute inset-0 h-full w-full touch-none";
     canvas.style.cursor = "grab";
     host.prepend(canvas);
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.05, Math.max(120, span * 12));
+    // a wider lens than before: near things look bigger than far ones, which is most of the depth
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, Math.max(120, span * 12));
     camera.position.set(0, span * 2, span * 1.5);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.dampingFactor = 0.16;
     controls.minPolarAngle = 0.12;
-    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.maxPolarAngle = Math.PI * 0.48;
     controls.minDistance = 1.6;
     controls.maxDistance = span * 8;
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -164,8 +168,14 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     scene.fog = new THREE.Fog(bg, 4, 30);
     const degree = new Map(nodes.map((n) => [n.id, new Set((connections.get(n.id) ?? []).map((l) => (l.a === n.id ? l.b : l.a))).size]));
     const baseScale = (id: string) => 0.85 + Math.min(0.8, Math.sqrt(degree.get(id) ?? 0) * 0.3);
+    // lit balls instead of flat discs: shading and one ball hiding another show which is nearer
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x10151f, 2.4));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+    sun.position.set(-3, 6, 4);
+    scene.add(sun);
+    const lit = (color?: THREE.Color) => new THREE.MeshLambertMaterial({ color, emissive: 0x1a2232 });
     const pointGeo = new THREE.SphereGeometry(0.075, 20, 14);
-    const pointMat = new THREE.MeshBasicMaterial();
+    const pointMat = lit();
     const mesh = new THREE.InstancedMesh(pointGeo, pointMat, nodes.length);
     mesh.frustumCulled = false;
     scene.add(mesh);
@@ -185,12 +195,12 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     // ReFind in the middle, one hub per place on a ring around it, an arc from the middle to each place
     const origin = new THREE.Vector3();
     const hubGeo = new THREE.SphereGeometry(0.1, 24, 16);
-    const rootMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(SPACE.muted) });
+    const rootMat = lit(new THREE.Color(SPACE.muted));
     const root = new THREE.Mesh(new THREE.SphereGeometry(0.075, 24, 16), rootMat);
     scene.add(root);
     const groupsVisuals = [...groups].map(([id, group], i) => {
       const color = new THREE.Color(groupColorAt(i));
-      const material = new THREE.MeshBasicMaterial({ color });
+      const material = lit(color.clone());
       const hub = new THREE.Mesh(hubGeo, material);
       hub.position.copy(group.center);
       scene.add(hub);
@@ -201,6 +211,41 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       return { id, color, material, spokeMaterial, geometry };
     });
     hubGlow.geometry.getAttribute("position").needsUpdate = true;
+    // a faint floor under everything: rings and spokes that narrow with distance give the ground a perspective
+    const floorLines: THREE.Vector3[] = [];
+    const reach = span * 1.05;
+    for (let r = reach / 4; r <= reach + 1e-6; r += reach / 4)
+      for (let k = 0; k < 72; k++) {
+        const a0 = (k / 72) * Math.PI * 2, a1 = ((k + 1) / 72) * Math.PI * 2;
+        floorLines.push(new THREE.Vector3(Math.cos(a0) * r, floor, Math.sin(a0) * r), new THREE.Vector3(Math.cos(a1) * r, floor, Math.sin(a1) * r));
+      }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      floorLines.push(new THREE.Vector3(Math.cos(a) * reach * 0.25, floor, Math.sin(a) * reach * 0.25), new THREE.Vector3(Math.cos(a) * reach, floor, Math.sin(a) * reach));
+    }
+    const floorGrid = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(floorLines), new THREE.LineBasicMaterial({ color: muted, opacity: 0.1, transparent: true, depthWrite: false }));
+    scene.add(floorGrid);
+    // a thin line from each place (and the chosen document) straight down to the floor, with a soft shadow where it lands
+    const drops = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: muted, opacity: 0.32, transparent: true, depthWrite: false }));
+    drops.frustumCulled = false;
+    scene.add(drops);
+    const shadowGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, map: glowTex, transparent: true, opacity: 0.85, depthWrite: false });
+    const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, groups.size + 2 + TIE_CAP);
+    shadows.frustumCulled = false;
+    shadows.renderOrder = -1;
+    scene.add(shadows);
+    const grounded = (spots: { p: THREE.Vector3; size: number }[]) => {
+      drops.geometry.dispose();
+      drops.geometry = new THREE.BufferGeometry().setFromPoints(spots.flatMap(({ p }) => [p, new THREE.Vector3(p.x, floor, p.z)]));
+      for (let i = 0; i < shadows.count; i++) {
+        const spot = spots[i];
+        // higher things cast a wider, softer shadow
+        const s = spot ? spot.size * (1 + (spot.p.y - floor) * 0.08) : 0;
+        shadows.setMatrixAt(i, matrix.makeScale(s, 1, s).setPosition(spot ? spot.p.x : 0, floor + 0.005, spot ? spot.p.z : 0));
+      }
+      shadows.instanceMatrix.needsUpdate = true;
+    };
     // from the opened place to each document shown around it
     const branches = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: muted, opacity: 0.38, transparent: true, depthWrite: false }));
     branches.frustumCulled = false;
@@ -267,13 +312,16 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         mesh.setColorAt(i, shown ? colors[i] : neutral);
         const important = node.id === activeId || node.id === hotId || neighbors.has(node.id) || !!searchMatches?.has(node.id);
         (glow.geometry.getAttribute("position") as THREE.BufferAttribute).setXYZ(i, p.x, p.y, p.z);
-        tmpColor.copy(shown ? colors[i] : black).multiplyScalar(important ? 0.55 : 0.22);
+        tmpColor.copy(shown ? colors[i] : black).multiplyScalar(important ? 0.5 : 0.16);
         (glow.geometry.getAttribute("color") as THREE.BufferAttribute).setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       glow.geometry.getAttribute("position").needsUpdate = true;
       glow.geometry.getAttribute("color").needsUpdate = true;
+      const hubSpots = [{ p: origin, size: 0.35 }, ...groupsVisuals.map((v) => ({ p: groups.get(v.id)!.center, size: 0.42 }))];
+      const picked = activeId && positions.has(activeId) ? [activeId, ...neighbors].map((nid) => ({ p: positions.get(nid)!, size: 0.24 })) : [];
+      grounded([...hubSpots, ...picked]);
       halo.visible = !!activeId && positions.has(activeId);
       if (activeId && positions.has(activeId)) {
         halo.position.copy(positions.get(activeId)!);
@@ -284,15 +332,23 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     let width = 1, height = 1;
     let flight: { from: THREE.Vector3; to: THREE.Vector3; targetFrom: THREE.Vector3; targetTo: THREE.Vector3; start: number } | null = null;
     let fitted = true;
-    const direction = new THREE.Vector3(0.3, 0.78, 1).normalize(); // from above at an angle: fewer lines cross
+    const direction = new THREE.Vector3(0.3, 0.6, 1).normalize(); // about 30° above the floor: high enough that lines rarely cross, low enough to see heights
     // the part of the map not covered by the floating panels decides how far back the camera stands
     const freeAspect = () => {
       const wide = !embedded && width >= 1000;
       const covered = wide ? (width >= 1280 ? 402 : 362) + (activeId ? 352 : 0) : 0;
       return Math.max(0.5, (width - covered) / height);
     };
-    const overviewDistance = () => span * (freeAspect() < 1 ? 2.38 : 1.95) / Math.min(1, freeAspect());
+    const overviewDistance = () => LENS * span * (freeAspect() < 1 ? 2.6 : 2.2) / Math.min(1, freeAspect());
+    // turn slowly for a few seconds after opening (motion is the strongest depth cue), and stop at the first touch
+    const stopSpin = () => {
+      controls.autoRotate = false;
+    };
+    controls.autoRotate = !reduceMotion;
+    controls.autoRotateSpeed = 0.8;
+    const spinTimer = setTimeout(stopSpin, 9000);
     const animateTo = (target: THREE.Vector3, destination: THREE.Vector3) => {
+      stopSpin();
       if (reduceMotion) {
         camera.position.copy(destination);
         controls.target.copy(target);
@@ -338,7 +394,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     const selectionFrame = (nodeId: string) => {
       const pts = [nodeId, ...neighbors].map((id) => positions.get(id)).filter((p): p is THREE.Vector3 => !!p);
       const sphere = new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere());
-      return { target: sphere.center, distance: Math.max(9, (sphere.radius + 1.4) * 3.4 / Math.min(1, freeAspect())) };
+      return { target: sphere.center, distance: LENS * Math.max(9, (sphere.radius + 1.4) * 3.4 / Math.min(1, freeAspect())) };
     };
     const choose = (nodeId: string | null, center = false) => {
       if (nodeId === activeId) return;
@@ -347,7 +403,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       if (!nodeId && activeGroup && groups.has(activeGroup)) {
         const g = groups.get(activeGroup)!;
         following = false;
-        move(g.center, g.radius * 3.4 / Math.min(1, freeAspect()) + 1.2);
+        move(g.center, LENS * (g.radius * 3.4 / Math.min(1, freeAspect()) + 1.2));
       }
       if (nodeId && positions.has(nodeId)) {
         const node = byId.get(nodeId);
@@ -373,7 +429,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       setGroup(activeGroup);
       changeQuery("");
       select(null);
-      if (selectedGroup) move(selectedGroup.center, selectedGroup.radius * 3.4 / Math.min(1, freeAspect()) + 1.2);
+      if (selectedGroup) move(selectedGroup.center, LENS * (selectedGroup.radius * 3.4 / Math.min(1, freeAspect()) + 1.2));
       else move(new THREE.Vector3(), overviewDistance(), true);
     };
     const back = () => {
@@ -393,6 +449,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       }
     };
     const zoom = (factor: number) => {
+      stopSpin();
       fitted = false;
       following = false;
       flight = null;
@@ -415,7 +472,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         const sphere = bounds.getBoundingSphere(new THREE.Sphere());
         remember();
         following = false;
-        move(sphere.center, Math.max(6, (sphere.radius + 0.8) * 3.1 / Math.min(1, freeAspect())));
+        move(sphere.center, LENS * Math.max(6, (sphere.radius + 0.8) * 3.1 / Math.min(1, freeAspect())));
       },
     };
     // the floating panels cover part of the map: shift the picture so its middle is the middle of what is left
@@ -583,7 +640,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         b.setAttribute("aria-pressed", String(n.id === activeId));
         // farther ones fainter
         const f = camera.position.distanceTo(controls.target) / Math.max(0.1, camera.position.distanceTo(positions.get(n.id)!));
-        b.style.opacity = n.id === activeId || n.id === hotId || neighbors.has(n.id) ? "1" : String(Math.max(0.7, Math.min(1, f)));
+        b.style.opacity = n.id === activeId || n.id === hotId || neighbors.has(n.id) ? "1" : String(Math.max(0.5, Math.min(1, f * f)));
         b.onclick = () => choose(point.node.id, true);
         b.hidden = false;
         if (!place(b, point.x + 12, point.y - b.offsetHeight / 2)) continue;
@@ -610,6 +667,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       return null;
     };
     canvas.addEventListener("pointerdown", (event) => {
+      stopSpin();
       pointers.add(event.pointerId);
       press = pointers.size === 1 ? { x: event.clientX, y: event.clientY, button: event.button } : null;
     });
@@ -659,17 +717,20 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     canvas.addEventListener("webglcontextrestored", () => { setContextLost(false); dirty = true; });
 
     let raf = 0;
+    let last = performance.now();
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      const delta = Math.min(0.1, (now - last) / 1000);
+      last = now;
       if (flight) {
-        const t = Math.min(1, (now - flight.start) / 260);
+        const t = Math.min(1, (now - flight.start) / 420);
         const ease = 1 - Math.pow(1 - Math.max(0, t), 3);
         camera.position.lerpVectors(flight.from, flight.to, ease);
         controls.target.lerpVectors(flight.targetFrom, flight.targetTo, ease);
         dirty = true;
         if (t >= 1) flight = null;
       }
-      if (!controls.update() && !dirty) return;
+      if (!controls.update(delta) && !dirty) return;
       dirty = false;
       const d = camera.position.distanceTo(controls.target);
       (scene.fog as THREE.Fog).near = d * 0.75;
@@ -682,6 +743,14 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(spinTimer);
+      floorGrid.geometry.dispose();
+      (floorGrid.material as THREE.Material).dispose();
+      drops.geometry.dispose();
+      (drops.material as THREE.Material).dispose();
+      shadowGeo.dispose();
+      shadowMat.dispose();
+      shadows.dispose();
       host.removeEventListener("wheel", onWheel, { capture: true });
       observer.disconnect();
       controls.dispose();
