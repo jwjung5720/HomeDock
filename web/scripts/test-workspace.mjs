@@ -26,7 +26,8 @@ try{
     if(await fetch(url+"/api/health").then(r=>r.ok,()=>false))break;
     await delay(100);
   }
-  const docs=await fetch(url+"/api/items").then(r=>r.json());
+  // plain /api/items lists only the newest bookmarks; the stored PDF can be pushed out, so look it up by name too
+  const docs=[...await fetch(url+"/api/items").then(r=>r.json()),...await fetch(url+"/api/items?q="+encodeURIComponent("브랜드전략")).then(r=>r.json(),()=>[])];
   const pdf=docs.find(d=>d.kind==="pdf"&&d.original);
   assert(pdf,"This acceptance test requires a searchable PDF in the local library");
   browser=await chromium.connectOverCDP(process.env.CDP_URL||"http://127.0.0.1:9333");
