@@ -85,6 +85,7 @@ export default function Detail({
   const [stale, setStale] = useState(false);
   const [marks, setMarks] = useState<SavedMark[]>([]);
   const [err, setErr] = useState("");
+  const activeQuote = useRef<HTMLParagraphElement>(null), passageQuote = useRef<HTMLParagraphElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -213,7 +214,10 @@ export default function Detail({
             <p className="flex items-start gap-2">
               {notice.tone === "warn" && <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
               <span>
-                <b className="font-semibold">{notice.label}</b> · {notice.text}
+                <b className="font-semibold">{notice.label}</b> · {d?.kind === "pdf"
+                  // the browser's PDF viewer can't be painted: say where the sentence is shown instead
+                  ? notice.text.replace("그때 고른 위치를 칠했어요.", `그때 고른 문장은 바로 아래에 있어요${page ? ` (${page}쪽을 열었어요)` : ""}. PDF 화면 안에는 표시하지 못해요.`).replace(/에서 찾아 칠했어요\./, "에서 찾았어요. PDF 화면 안에는 표시하지 못해 바로 아래에 보여 드려요.")
+                  : notice.text}
               </span>
             </p>
             {notice.quote && (
@@ -239,7 +243,7 @@ export default function Detail({
               ) : (
                 <div className="mb-1 text-xs font-medium text-muted-foreground">{at || "고른 원문"}</div>
               )}
-              <p className={`min-w-0 whitespace-pre-line text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
+              <p ref={activeQuote} className={`min-w-0 whitespace-pre-line text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
                 <mark>{active.quote.replace(/\r/g, "")}</mark>
               </p>
             </div>
@@ -252,6 +256,7 @@ export default function Detail({
                 activeNoteId={activeNoteId}
                 onOpenNote={onOpenNote}
                 desk={deskCite}
+                pickFrom={activeQuote}
               />
             )}
           </div>
@@ -264,14 +269,14 @@ export default function Detail({
               ) : (
                 <div className="mb-1 text-xs font-medium text-muted-foreground">여기서 찾았어요{at ? ` · ${at}` : ""}</div>
               )}
-              <p className={`min-w-0 text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
+              <p ref={passageQuote} className={`min-w-0 text-sm leading-relaxed ${compact ? "line-clamp-2 flex-1" : ""}`}>
                 <Segs segs={passage.segs} />
               </p>
             </div>
             {/* the matched sentence can be quoted straight away (no need to pick the place again) */}
             {raw?.text && d && (() => {
               const at = passagePlace(raw.text, passage);
-              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} desk={deskCite} />;
+              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} desk={deskCite} pickFrom={passageQuote} />;
             })()}
           </div>
         )}

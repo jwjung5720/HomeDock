@@ -27,14 +27,19 @@ export interface Evidence extends EvidenceRef {
   href: string;
 }
 
-/** In-app address of a place; "(" and ")" are escaped so the link survives Markdown. */
+/**
+ * One value of the address. Letters and digits outside ASCII (Korean) stay as they are: written as %ED%95%9C
+ * each syllable took nine characters, and the link filled the editor. Everything else that could end the link
+ * in Markdown or split the address (( ) [ ] < > & = # + % and line breaks) is percent-escaped and a space is "+", so it reads back the same.
+ */
+const part = (v: string) =>
+  Array.from(v, (c) => (/^[A-Za-z0-9\-_.~]$/.test(c) || (c.charCodeAt(0) > 127 && /^[\p{L}\p{N}]$/u.test(c)) ? c : c === " " ? "+" : encodeURIComponent(c).replace(/\(/g, "%28").replace(/\)/g, "%29"))).join("");
+
+/** In-app address of a place (read back with URLSearchParams). */
 export function evidenceHash(r: EvidenceRef): string {
-  const h = new URLSearchParams();
-  h.set("open", r.itemId);
-  h.set("at", `${r.start}-${r.end}`);
-  h.set("rev", r.revision);
-  if (r.quote && r.quote.length <= QUOTE_MAX) h.set("quote", r.quote);
-  return "#" + h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const h: [string, string][] = [["open", r.itemId], ["at", `${r.start}-${r.end}`], ["rev", r.revision]];
+  if (r.quote && r.quote.length <= QUOTE_MAX) h.push(["quote", r.quote]);
+  return "#" + h.map(([k, v]) => `${k}=${part(v)}`).join("&");
 }
 
 /** Read an evidence address. Anything that is not exactly a valid place gives null. */

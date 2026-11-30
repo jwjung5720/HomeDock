@@ -120,3 +120,16 @@ describe("relinkEvidence", () => {
     expect(out).not.toContain(old);
   });
 });
+
+describe("evidence address length", () => {
+  it("keeps Korean readable and short, and reads every awkward character back", () => {
+    const quote = "표면온도는 (32도) & 41% = 차이 #1 + [주의]\n다음 줄";
+    const h = evidenceHash({ itemId: "nas:abc", start: 3, end: 40, revision: "r1", quote });
+    expect(h).toContain("표면온도는");
+    expect(h).not.toMatch(/[\s()[\]<>]/);
+    const plain = "배포 전에 마이그레이션 스크립트를 반드시 건조 실행한다";
+    expect(evidenceHash({ itemId: "nas:abc", start: 0, end: 9, revision: "r1", quote: plain }).length).toBeLessThan(plain.length + 40);
+    expect(parseEvidenceHash(h)).toEqual({ itemId: "nas:abc", start: 3, end: 40, revision: "r1", quote });
+    expect(findEvidence(`> x\n> — [자료](${h})`)[0].quote).toBe(quote);
+  });
+});
