@@ -49,14 +49,16 @@ try{
         assert((await quick.boundingBox()).width>=320,"quick note too narrow on a phone");
         await quick.fill("");await p.unrouteAll();
       }
-      let dock=p.getByRole("navigation",{name:"작업 공간"});
+      const side=()=>p.getByRole("complementary",{name:"사이드바"});
+      const bottom=()=>p.getByRole("navigation",{name:"아래 탭"});
+      const newMemo=async()=>{if(width<768)await bottom().getByRole("button",{name:"새 메모"}).click();else await side().getByRole("button",{name:"새 메모",exact:true}).click();};
+      const memoMenu=async item=>{await p.getByRole("button",{name:"이 메모 메뉴",exact:true}).click();await p.getByRole("menuitem",{name:item,exact:true}).click();};
       if(width>=1000){
-        const handle=p.getByRole("separator",{name:"파일 탐색 너비"});
-        await handle.focus();await p.keyboard.press("ArrowRight");assert.equal(await handle.getAttribute("aria-valuenow"),"244");
-        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();assert.equal(await handle.count(),0);
-        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();
+        // the one sidebar folds away with its own button and comes back
+        await side().getByRole("button",{name:"사이드바 접기"}).click();assert.equal(await side().count(),0);
+        await p.getByRole("button",{name:"사이드바 열기"}).click();await side().waitFor();
       }
-      await p.getByRole("button",{name:"새 메모 탭"}).click();
+      await newMemo();
       const title="재탐색 인터뷰 · "+width+" 해상도에서 긴 한글 제목을 기록한 작업 문서";
       await p.getByPlaceholder("제목 없음",{exact:true}).fill(title);
       let body="## 관찰 기록\n\n프로젝트 자료를 다시 찾을 때에는 파일명보다 읽었던 문장을 먼저 떠올렸다. 다음 인터뷰에서는 당시 기억한 단서와 실제 원문을 함께 살펴본다.\n\n- [ ] 원문과 대조하기\n- [ ] 인터뷰 질문 보완하기";
@@ -86,9 +88,9 @@ try{
         // B5: two tasks have distinct accessible names (line text), and Ctrl+Enter on an evidence link opens the original
         assert.equal(await p.getByRole("checkbox",{name:/원문과 대조하기/}).count(),1,"B5 distinct checkbox label 1");
         assert.equal(await p.getByRole("checkbox",{name:/인터뷰 질문 보완하기/}).count(),1,"B5 distinct checkbox label 2");
-        // the original is a source tab after the "원문" divider; below 1440 the side panel steps aside for the memo
-        assert.equal(await p.locator(".desk-tab[data-source][data-active=true]").count(),1);
-        if(width<1440){assert.equal(await p.getByRole("separator",{name:"파일 탐색 너비"}).count(),0);assert((await editor.boundingBox()).width>=440,"memo too narrow beside the original")}
+        // the original opens in the panel beside the memo, on its 원문 tab; below 1440 the sidebar steps aside for the memo
+        assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).getByRole("tab",{name:"원문"}).getAttribute("aria-selected"),"true");
+        if(width<1440){assert.equal(await side().count(),0);assert((await editor.boundingBox()).width>=440,"memo too narrow beside the original")}
         // quote into the memo: after the sentence's line, the sentence untouched, the caret back where the writer was
         await p.getByRole("button",{name:"이 메모에 인용"}).waitFor().catch(async e=>{await p.screenshot({path:"/tmp/quote-fail.png"});throw e});
         const put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+id)&&r.ok());
@@ -98,7 +100,8 @@ try{
         assert(after.startsWith(line+"\n\n> "),"quote not right after the sentence's line");
         assert(after.endsWith(body.slice(line.length).replace(/^\n+/,"")),"text after the sentence changed");
         await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,caret);
-        assert.equal(await p.locator(".desk-tab[data-source] .desk-cited").textContent(),"1");
+        // the 연결 tab lists the memo's quotes
+        await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator("iframe").first().waitFor();
         body=after;
         const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
         assert.equal(await handle.getAttribute("aria-valuenow"),"526");
@@ -108,46 +111,45 @@ try{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await p.screenshot({path:join(shots,"workspace-"+width+".png")});
       await p.getByRole("button",{name:"돌아가기",exact:true}).click();
-      const noteTab=p.getByRole("tab",{name:title});await noteTab.click();assert.equal(await editor.evaluate(e=>e.value),body);
-      await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
-      const cal=p.getByRole("tab",{name:"캘린더"});const tabs=()=>p.getByRole("tab").allTextContents();
-      const prev=await tabs();await cal.focus();await cal.press("Alt+ArrowLeft");assert.notDeepEqual(await tabs(),prev);
-      await cal.press("Delete");assert.equal(await cal.count(),0);
-      await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space").first().waitFor();
+      const openMemo=async()=>{
+        if(await p.locator('[role=dialog][aria-label="검색"]').count())await p.keyboard.press("Escape");
+        if(width<768){await bottom().getByRole("button",{name:"메모",exact:true}).click();await p.getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();}
+        else await side().getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();
+        await editor.waitFor();
+      };
+      const command=async label=>{
+        if(width<768)await bottom().getByRole("button",{name:"찾기",exact:true}).click();else await p.keyboard.press("Control+k");
+        await p.getByRole("textbox",{name:"검색",exact:true}).fill(""); // the palette keeps the last query
+        await p.getByRole("button",{name:label,exact:true}).click();
+      };
+      await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
+      if(width<768)await command("캘린더 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
+      await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+      await command("3D 자료 지도 열기");await p.locator(".rf-space").first().waitFor();
       if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.screenshot({path:join(shots,"map.png")})}
-      await noteTab.click();assert.equal(await editor.evaluate(e=>e.value),body);
-      // one search entry: no search button in the dock
-      assert.equal(await dock.getByRole("button",{name:"검색",exact:true}).count(),0);
       if(width>=1000){
-        const tabCount=()=>p.getByRole("tab").count();
-        const before=await tabCount();
-        // dock icons switch what the side panel shows; they never open tabs
-        await dock.getByRole("button",{name:"자료함",exact:true}).click();
-        const lib=p.getByRole("complementary",{name:"자료함"});await lib.waitFor();
-        assert.equal(await tabCount(),before);
-        // plain click in the panel shows it in the current tab; Ctrl-click opens a new one
-        await lib.getByRole("button",{name:"PDF",exact:true}).click();
+        // the map keeps the left side to its own list; the sidebar comes back on request
+        assert.equal(await side().count(),0);
+        await p.getByRole("button",{name:"사이드바 열기"}).click();await side().waitFor();
+      }
+      await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
+      if(width>=1000){
+        // the library is one screen; its kind chips filter it
+        await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"자료함"}).click();
+        await p.getByRole("group",{name:"종류"}).getByRole("button",{name:/^PDF/}).click();
         await p.waitForFunction(()=>location.hash.includes("kind=pdf"));
-        assert.equal(await tabCount(),before);
-        await dock.getByRole("button",{name:"파일 탐색",exact:true}).click();
-        const files=p.getByRole("complementary",{name:"파일 탐색"});
-        await files.getByRole("button",{name:"프로젝트 문서",exact:true}).click({modifiers:["Control"]});
-        await p.waitForFunction(n=>document.querySelectorAll("[role=tab]").length===n,before+1);
-        // the map keeps the left side to its own list
-        await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space").first().waitFor();
-        assert.equal(await p.getByRole("separator",{name:"파일 탐색 너비"}).count(),0);
         // the palette offers actions before anything is typed
-        await p.keyboard.press("Control+k");await p.getByRole("button",{name:"새 메모",exact:true}).waitFor();
+        await p.keyboard.press("Control+k");await p.getByRole("button",{name:"새 메모",exact:true}).last().waitFor();
         await p.keyboard.press("Escape");
-        // theme lives under settings
-        await dock.getByRole("button",{name:"설정"}).click();await p.getByRole("menuitemradio",{name:"어두운 화면"}).click();
+        // theme lives under settings at the foot of the sidebar
+        await side().getByRole("button",{name:"설정"}).click();await p.getByRole("menuitemradio",{name:"어두운 화면"}).click();
         assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"dark");
-        if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-map.png")});
+        if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-library.png")});
       }
       let calendarNote="";
       if(width===1440){
         // export a note as .txt and .md, then delete it (its tab goes too)
-        await p.getByRole("button",{name:"새 메모 탭"}).click();
+        await newMemo();
         await p.getByPlaceholder("제목 없음",{exact:true}).fill("내보낼 메모: 1차/초안");
         const put2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.ok());
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await put2;
@@ -162,16 +164,8 @@ try{
         await p.keyboard.press("Control+End");await p.keyboard.type("\n/할");await p.keyboard.press("Enter");
         assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄\n- [ ] ");
         await p.keyboard.type("x");await p.keyboard.press("Enter");await p.keyboard.press("Enter"); // the list continues, then an empty item ends it
-        await p.keyboard.type("/");await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
-        assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ then Enter picks the second format (목록)");
-        // the 할 일 format on a line that is already a task does not stack a second mark; again, it takes it off
-        await ed.fill("- [ ] 과제 쓰기");await p.keyboard.press("End");
-        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
-        assert.equal(await ed.evaluate(e=>e.value),"과제 쓰기","the same mark again takes it off");
-        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"목록",exact:true}).click();
-        assert.equal(await ed.evaluate(e=>e.value),"- 과제 쓰기");
-        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
-        assert.equal(await ed.evaluate(e=>e.value),"- [ ] 과제 쓰기","another mark replaces it");
+        await p.keyboard.type("/");for(let i=0;i<4;i++)await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
+        assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ ×4 then Enter picks 목록 (after 자료 인용 · 메모 연결 · 이미지 · 제목)");
         await ed.fill("");await p.keyboard.type("[] 장보기");assert.equal(await ed.evaluate(e=>e.value),"- [ ] 장보기","[] at a line start becomes a task");
         // live preview: away from the line the task is a checkbox, and ticking it changes the text
         await p.keyboard.press("Enter");await p.keyboard.press("Enter");await p.keyboard.type("## 머리말");await p.getByRole("textbox",{name:"제목"}).click();
@@ -188,7 +182,7 @@ try{
         for(const [label,ext,want] of [["텍스트 파일(.txt)로 저장","txt","내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n"],["Markdown(.md)으로 저장","md","# 내보낼 메모: 1차/초안\n\n첫 줄\n둘째 줄\n"]]){
           // the remote test Chrome reports every download as "download", so read the link the app builds instead
           await p.evaluate(()=>{const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)window.__dl=fetch(this.href).then(r=>r.text()).then(text=>({name:this.download,text}));return click.call(this)}});
-          await p.getByRole("button",{name:"내보내기"}).click();await p.getByRole("menuitem",{name:label}).click();
+          await memoMenu("내보내기");await p.getByRole("menuitem",{name:label}).click();
           const got=await p.evaluate(()=>window.__dl);
           assert.equal(got.name,"내보낼 메모 1차 초안."+ext);assert.equal(got.text,want);
         }
@@ -200,11 +194,11 @@ try{
         p2=await context.newPage();await p.close();await context.setOffline(false);
         p=p2;p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));p.on("console",m=>{if(m.type()==="error"&&!/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())});
         const resaved=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
-        await p.goto(url+"/"+notePath);await resaved;dock=p.getByRole("navigation",{name:"작업 공간"});
+        await p.goto(url+"/"+notePath);await resaved;
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄\n오프라인에서 쓴 줄");
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
         // NAS: the same menu writes "<NAS>/ReFind 메모/<title>.txt"; saving again rewrites that file
-        await p.getByRole("button",{name:"내보내기"}).click();await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:"/tmp/nas-fail.png"});throw e});
+        await memoMenu("내보내기");await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:"/tmp/nas-fail.png"});throw e});
         await p.getByRole("status").filter({hasText:"저장했어요"}).waitFor();
         const nasFile=join(work,"nas","ReFind 메모","내보낼 메모 1차 초안.txt");
         assert.equal(await readFile(nasFile,"utf8"),"내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n");
@@ -214,7 +208,7 @@ try{
         {const ed=p.getByRole("textbox",{name:"본문 (Markdown)"});const longBody="첫 줄\n둘째 줄\n"+"길게 정리한 문단 ".repeat(30).trim();
         const put=()=>p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
         let w=put();await ed.fill(longBody);await w;w=put();await ed.fill("첫 줄\n둘째 줄");await w;
-        await p.getByRole("button",{name:"이전 버전"}).click();const hist=p.getByRole("dialog",{name:"이전 버전"});
+        await memoMenu("이전 버전");const hist=p.getByRole("dialog",{name:"이전 버전"});
         await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();await hist.getByText("1줄 돌아옴").waitFor();
         // C4: Ctrl+K does not open search over an open modal; Esc closes only the top modal
         await p.keyboard.press("Control+k");
@@ -222,7 +216,7 @@ try{
         await p.keyboard.press("Tab");
         assert(await p.evaluate(()=>!!document.activeElement?.closest('[role=dialog][aria-label="이전 버전"]')),"C4 Tab escaped NoteHistory");
         await p.keyboard.press("Escape");await hist.waitFor({state:"detached"});
-        await p.getByRole("button",{name:"이전 버전"}).click();await hist.waitFor();
+        await memoMenu("이전 버전");await hist.waitFor();
         await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();
         await hist.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist.waitFor({state:"detached"});
         await p.waitForFunction(b=>document.querySelector("[aria-label='본문 (Markdown)']")?.value===b,longBody);
@@ -232,7 +226,7 @@ try{
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄");
         await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");
         // A2: typing while restore-undo response is delayed must survive via Conflict (not overwritten, backup kept)
-        await p.getByRole("button",{name:"이전 버전"}).click();
+        await memoMenu("이전 버전");
         const hist2=p.getByRole("dialog",{name:"이전 버전"});
         await hist2.getByRole("button",{name:/되돌리기 전/}).first().click();
         await hist2.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist2.waitFor({state:"detached"});
@@ -266,7 +260,7 @@ try{
         const w2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await w2;}
         // the desk draft too: B saving its desk text as a memo leaves A's desk text alone; after A closes, a new tab gets it
         {const da=await context.newPage();da.setDefaultTimeout(8000);await da.goto(url+"/#view=home");
-        await da.getByRole("textbox",{name:"빠른 메모"}).fill("A 탭 데스크 글");await da.getByRole("textbox",{name:"메모 제목"}).fill("A 제목");
+        await da.getByRole("textbox",{name:"빠른 메모"}).fill("A 탭 데스크 글");
         const db=await context.newPage();db.setDefaultTimeout(8000);await db.goto(url+"/#view=home");
         assert.equal(await db.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"","a live tab's desk text leaked into another tab");
         await db.getByRole("textbox",{name:"빠른 메모"}).fill("B 탭 데스크 글");
@@ -274,11 +268,11 @@ try{
         await db.getByRole("button",{name:"메모로 저장"}).click();const bNote=await (await made).json();await db.close();
         await da.reload();assert.equal(await da.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"A 탭 데스크 글");
         await da.close();const dc=await context.newPage();dc.setDefaultTimeout(8000);await dc.goto(url+"/#view=home");
-        assert.equal(await dc.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"A 탭 데스크 글");assert.equal(await dc.getByRole("textbox",{name:"메모 제목"}).inputValue(),"A 제목");
-        await dc.getByRole("textbox",{name:"빠른 메모"}).fill("");await dc.getByRole("textbox",{name:"메모 제목"}).fill("");await dc.close();
+        assert.equal(await dc.getByRole("textbox",{name:"빠른 메모"}).inputValue(),"A 탭 데스크 글");
+        await dc.getByRole("textbox",{name:"빠른 메모"}).fill("");await dc.close();
         await fetch(url+"/api/notes/"+bNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});await p.bringToFront();}
         // side list: rename (F2), copy, delete from the ⋯ menu
-        const side=p.getByRole("complementary",{name:"파일 탐색"});
+        const side=p.getByRole("complementary",{name:"사이드바"});
         const rowBtn=side.getByRole("button",{name:"내보낼 메모: 1차/초안",exact:true});
         await rowBtn.focus();await p.keyboard.press("F2");const nameBox=side.getByRole("textbox",{name:"메모 이름"});
         await nameBox.fill("이름 바꾼 메모");const renamed=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await nameBox.press("Enter");await renamed;
@@ -303,13 +297,13 @@ try{
         await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).waitFor({state:"detached"});
         assert.equal((await fetch(url+"/api/notes/"+copyId+"/restore",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:"{}"})).status,404);
         await side.getByRole("button",{name:"이름 바꾼 메모",exact:true}).click();
-        await p.getByRole("button",{name:"지우기",exact:true}).click();
-        await p.waitForFunction(t=>![...document.querySelectorAll("[role=tab]")].some(x=>x.textContent.includes(t)),"이름 바꾼 메모");
+        await memoMenu("휴지통으로");
+        await side.getByRole("button",{name:"이름 바꾼 메모",exact:true}).waitFor({state:"detached"});
         assert.equal((await fetch(url+"/api/notes/"+gid)).status,404);
         // two memos with the same title can be told apart in the side list before opening them
         const mk=b=>fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"팀플 회의록",body:b})}).then(r=>r.json());
         const twins=[await mk("1주차 역할 나누기"),await mk("2주차 발표 준비")];
-        await p.reload();const sideList=p.getByRole("complementary",{name:"파일 탐색"});
+        await p.reload();const sideList=p.getByRole("complementary",{name:"사이드바"});
         for(const b of ["1주차 역할 나누기","2주차 발표 준비"])await sideList.getByRole("button",{name:new RegExp("팀플 회의록.*"+b)}).waitFor();
         // pick both and send them to the trash at once; undo brings both back
         await sideList.getByRole("button",{name:"여러 개 고르기"}).click();
@@ -320,17 +314,15 @@ try{
         await undo.click();
         await p.waitForFunction(async ids=>{for(const id of ids)if((await fetch("/api/notes/"+id)).status!==200)return false;return true},twins.map(t=>t.id));
         for(const t of twins)await fetch(url+"/api/notes/"+t.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
-        await p.reload();await p.getByRole("tab").first().waitFor();
-        // tabs survive a reload
-        const before=await p.getByRole("tab").allTextContents();await p.waitForTimeout(400);await p.reload();await p.getByRole("tab").first().waitFor();await p.waitForTimeout(600);assert.deepEqual(await p.getByRole("tab").allTextContents(),before);
+        await p.reload();await side.waitFor();
         // calendar: a day with documents → one document → its original (only if this library has dated documents)
-        await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+        await side.getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
         await p.waitForLoadState("networkidle").catch(()=>{});await p.waitForTimeout(800);
         // today: the memos written during this run are listed and open from the calendar
         const todayBox=p.getByRole("region",{name:"이날 한 일"});
         await todayBox.getByRole("button",{name:new RegExp(title.slice(0,12))}).click();
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
-        await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+        await side.getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
         let dated=false;
         for(let m=0;m<6&&!dated;m++){
           const cell=p.locator("button:has(.sr-only:text-matches('자료 [0-9]+개'))").first();
@@ -346,12 +338,12 @@ try{
           calendarNote="calendar → original OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
         // map: a place → a document → its original
-        await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space canvas").first().waitFor();
+        await command("3D 자료 지도 열기");await p.locator(".rf-space canvas").first().waitFor();
         const list=p.getByRole("complementary",{name:"지도 탐색"});
         await list.locator("button.rf-item").first().click();await p.waitForTimeout(500);
         await list.locator("button.rf-item").first().click();
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
-        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").first().waitFor();
+        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/map-open-fail.png"});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
       }
       if(width===1920){
         // A1: single-line link, multiline link/image/strong, and long memo open directly and via tab switch without errors or PUTs
@@ -374,7 +366,7 @@ try{
           assert.equal(await ed.evaluate(e=>e.value),b,"A1 direct open mismatch: "+t);
         }
         // switch back to the multiline link tab and verify no PUT was sent on open-only
-        await p.getByRole("tab",{name:"A1-여러줄링크"}).click();
+        await p.goto(url+"/#view=notes&note="+a1Ids[1]);
         const edMl=p.getByRole("textbox",{name:"본문 (Markdown)"});await edMl.waitFor();
         assert.equal(await edMl.evaluate(e=>e.value),a1Cases[1][1],"A1 tab switch mismatch");
         await p.waitForTimeout(900);
@@ -389,15 +381,14 @@ try{
         await edMl.click();await p.keyboard.press("End");await p.keyboard.type(" 편집됨");await a1Put;
         for(const aid of a1Ids)await fetch(url+"/api/notes/"+aid,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         // from a memo's citations straight to the map, with the memo chosen and its sources around it
-        await p.goto(url+"/#view=notes&note="+id);await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
+        await p.goto(url+"/#view=notes&note="+id);await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
         assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
       }
       if(width===1280||width===1920){
         // the desk: write, look up the original beside it, quote into the text being written (made a memo only now)
-        await p.goto(url+"/#view=home");const deskTitle=p.getByRole("textbox",{name:"메모 제목"});await deskTitle.waitFor();
+        await p.goto(url+"/#view=home");await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
         const firstLine="강의에서 들은 내용을 정리하는 중인 아주 긴 첫 문장";
-        await deskTitle.fill("데스크에서 시작한 아주 긴 한국어 제목의 강의 정리 메모");
         const quick=p.getByRole("textbox",{name:"빠른 메모"});await quick.fill(firstLine+"\n다음 줄은 그대로");
         await quick.press("Control+Home");await quick.press("End");
         const count=async()=>(await fetch(url+"/api/notes?limit=500").then(r=>r.json())).notes.length;const n0=await count();
@@ -445,13 +436,13 @@ try{
         const newId=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
         await p.waitForFunction(async id=>{const n=await fetch("/api/notes/"+id).then(r=>r.json());return n.body.includes("#open=")},newId);
         const made=await fetch(url+"/api/notes/"+newId).then(r=>r.json());
-        assert.equal(await count(),n0+1,"one memo");assert.equal(made.title,"데스크에서 시작한 아주 긴 한국어 제목의 강의 정리 메모");
+        assert.equal(await count(),n0+1,"one memo");assert(made.title.startsWith("강의에서 들은"),"title from the first line: "+made.title);
         assert(made.body.startsWith(lead+"\n\n> "),"quote not after the caret's line: "+made.body.slice(0,120));
         assert(made.body.endsWith("\n\n다음 줄은 그대로"),"next line changed");assert.equal(made.body.match(/#open=/g).length,1);
         await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,lead.length);
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
         // the desk tab became the memo's tab
-        await p.getByRole("tab",{name:/데스크에서 시작한/}).waitFor();assert.equal(await p.getByRole("tab",{name:"작성 데스크"}).count(),0);
+        assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("view"),"notes","the desk became the memo");
         if(width===1280)await p.screenshot({path:"/tmp/desk-cite-after.png"});
         // the source lists the paragraphs that cite it; one opens its memo beside the source with the paragraph selected
         const cited=p.getByRole("region",{name:"이 자료를 인용한 메모"});await cited.getByRole("button",{name:/이 자료를 인용한 문단/}).click();
@@ -462,12 +453,12 @@ try{
         await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
         if(width===1280)await p.screenshot({path:"/tmp/cited-in.png"});
-        await p.getByRole("tab",{name:/데스크에서 시작한/}).click();await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
+        await p.goto(url+"/#view=notes&note="+newId);await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();await p.getByRole("tab",{name:"연결"}).click();
         // the quote opens the same place of the original; the desk is empty again
         await p.getByRole("region",{name:"근거"}).getByRole("button").filter({hasText:pdf.title.split(/[_ .]/)[0]}).first().click();
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
         assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("open"),pdf.id);
-        await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
+        await p.goto(url+"/#view=home");await quick.waitFor();assert.equal(await quick.inputValue(),"");
         // C1: desk -> Ctrl+K -> original -> back restores the palette with the same query and candidate focus
         if(width===1920){
           const qWord=pdf.title.split(/[_ .]/)[0];
