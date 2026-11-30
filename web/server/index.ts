@@ -228,6 +228,12 @@ async function contentHash(b: any): Promise<string | null> {
   return bytes ? createHash("sha256").update(bytes).digest("hex") : null;
 }
 let mapCache: { at: number; data: MapData } | null = null;
+const mapPreview = (text: string, summary?: string | null) => {
+  const src = (summary?.trim() || text.replace(/-{6,}Page \(\d+\) Break-{6,}/g, "\n")).trim();
+  const para = src.split(/\r?\n\s*\r?\n/).map((p) => p.replace(/\s+/g, " ").trim()).find((p) => p.length >= 4) ?? "";
+  return para.length > 140 ? para.slice(0, 139) + "…" : para;
+};
+
 async function mapData(): Promise<MapData> {
   if (mapCache && Date.now() - mapCache.at < 60_000) return mapCache.data;
   const docs: Doc[] = [];
@@ -259,7 +265,9 @@ async function mapData(): Promise<MapData> {
       const it = toItem(b);
       const group = it.where.type === "web" ? "웹에서 저장" : "이 PC에서 넣음";
       const tags = it.tags.map((t) => t.name);
-      docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group, where: it.where, date: it.createdAt, ...(tags.length ? { tags } : {}) }, text: textOf(b).text || "", hash: hashes.get(b.id) || null });
+      const text = textOf(b).text || "";
+      const preview = mapPreview(text, it.summary);
+      docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group, where: it.where, date: it.createdAt, ...(tags.length ? { tags } : {}), ...(preview ? { preview } : {}) }, text, hash: hashes.get(b.id) || null });
     }
     cursor = data.nextCursor;
     if (!cursor) break;
@@ -268,7 +276,8 @@ async function mapData(): Promise<MapData> {
     const it = nas.item(f.docId, "");
     if (!it) continue;
     const top = f.rel.includes("/") ? f.rel.split("/")[0] : "";
-    docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group: `NAS · ${f.root}${top ? "/" + top : ""}`, where: it.where, date: it.createdAt }, text: f.text, hash: f.hash });
+    const preview = mapPreview(f.text);
+    docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group: `NAS · ${f.root}${top ? "/" + top : ""}`, where: it.where, date: it.createdAt, ...(preview ? { preview } : {}) }, text: f.text, hash: f.hash });
   }
   const built = buildMap(docs);
   if (!degraded) mapCache = { at: Date.now(), data: built };

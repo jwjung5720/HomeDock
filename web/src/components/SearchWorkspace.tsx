@@ -146,11 +146,13 @@ export default function SearchWorkspace(p: Props) {
               <ul className="-mx-2 mt-1">
                 {tied.map((t) => (
                   <li key={t.id}>
-                    <button onClick={() => setSel(t.id)} aria-current={sel === t.id || undefined} className={`flex min-h-11 w-full min-w-0 items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-accent ${sel === t.id ? "bg-accent" : ""}`}>
+                    <button onClick={() => setSel(t.id)} aria-current={sel === t.id || undefined} className={`flex min-h-11 w-full min-w-0 items-start gap-2 rounded px-2 py-2 text-left hover:bg-accent ${sel === t.id ? "bg-accent" : ""}`}>
                       <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: KIND_COLOR[dark ? "dark" : "light"][t.node.kind] }} />
-                      <span className="min-w-0">
+                      <span className="min-w-0 flex-1">
                         <span className="block truncate text-base">{t.node.title}</span>
-                        <span className="block truncate text-sm text-muted-foreground">{why(t.link)} · ‘{t.fromTitle}’과</span>
+                        <span className="block truncate text-xs text-muted-foreground">{t.node.where.detail || t.node.where.label}</span>
+                        {t.node.preview && <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground/90">{t.node.preview}</span>}
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{why(t.link)} · ‘{t.fromTitle}’과</span>
                       </span>
                     </button>
                   </li>
@@ -330,12 +332,17 @@ function Inspector({ id, item, node, map, links, nodes, evidence, onOpen, onPick
         {isNote ? "메모 열기" : at ? `원문 열기 · ${at}` : "원문 열기"}<ArrowUpRight className="h-4 w-4" />
       </button>
 
-      {(excerpt || passage) && (
+      {(excerpt || passage) ? (
         <section aria-label="찾은 문장" className="mt-5">
           <h3 className="flex items-center justify-between text-xs font-medium text-muted-foreground"><span>찾은 문장</span>{at && <span className="tabular-nums text-foreground/80">{at}</span>}</h3>
           <p className="mt-1.5 rounded border-l-2 border-primary bg-muted/60 px-3 py-2 text-sm leading-relaxed">{excerpt || (passage && <Segs segs={passage.segs} />)}</p>
         </section>
-      )}
+      ) : node?.preview ? (
+        <section aria-label="첫 문단" className="mt-5">
+          <h3 className="text-xs font-medium text-muted-foreground">첫 문단</h3>
+          <p className="mt-1.5 rounded border-l-2 border-border bg-muted/40 px-3 py-2 text-sm leading-relaxed text-muted-foreground">{node.preview}</p>
+        </section>
+      ) : null}
 
       <section aria-label="출처" className="mt-5">
         <h3 className="text-xs font-medium text-muted-foreground">출처</h3>
