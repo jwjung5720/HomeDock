@@ -32,8 +32,13 @@ export interface Evidence extends EvidenceRef {
  * each syllable took nine characters, and the link filled the editor. Everything else that could end the link
  * in Markdown or split the address (( ) [ ] < > & = # + % and line breaks) is percent-escaped and a space is "+", so it reads back the same.
  */
+const wellFormed = (v: string) => {
+  const fn = (v as unknown as { toWellFormed?: () => string }).toWellFormed;
+  return typeof fn === "function" ? fn.call(v) : v.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+};
+
 const part = (v: string) =>
-  Array.from(v, (c) => (/^[A-Za-z0-9\-_.~]$/.test(c) || (c.charCodeAt(0) > 127 && /^[\p{L}\p{N}]$/u.test(c)) ? c : c === " " ? "+" : encodeURIComponent(c).replace(/\(/g, "%28").replace(/\)/g, "%29"))).join("");
+  Array.from(wellFormed(v), (c) => (/^[A-Za-z0-9\-_.~]$/.test(c) || (c.charCodeAt(0) > 127 && /^[\p{L}\p{N}]$/u.test(c)) ? c : c === " " ? "+" : encodeURIComponent(c).replace(/\(/g, "%28").replace(/\)/g, "%29"))).join("");
 
 /** In-app address of a place (read back with URLSearchParams). */
 export function evidenceHash(r: EvidenceRef): string {

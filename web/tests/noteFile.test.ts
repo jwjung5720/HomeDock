@@ -68,4 +68,11 @@ describe("links to other memos in an export", () => {
     expect(evidenceAsText(`참고: [인터뷰 방법](#view=notes&note=${id})\n\`[예](#view=notes&note=${id})\``))
       .toBe(`참고: 인터뷰 방법(ReFind 메모)\n\`[예](#view=notes&note=${id})\``);
   });
+  it("leaves Markdown image syntax untouched even with an in-app href (B8)", () => {
+    const id = "n" + "a".repeat(20);
+    const imgMemo = `![설명](#view=notes&note=${id})`;
+    const imgEv = "![캡처](#open=nas%3A1&at=1-4&rev=r1&quote=%EA%B0%80)";
+    expect(evidenceAsText(imgMemo)).toBe(imgMemo);
+    expect(evidenceAsText(imgEv)).toBe(imgEv);
+  });
 });

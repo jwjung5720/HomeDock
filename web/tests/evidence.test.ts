@@ -106,6 +106,18 @@ describe("evidenceTargets (memo → item links on the map)", () => {
     expect([...evidenceTargets(body)].sort()).toEqual(["aaa", "bbb", "nas:ccc"]);
     expect(evidenceTargets("링크 없는 메모").size).toBe(0);
   });
+
+  it("encodes lone UTF-16 surrogates without throwing URIError and round-trips normal Korean/parens/spaces (B8)", () => {
+    const broken = "앞 \uD800 중간 \uDC00 뒤";
+    const hash = evidenceHash({ itemId: "nas:1", start: 0, end: 10, revision: "r1", quote: broken });
+    const parsed = parseEvidenceHash(hash);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.quote).toBe("앞 \uFFFD 중간 \uFFFD 뒤");
+
+    const normal = "한글 (괄호) 와 공백 [확인]";
+    const normalHash = evidenceHash({ itemId: "nas:1", start: 5, end: 20, revision: "r1", quote: normal });
+    expect(parseEvidenceHash(normalHash)?.quote).toBe(normal);
+  });
 });
 
 import { relinkEvidence } from "../shared/evidence.ts";

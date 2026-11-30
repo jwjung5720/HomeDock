@@ -106,6 +106,12 @@ function inline(s: string): string {
       }
       continue;
     }
+    if (c === "!" && s[i + 1] === "[") {
+      // keep image syntax (![alt](...)) untouched so it is not rewritten as a memo or evidence link
+      out += "![";
+      i += 2;
+      continue;
+    }
     if (c === "[") {
       EVIDENCE.lastIndex = i;
       const m = EVIDENCE.exec(s);
