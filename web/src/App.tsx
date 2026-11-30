@@ -867,10 +867,20 @@ export default function App() {
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
           ) : (
           <div className={`mx-auto px-4 pb-16 pt-8 sm:px-12 sm:pt-12 ${q ? "max-w-[900px]" : "max-w-6xl"}`}>
-            <p className="text-sm text-muted-foreground">{q ? "검색" : "자료"}</p>
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{q ? <button onClick={() => setSearching(true)} title="검색어 바꾸기" className="text-left hover:text-primary">{q}</button> : "모든 자료"}</h1>
+            {q && <p className="text-sm text-muted-foreground">검색</p>}
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h1 className="text-[28px] font-bold tracking-tight">{q ? <button onClick={() => setSearching(true)} title="검색어 바꾸기" className="text-left hover:text-primary">{q}</button> : <>자료함 {items && <span className="text-base font-semibold text-muted-foreground tabular-nums">{items.length.toLocaleString()}개{nasFiles ? ` · NAS ${nasFiles.toLocaleString()}개` : ""}</span>}</>}</h1>
+              {!q && <span className="ml-auto flex flex-wrap gap-2">
+                <button onClick={() => setSearching(true)} className="rf-chip-btn inline-flex items-center gap-1.5"><Search className="h-4 w-4" />자료 안에서 찾기</button>
+                <button onClick={() => setAdding(true)} className="rf-new !m-0 !h-9 px-4"><Plus className="h-4 w-4" />자료 넣기</button>
+              </span>}
             </div>
+            {!q && <div className="rf-lib-places" role="group" aria-label="보관 위치">
+              <button onClick={() => navigate("folders")}><FolderTree className="h-4 w-4" />NAS 폴더{nasFiles ? <span>{nasFiles.toLocaleString()}</span> : null}</button>
+              <button onClick={() => navigate("projects")}><BookOpen className="h-4 w-4" />프로젝트 문서</button>
+              <button onClick={() => navigate("activity")}><History className="h-4 w-4" />최근 활동과 할 일</button>
+              <button onClick={() => { setMapFocus(null); navigate("map"); }}><Orbit className="h-4 w-4" />자료 지도</button>
+            </div>}
             <div className="mt-4 flex flex-wrap items-center gap-1.5">
             <div role="group" aria-label="종류" className="flex flex-wrap gap-1.5">
               {([null, "image", "pdf", "text", "link", "file"] as (Kind | null)[]).map((k) => (
@@ -880,6 +890,10 @@ export default function App() {
                 </button>
               ))}
             </div>
+            {!q && <span className="mx-1 h-5 w-px bg-border" aria-hidden />}
+            {!q && ([["","모든 출처"],["stored","저장한 자료"],["web","웹"],["nas","NAS"]] as const).map(([k,l])=>
+              <button key={l} onClick={()=>setSourceFilter(k)} aria-pressed={sourceFilter===k} className={`inline-flex h-7 items-center rounded px-2.5 text-sm ${sourceFilter===k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>{l}</button>)}
+            {!q && tags.length > 0 && <select aria-label="태그" value={tagFilter} onChange={e=>setTagFilter(e.target.value)} className="h-7 rounded bg-muted px-2 text-sm text-muted-foreground"><option value="">모든 태그</option>{tags.map(t=><option key={t}>{t}</option>)}</select>}
             {!q && (
               <div role="radiogroup" aria-label="보기" className="ml-auto flex rounded bg-muted p-0.5">
                 {([[false, "표", List], [true, "갤러리", LayoutGrid]] as const).map(([g, label, I]) => (

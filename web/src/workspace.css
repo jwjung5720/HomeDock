@@ -169,3 +169,10 @@
 .rf-right-empty{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:28px 24px;color:hsl(var(--muted-foreground));font-size:14px;line-height:1.7}
 .rf-right-empty b{display:block;color:hsl(var(--foreground));font-size:16px;margin-bottom:4px}
 .rf-right-empty kbd{background:hsl(var(--muted));border-radius:5px;padding:1px 5px;font-size:12px;font-weight:650}
+
+/* 자료함 */
+.rf-lib-places{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.rf-lib-places button{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:10px;border:1px solid hsl(var(--border));font-size:13.5px;font-weight:600;color:hsl(var(--foreground))}
+.rf-lib-places button:hover{background:hsl(var(--muted))}
+.rf-lib-places svg{color:hsl(var(--muted-foreground))}
+.rf-lib-places span{font-size:12px;color:hsl(var(--muted-foreground));font-weight:500}
