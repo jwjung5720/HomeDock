@@ -148,7 +148,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     const text = /^\/[^\s/]*$/.test(selected) ? "" : selected;
     if (prefix === "```") {
       const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), m => m[0].length + 1)));
-      replace(fence + "\n" + text + "\n" + fence, start, end, start + fence.length + 1 + text.length);
+      const trailing = end < body.length && body[end] !== "\n" ? "\n" : "";
+      replace(fence + "\n" + text + "\n" + fence + trailing, start, end, start + fence.length + 1 + text.length);
     } else {
       // a line that already has a mark gets this one instead (a task stays one task, not "- [ ] - [ ]");
       // choosing the mark it already has takes it off, like a toggle
