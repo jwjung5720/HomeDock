@@ -517,18 +517,20 @@ try{
           const b6TogglePut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+b6Note.id)&&r.ok());
           await p.getByRole("checkbox",{name:/인용 할 일/}).click();await b6TogglePut;
           assert((await b6Ed.evaluate(e=>e.value)).startsWith("> - [x] 인용 할 일"),"B6 blockquote checkbox did not toggle");
+          const png1=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==","base64");
           await p.route("**/api/ingest/file",r=>r.fulfill({json:{bookmarkId:"b6img",step:"저장"}}));
           await p.route("**/api/items/b6img*",r=>r.fulfill({json:{id:"b6img",kind:"image",title:"캡처.png",original:"/api/assets/b6img",where:{type:"stored"},tags:[],createdAt:new Date().toISOString(),passage:null}}));
+          await p.route("**/api/assets/b6img",r=>r.fulfill({status:200,contentType:"image/png",body:png1}));
           await b6Ed.click();await p.keyboard.press("Control+End");
           const b6ImgPut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+b6Note.id)&&r.ok());
-          await p.locator("input[type=file][accept='image/*']").setInputFiles({name:"캡처.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==","base64")});
+          await p.locator("input[type=file][accept='image/*']").setInputFiles({name:"캡처.png",mimeType:"image/png",buffer:png1});
           await b6ImgPut;
           assert((await b6Ed.evaluate(e=>e.value)).includes("![캡처.png](/api/assets/b6img)"),"B6 image not inserted");
           await b6Ed.click();await p.keyboard.press("Control+z");
           await p.waitForFunction(()=>!document.querySelector("[aria-label='본문 (Markdown)']")?.value.includes("/api/assets/b6img"));
-          await p.keyboard.press("Control+Shift+z");
+          await p.keyboard.press("Control+Shift+Z");
           await p.waitForFunction(()=>document.querySelector("[aria-label='본문 (Markdown)']")?.value.includes("/api/assets/b6img"));
-          await p.unroute("**/api/ingest/file");await p.unroute("**/api/items/b6img*");
+          await p.unroute("**/api/ingest/file");await p.unroute("**/api/items/b6img*");await p.unroute("**/api/assets/b6img");
           await fetch(url+"/api/notes/"+b6Note.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
