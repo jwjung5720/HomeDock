@@ -5,7 +5,7 @@ import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } f
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
-import Notes, { focusNewNote, NoteHits, showNoteLine, SidebarNotes } from "./components/Notes.tsx";
+import Notes, { focusNewNote, NoteHits, NoteLinks, NoteReads, showNoteLine } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
 import HomeHub from "./components/HomeHub";
 import Toaster from "./components/Toast";
@@ -482,6 +482,11 @@ export default function App() {
   const [sourceFilter,setSourceFilter] = useState("");
   const [tagFilter,setTagFilter] = useState("");
   const dockOriginal = wideEditor && !!open && !restoring;
+  // beside a memo: one panel with three tabs (the original being quoted, the memo's quotes, what Claude read)
+  const [notePanel, setNotePanel] = useState(() => { try { return localStorage.getItem("refind-note-panel") !== "off"; } catch { return true; } });
+  const [noteTab, setNoteTab] = useState<"source" | "links" | "reads">("source");
+  useEffect(() => { if (open) setNoteTab("source"); }, [open]);
+  const toggleNotePanel = () => setNotePanel((v) => { try { localStorage.setItem("refind-note-panel", v ? "off" : "on"); } catch {} return !v; });
   // the note's search panel stays mounted while an original is open over it, so going back keeps
   // its query, results (no reload), scroll position and the result that had focus
   const noteSearchOpen = view === "notes" && !!noteId && noteSearch;
@@ -780,6 +785,7 @@ export default function App() {
   const panelOpen=(drawer||!rail)&&(!crowded||mapPanel||drawer);
   const phone=!useMedia("(min-width: 768px)");
   const sideShown=drawer||(!phone&&!rail&&(!crowded||mapPanel));
+  const showRight=view==="notes"&&!!noteId&&wideEditor&&!lead&&(notePanel||(!!open&&!restoring));
   const showPanel=(next:"files"|"library")=>{
     if(innerWidth<768){setSection(next);setDrawer(d=>!(d&&section===next));return;}
     if(panelOpen&&section===next){if(crowded)setMapPanel(false);else toggleSide();return;}
@@ -809,7 +815,7 @@ export default function App() {
           ) : view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
-            <Notes onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
+            <Notes panel={showRight} onPanel={wideEditor ? () => { if (showRight && open) { setNotePanel(false); back(); } else toggleNotePanel(); } : undefined} onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects open={projectDoc} />
           ) : view === "all" && q && mode === "sentence" ? (
@@ -975,7 +981,28 @@ export default function App() {
             </div>
           </section>
         )}
-      {open && !restoring && (
+      {showRight && (
+        <div className="desk-source rf-right" style={{width:sourceOnly&&open?"100%":`min(${sourceWidth}px, 58%)`}}>
+          {!sourceOnly && <div className="desk-source-handle"><Resizer label="원문 너비" min={300} max={1000} value={sourceWidth} change={setSourceWidth} reverse/></div>}
+          <div className="rf-rtabs" role="tablist" aria-label="옆 패널">
+            {([["source","원문"],["links","연결"],["reads","AI 기록"]] as const).map(([k,l])=>
+              <button key={k} role="tab" aria-selected={noteTab===k} onClick={()=>setNoteTab(k)}>{l}</button>)}
+            <span className="flex-1"/>
+            {noteTab==="source"&&open&&<button className="rf-icon" onClick={()=>setSourceOnly(!sourceOnly)} title={sourceOnly?"분할 보기":"원문만 크게 보기"} aria-label={sourceOnly?"분할 보기":"탭 전체로 보기"}>{sourceOnly?<Columns2 size={15}/>:<Maximize2 size={15}/>}</button>}
+            <button className="rf-icon" aria-label="옆 패널 닫기" title="옆 패널 닫기" onClick={()=>{setNotePanel(false);try{localStorage.setItem("refind-note-panel","off")}catch{}if(open)back();}}><X size={16}/></button>
+          </div>
+          {noteTab==="links" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteLinks id={noteId!} onOpenEvidence={(r)=>void openRef(r,"note")} onFindSentence={(text)=>{setMode("sentence");setInput(text);setQ(text);setNoteSearch(true);}} onMap={(id)=>{closeDetail();setMapFocus("note:"+id);navigate("map");}}/></div>
+          : noteTab==="reads" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteReads id={noteId!}/></div>
+          : open && !restoring ? <Detail onIdentify={identify} key={open} id={open} docked activeNoteId={noteId} deskCite={undefined}
+              onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
+              q={notice && notice.itemId === open && notice.tone === "warn" && !notice.place ? "" : hint?.query ?? hl}
+              place={place} hint={hint} notice={notice && notice.itemId === open && notice.place === place ? notice : null}
+              onOpenNote={openNote} onClose={back} onMap={(id) => { closeDetail(); setView("map"); setMapFocus(id); }} onCompare={(a, b) => setCompare({ a, b })}/>
+          : <div className="rf-right-empty"><p><b>원문이 여기 열려요</b>본문의 인용을 누르거나, <kbd>/</kbd> 의 "자료 인용"이나 <kbd>Ctrl K</kbd> 로 자료를 찾아 열어 보세요.</p>
+              <button className="rf-chip-btn" onClick={()=>setSearching(true)}>자료 찾기</button></div>}
+        </div>
+      )}
+      {open && !restoring && !showRight && (
         <div className={dockOriginal?"desk-source":"contents"} style={dockOriginal?{width:sourceOnly?"100%":`min(${sourceWidth}px, 58%)`}:undefined}>
           {dockOriginal && !sourceOnly && <div className="desk-source-handle"><Resizer label="원문 너비" min={300} max={1000} value={sourceWidth} change={setSourceWidth} reverse/></div>}
           {dockOriginal && <div className="desk-source-head"><span>참고 원문</span><button onClick={()=>setSourceOnly(!sourceOnly)}>{sourceOnly?<Columns2 size={14}/>:<Maximize2 size={14}/>} {sourceOnly?"분할 보기":"탭 전체로 보기"}</button></div>}

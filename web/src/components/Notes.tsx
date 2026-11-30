@@ -1,6 +1,6 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
-import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -370,8 +370,9 @@ export default function Notes({
   setNoteId,
   onNew,
   creating,
-  onOpenEvidence, onSearch, onFindSentence, onMap,
+  onOpenEvidence, onSearch, onFindSentence, onMap, panel, onPanel,
 }: {
+  panel?: boolean; onPanel?: () => void;
   onSearch: () => void;
   onFindSentence?: (text: string) => void;
   onMap?: (noteId: string) => void;
@@ -399,7 +400,7 @@ export default function Notes({
       // cannot land in (and overwrite) this one
       <section aria-label="메모 편집" aria-busy={creating || undefined} className="flex h-full min-w-0 flex-col bg-background">
         <fieldset disabled={creating} className="contents">
-        <Editor
+        <Editor panel={panel} onPanel={onPanel}
           onOpenNote={setNoteId}
           onSearch={onSearch}
           key={noteId}
@@ -580,7 +581,7 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   );
 }
 
-function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence, onMap }: { id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
+function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence, onMap, panel, onPanel }: { panel?: boolean; onPanel?: () => void; id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -670,6 +671,8 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           <div className="ml-auto flex items-center gap-1">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
           {preview && <button onClick={() => setPreview(false)} className="rf-chip-btn">편집으로</button>}
+          {onPanel && <button onClick={onPanel} aria-pressed={!!panel} aria-label="옆 패널 (원문 · 연결 · AI 기록)" title="옆 패널 (원문 · 연결 · AI 기록)"
+            className={"grid h-9 w-9 place-items-center rounded-lg hover:bg-accent " + (panel ? "bg-accent text-foreground" : "text-muted-foreground")}><PanelRight className="h-[18px] w-[18px]" /></button>}
           <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore(more ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 }); }} aria-expanded={!!more} aria-haspopup="menu" aria-label="이 메모 메뉴" title="이 메모 메뉴"
             className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
             <MoreHorizontal className="h-5 w-5" />
@@ -757,14 +760,14 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           </p>
         )}
 
-        <div className="mt-8 space-y-5 border-t border-border pt-5">
+        {!panel && <div className="mt-8 space-y-5 border-t border-border pt-5">
           {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
             onRelink={(oldHref, now) => { const body = sync?.state.draft?.body; if (sync && body !== undefined) { sync.edit({ body: relinkEvidence(body, oldHref, now) }); void sync.flush(); } }} />}
           <details onToggle={e => setReadsOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
             <div className="pt-4">{readsOpen && <ReadsPanel id={id} title={noteTitle(d.title)} />}</div>
           </details>
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -889,6 +892,25 @@ function EvidencePanel({ items, onOpen, onRelink, onFind, onMap }: { items: Retu
       </ul>
     </section>
   );
+}
+
+/** the memo's quotes and what they point to, for the panel beside the memo */
+export function NoteLinks({ id, onOpenEvidence, onFindSentence, onMap }: { id: string; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
+  const [st, sync] = useNoteSync(id);
+  const body = st.draft?.body;
+  const evidence = useMemo(() => (body !== undefined ? findEvidence(body, location.origin) : []), [body]);
+  if (body === undefined) return <p role="status" className="rf-quiet p-5">불러오는 중…</p>;
+  return <div className="p-5">
+    {!evidence.length && <p className="rf-quiet">아직 인용한 원문이 없어요. 본문에서 / 를 눌러 "자료 인용"을 골라 보세요.</p>}
+    {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
+      onRelink={(oldHref, now) => { const b = sync?.state.draft?.body; if (sync && b !== undefined) { sync.edit({ body: relinkEvidence(b, oldHref, now) }); void sync.flush(); } }} />}
+  </div>;
+}
+
+/** what Claude read of this memo (MCP), for the panel beside the memo */
+export function NoteReads({ id }: { id: string }) {
+  const [st] = useNoteSync(id);
+  return <div className="p-5"><ReadsPanel id={id} title={noteTitle(st.draft?.title ?? "")} /></div>;
 }
 
 function ReadsPanel({ id, title }: { id: string; title: string }) {

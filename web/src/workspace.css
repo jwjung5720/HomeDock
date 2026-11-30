@@ -160,3 +160,12 @@
 .rf-slash button[data-on],.rf-slash button:hover{background:hsl(var(--primary) / .1)}
 .rf-slash-f{font-size:12px;color:hsl(var(--muted-foreground));padding:6px 10px 2px;border-top:1px solid hsl(var(--border));margin-top:4px}
 .rf-slash-in{width:100%;height:38px;padding:0 10px;border-radius:9px;background:hsl(var(--muted));outline:none;margin-bottom:4px}
+
+/* 메모 옆 패널 */
+.rf-right{border-left:1px solid hsl(var(--border));background:hsl(var(--card))}
+.rf-rtabs{display:flex;align-items:center;gap:4px;height:54px;flex:none;padding:0 10px 0 12px;border-bottom:1px solid hsl(var(--border))}
+.rf-rtabs [role=tab]{height:32px;padding:0 12px;border-radius:9px;font-size:13.5px;font-weight:650;color:hsl(var(--muted-foreground))}
+.rf-rtabs [role=tab][aria-selected=true]{background:hsl(var(--muted));color:hsl(var(--foreground))}
+.rf-right-empty{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:28px 24px;color:hsl(var(--muted-foreground));font-size:14px;line-height:1.7}
+.rf-right-empty b{display:block;color:hsl(var(--foreground));font-size:16px;margin-bottom:4px}
+.rf-right-empty kbd{background:hsl(var(--muted));border-radius:5px;padding:1px 5px;font-size:12px;font-weight:650}
