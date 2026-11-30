@@ -2,7 +2,7 @@
 // A citation from the source pane is "> quote" lines ending in "> — [label](#open=…)"; the writer's own point is
 // the paragraph just above that quote. A link inside a sentence is its own paragraph's citation.
 // ReFind only knows that this paragraph cites this source, not whether the sentence is still true.
-import { findEvidence } from "./evidence.ts";
+import { findAllEvidence } from "./evidence.ts";
 
 export interface CitingParagraph {
   /** 1-based line to open the memo at: the start of the writer's paragraph (or of the quote if there is none) */
@@ -25,7 +25,7 @@ export function citingParagraphs(body: string, itemId: string): CitingParagraph[
   if (!body.includes("open=")) return [];
   const lines = body.split(/\r\n|\r|\n/);
   const out: CitingParagraph[] = [];
-  for (const e of findEvidence(body)) {
+  for (const e of findAllEvidence(body)) {
     if (e.itemId !== itemId) continue;
     const at = e.line - 1;
     if (isQuote(lines[at] ?? "")) {

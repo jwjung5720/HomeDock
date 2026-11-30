@@ -77,11 +77,71 @@ export function evidenceMarkdown(p: { itemId: string; title: string; revision: s
 const MD_LINK = /\[([^\]\n]{0,300})\]\(([^)\s]{1,4000})\)/g;
 const BARE = /(^|[\s<])((?:https?:\/\/[^\s<>()]+)?#open=[^\s<>()]+)/g;
 
-/**
- * Evidence links in a note body: Markdown links and bare addresses whose fragment is a place.
- * A full URL counts only when its origin is `origin` (this ReFind); links to anything else are ignored.
- */
-export function findEvidence(body: string, origin?: string): Evidence[] {
+/** Replace fenced and inline code with spaces of the same length (keeping line breaks) so code examples are never treated as citations. */
+function maskCode(body: string): string {
+  const out = body.split("");
+  let i = 0;
+  let fenceChar = "";
+  let fenceLen = 0;
+  while (i < body.length) {
+    const lineStart = i;
+    let lineEnd = body.indexOf("\n", i);
+    if (lineEnd < 0) lineEnd = body.length;
+    const rawLine = body.slice(lineStart, lineEnd);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (fenceChar) {
+      for (let k = lineStart; k < lineEnd; k++) if (out[k] !== "\r") out[k] = " ";
+      const close = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
+      if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+    } else {
+      const open = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+      if (open && !(open[1][0] === "`" && line.slice(open[0].length).includes("`"))) {
+        fenceChar = open[1][0];
+        fenceLen = open[1].length;
+        for (let k = lineStart; k < lineEnd; k++) if (out[k] !== "\r") out[k] = " ";
+      } else {
+        // mask inline code spans within this line
+        let j = lineStart;
+        while (j < lineEnd) {
+          if (body[j] === "`") {
+            let ticks = 0;
+            while (j + ticks < lineEnd && body[j + ticks] === "`") ticks++;
+            const delim = "`".repeat(ticks);
+            let closeAt = -1;
+            let search = j + ticks;
+            while (search < lineEnd) {
+              const found = body.indexOf(delim, search);
+              if (found < 0 || found >= lineEnd) break;
+              const beforeOk = found === 0 || body[found - 1] !== "`";
+              const afterOk = found + ticks >= lineEnd || body[found + ticks] !== "`";
+              if (beforeOk && afterOk) {
+                closeAt = found + ticks;
+                break;
+              }
+              search = found + 1;
+            }
+            if (closeAt > 0) {
+              for (let k = j; k < closeAt; k++) if (out[k] !== "\r") out[k] = " ";
+              j = closeAt;
+              continue;
+            }
+            j += ticks;
+            continue;
+          }
+          j++;
+        }
+      }
+    }
+    i = lineEnd + 1;
+  }
+  return out.join("");
+}
+
+function scanEvidence(body: string, origin: string | undefined, unique: boolean): Evidence[] {
+  const masked = maskCode(body);
   const out: Evidence[] = [];
   const seen = new Set<string>();
   const lineAt = (i: number) => body.slice(0, i).split(/\r\n|\r|\n/).length;
@@ -100,18 +160,31 @@ export function findEvidence(body: string, origin?: string): Evidence[] {
       if (u.origin !== origin || (u.pathname !== "/" && u.pathname !== "")) return;
     }
     const ref = parseEvidenceHash(href.slice(hashAt));
-    if (!ref || seen.has(href)) return;
-    seen.add(href);
+    if (!ref || (unique && seen.has(href))) return;
+    if (unique) seen.add(href);
     out.push({ ...ref, label: label || (ref.quote ? cut(oneLine(ref.quote), 80) : "원문 위치"), line: lineAt(index), href });
   };
-  for (const m of body.matchAll(MD_LINK)) add(m[2], m[1].trim(), m.index!);
-  for (const m of body.matchAll(BARE)) {
+  for (const m of masked.matchAll(MD_LINK)) add(m[2], m[1].trim(), m.index!);
+  for (const m of masked.matchAll(BARE)) {
     // skip the href of a Markdown link (already taken above)
     const at = m.index! + m[1].length;
-    if (body[at - 1] === "(" || body.slice(Math.max(0, at - 2), at) === "](") continue;
+    if (masked[at - 1] === "(" || masked.slice(Math.max(0, at - 2), at) === "](") continue;
     add(m[2], "", at);
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * Evidence links in a note body (deduplicated by href, ignoring code blocks and inline code).
+ * A full URL counts only when its origin is `origin` (this ReFind); links to anything else are ignored.
+ */
+export function findEvidence(body: string, origin?: string): Evidence[] {
+  return scanEvidence(body, origin, true);
+}
+
+/** Every occurrence of an evidence link in a note body (including repeated hrefs across paragraphs, ignoring code). */
+export function findAllEvidence(body: string, origin?: string): Evidence[] {
+  return scanEvidence(body, origin, false);
 }
 
 export type EvidenceCheck =

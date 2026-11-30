@@ -29,4 +29,25 @@ describe("citingParagraphs", () => {
     const body = `첫 문단\n\n이 주장은 [강의 3쪽](${href})에 나온다.\n이어지는 줄\n\n끝`;
     expect(citingParagraphs(body, "src1")).toMatchObject([{ line: 3, context: "이 주장은 강의 3쪽에 나온다. 이어지는 줄", quote: "근거" }]);
   });
+  it("keeps both paragraphs when the same href is cited twice and ignores code examples (B1)", () => {
+    const href = cite("src1", 3, "근거").split("](")[1].slice(0, -1);
+    const body = [
+      `첫 번째 문단 [강의 3쪽](${href})`,
+      "",
+      `인라인 예시 \`[코드](${href})\``,
+      "",
+      `두 번째 문단 [강의 3쪽](${href})`,
+      "",
+      "```md",
+      `[펜스 예시](${href})`,
+      "```",
+    ].join("\n");
+    const r = citingParagraphs(body, "src1");
+    expect(r.map((c) => [c.line, c.context])).toEqual([
+      [1, "첫 번째 문단 강의 3쪽"],
+      [5, "두 번째 문단 강의 3쪽"],
+    ]);
+    const onlyCode = `\`[인라인](${href})\`\n\n\`\`\`\n[펜스](${href})\n\`\`\``;
+    expect(citingParagraphs(onlyCode, "src1")).toEqual([]);
+  });
 });
