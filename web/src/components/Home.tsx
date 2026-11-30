@@ -156,7 +156,7 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
   );
 }
 
-function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => void }) {
+export function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => void }) {
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [err, setErr] = useState("");
   const [title, setTitle] = useState("");

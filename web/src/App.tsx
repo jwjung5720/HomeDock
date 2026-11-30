@@ -7,7 +7,7 @@ import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
 import Notes, { focusNewNote, NoteHits, showNoteLine, SidebarNotes } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
-import DeskDraft from "./components/DeskDraft";
+import HomeHub from "./components/HomeHub";
 import Toaster from "./components/Toast";
 import { Resizer, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import Sidebar, { BottomBar } from "./components/Sidebar";
@@ -856,7 +856,7 @@ export default function App() {
               <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <DeskDraft onNew={newNote} creating={creating} search={()=>setSearching(true)}/>
+            <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>
           ) : view === "activity" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
           ) : (
