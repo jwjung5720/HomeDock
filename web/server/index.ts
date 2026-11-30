@@ -556,12 +556,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const day = u.searchParams.get("day") || "";
     if (!DATE_RE.test(day)) throw new UserError("day 날짜가 필요해요");
     const start = new Date(day + "T00:00"), end = new Date(start.getTime() + 86_400_000);
-    const inDay = (iso: string) => { const t = Date.parse(iso); return t >= start.getTime() && t < end.getTime(); };
-    const written = noteStore.list({ limit: 2000 })
-      .filter((n) => inDay(n.createdAt) || inDay(n.updatedAt))
+    const startIso = start.toISOString(), endIso = end.toISOString();
+    const inDay = (iso: string) => iso >= startIso && iso < endIso;
+    const written = noteStore.between(startIso, endIso)
       .map((n) => ({ id: n.id, title: n.title, snippet: n.snippet?.text ?? "", created: inDay(n.createdAt), updatedAt: n.updatedAt }));
     // every memo of that day (the page folds a long day; nothing is cut silently)
-    return send(res, 200, { notes: written, opened: store.openedBetween(start.toISOString(), end.toISOString()) });
+    return send(res, 200, { notes: written, opened: store.openedBetween(startIso, endIso) });
   }
   if (p === "/api/todos/upcoming") {
     const after = u.searchParams.get("after") || "";

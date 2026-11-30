@@ -4,6 +4,7 @@
 // revised, and the link is checked against the new text. No .env.local, NAS, real Karakeep or credentials are used.
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,6 +156,35 @@ describe("ReFind server with notes", () => {
     expect(a.items).toHaveLength(50);
     expect(a.evidence).toHaveLength(8);
     expect(a.more).toBe(true);
+  });
+
+  it("day-activity returns an old day's memo even with 501+ newer memos and respects midnight boundaries (C7)", async () => {
+    const oldNote = (await call("POST", "/api/notes", { title: "아주 오래된 날 메모", body: "1월 15일 자정 직후" })).body;
+    const prevEnd = (await call("POST", "/api/notes", { title: "전날 23:59:59 메모", body: "경계 직전" })).body;
+    const nextStart = (await call("POST", "/api/notes", { title: "다음날 00:00:00 메모", body: "경계 직후" })).body;
+    const db = new DatabaseSync(join(dataDir, "notes.db"));
+    const dayStart = new Date("2026-01-15T00:00").getTime();
+    const setTime = db.prepare("UPDATE notes SET created_at = ?, updated_at = ? WHERE id = ?");
+    const iso = (ms: number) => new Date(ms).toISOString();
+    setTime.run(iso(dayStart), iso(dayStart), oldNote.id);
+    setTime.run(iso(dayStart - 1), iso(dayStart - 1), prevEnd.id);
+    setTime.run(iso(dayStart + 86_400_000), iso(dayStart + 86_400_000), nextStart.id);
+    // insert 505 newer notes directly so total exceeds the 500-row list() cap
+    const ins = db.prepare("INSERT INTO notes (id, title, body, project, created_at, updated_at, version, revision) VALUES (?, ?, ?, NULL, ?, ?, 1, ?)");
+    const nowIso = new Date().toISOString();
+    db.exec("BEGIN");
+    for (let i = 0; i < 505; i++) {
+      const id = "nc7" + i.toString(16).padStart(18, "0");
+      ins.run(id, `대량 메모 ${i}`, `내용 ${i}`, nowIso, nowIso, "rev" + i);
+    }
+    db.exec("COMMIT");
+    db.close();
+
+    const got = await call("GET", "/api/day-activity?day=2026-01-15");
+    expect(got.status).toBe(200);
+    expect(got.body.notes.map((n: any) => n.id)).toEqual([oldNote.id]);
+    expect((await call("GET", "/api/day-activity?day=2026-01-14")).body.notes.map((n: any) => n.id)).toEqual([prevEnd.id]);
+    expect((await call("GET", "/api/day-activity?day=2026-01-16")).body.notes.map((n: any) => n.id)).toEqual([nextStart.id]);
   });
 
   it("writes only to its temporary data folder and never prints note text", () => {

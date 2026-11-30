@@ -309,6 +309,22 @@ export class NoteStore {
     return out.slice(0, limit).map(({ score: _s, ...x }) => x);
   }
 
+  /** Notes created or updated in [startIso, endIso), filtered in SQL without the 500-row list cap (C7). */
+  between(startIso: string, endIso: string): NoteSummary[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM notes WHERE deleted_at IS NULL AND ((created_at >= ? AND created_at < ?) OR (updated_at >= ? AND updated_at < ?)) ORDER BY updated_at DESC, id",
+      )
+      .all(startIso, endIso, startIso, endIso) as unknown as Row[];
+    return rows.map((r) => {
+      const lines = splitLines(r.body);
+      const i = lines.findIndex((l) => l.trim());
+      const snip = i >= 0 ? { line: i + 1, text: snippet(lines[i], 0) } : null;
+      const n = toNote(r);
+      return { id: n.id, title: n.title, project: n.project, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp };
+    });
+  }
+
   // ---- MCP: search and read (notes that pass the secret filter only)
 
   private readable(id: unknown): Note {
