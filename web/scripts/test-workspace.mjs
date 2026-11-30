@@ -153,6 +153,17 @@ try{
         await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
         await p.keyboard.press("Alt+ArrowDown");assert.equal(await ed.inputValue(),"둘째 줄\n첫 줄");
         await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
+        // "/" picks a format from the keyboard (narrowed by what follows, ↓ and Enter), "@" links a memo with Enter
+        await p.keyboard.press("Control+End");await p.keyboard.type("\n/할");await p.keyboard.press("Enter");
+        assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄\n- [ ] ");
+        await p.keyboard.type("x");await p.keyboard.press("Enter");await p.keyboard.press("Enter"); // the list continues, then an empty item ends it
+        await p.keyboard.type("/");await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
+        assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ then Enter picks the second format (목록)");
+        await p.keyboard.press("Backspace");await p.keyboard.press("Backspace");await p.keyboard.type(" @");
+        const linkBox=p.getByRole("textbox",{name:"연결할 메모 검색"});await linkBox.waitFor();
+        await linkBox.locator("xpath=..").getByRole("button").first().waitFor();await linkBox.press("Enter");
+        assert.match(await ed.inputValue(),/^첫 줄\n둘째 줄\n- \[ \] x\n \[[^\]]+\]\(#view=notes&note=n[0-9a-f]{20}\)$/);
+        await ed.fill("첫 줄\n둘째 줄");
         await p.waitForTimeout(1200);}
         for(const [label,ext,want] of [["텍스트 파일(.txt)로 저장","txt","내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n"],["Markdown(.md)으로 저장","md","# 내보낼 메모: 1차/초안\n\n첫 줄\n둘째 줄\n"]]){
           // the remote test Chrome reports every download as "download", so read the link the app builds instead
@@ -323,16 +334,23 @@ try{
           assert.equal(await quick.inputValue(),firstLine+"\n다음 줄은 그대로");
           await quick.press("Control+Home");await quick.press("End"); // back to the end of the first line
         }
-        await cite.dblclick(); // a double click still makes one memo
+        let lead=firstLine;
+        if(width===1280){ // the memo is slow to be made: what is typed on the desk meanwhile is kept
+          let release;const held=new Promise(r=>release=r);
+          await p.route("**/api/notes",async r=>{if(r.request().method()!=="POST")return r.fallback();await held;return r.fallback();});
+          await cite.click();await quick.press("End");await quick.pressSequentially(" + 마지막 메모");lead=firstLine+" + 마지막 메모";
+          assert(await cite.isDisabled(),"the button can be pressed twice while waiting");
+          release();await p.unroute("**/api/notes");
+        } else await cite.dblclick(); // a double click still makes one memo
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("note"));
         const newId=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
         await p.waitForFunction(async id=>{const n=await fetch("/api/notes/"+id).then(r=>r.json());return n.body.includes("#open=")},newId);
         const made=await fetch(url+"/api/notes/"+newId).then(r=>r.json());
         assert.equal(await count(),n0+1,"one memo");assert.equal(made.title,"데스크에서 시작한 아주 긴 한국어 제목의 강의 정리 메모");
-        assert(made.body.startsWith(firstLine+"\n\n> "),"quote not after the caret's line: "+made.body.slice(0,120));
+        assert(made.body.startsWith(lead+"\n\n> "),"quote not after the caret's line: "+made.body.slice(0,120));
         assert(made.body.endsWith("\n\n다음 줄은 그대로"),"next line changed");assert.equal(made.body.match(/#open=/g).length,1);
-        await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,firstLine.length);
+        await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,lead.length);
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
         // the desk tab became the memo's tab
         await p.getByRole("tab",{name:/데스크에서 시작한/}).waitFor();assert.equal(await p.getByRole("tab",{name:"작성 데스크"}).count(),0);
@@ -340,7 +358,7 @@ try{
         // the source lists the paragraphs that cite it; one opens its memo beside the source with the paragraph selected
         const cited=p.getByRole("region",{name:"이 자료를 인용한 메모"});await cited.getByRole("button",{name:/이 자료를 인용한 문단/}).click();
         await cited.getByRole("button").filter({hasText:firstLine}).click();
-        await p.waitForFunction(n=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionStart===0&&e.selectionEnd===n},firstLine.length);
+        await p.waitForFunction(n=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionStart===0&&e.selectionEnd===n},lead.length);
         await cited.getByRole("button").filter({hasText:"함께 살펴본다"}).first().click(); // the memo written earlier in this run
         await p.waitForFunction(i=>new URLSearchParams(location.hash.slice(1)).get("note")===i,id);
         await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});

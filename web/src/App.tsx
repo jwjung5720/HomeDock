@@ -27,6 +27,7 @@ import JobsPopup from "./components/JobsPopup.tsx";
 import ResultCard, { ItemTable, ResultRow } from "./components/ResultCard.tsx";
 import { applyTheme, KIND, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
 import SearchWorkspace from "./components/SearchWorkspace.tsx";
+import DocHits from "./components/DocHits.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
 const views = ["home", "all", "folders", "projects", "notes", "calendar", "map", "activity"] as const;
@@ -385,11 +386,14 @@ export default function App() {
   // "작성 중인 메모에 인용" from the source beside the desk: the draft becomes a memo only now (a visit that only
   // searched leaves nothing behind), the quote goes after the line the caret was on, and writing goes on in that memo
   const citeFromDesk = useCallback(async (md: string) => {
+    const first = deskDraft();
+    const n = await notesApi.create({ title: first.title, body: first.body });
+    // the desk stays editable while the memo is made: what was typed meanwhile goes into the memo too
     const d = deskDraft();
-    const n = await notesApi.create({ title: d.title, body: d.body });
     clearDeskDraft();
     const s = syncs.get(n.id);
     s.seed(n);
+    if (d.title !== first.title || d.body !== first.body) s.edit({ title: d.title, body: d.body });
     s.rememberCursor(d.caret);
     await s.append(md, true);
     focusNewNote(n.id);
@@ -630,7 +634,10 @@ export default function App() {
     const replacing=replaceFrom.current;
     setTabs(prev => {
       const old=prev.find(t=>t.key===tabKey);
-      if (!old && replacing && replacing!==tabKey && prev.some(t=>t.key===replacing)) {
+      // on a phone (no Ctrl-click for a new tab) a memo being written is only replaced by another memo: going to a
+      // folder or a search from the drawer opens beside it, so the memo is still one tap away
+      const keepsMemo = innerWidth < 768 && replacing?.startsWith("note:") && !tabKey.startsWith("note:");
+      if (!old && replacing && !keepsMemo && replacing!==tabKey && prev.some(t=>t.key===replacing)) {
         historyByTab.current.delete(replacing);
         return prev.map(t=>t.key===replacing?row:t);
       }
@@ -800,7 +807,7 @@ export default function App() {
               head={
                 <>
                   {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
-                  {filters}<NoteHits q={q} onOpen={openNote} />
+                  {filters}<NoteHits q={q} onOpen={openNote} /><DocHits q={q} onOpen={(d) => { setProjectDoc({ ...d, at: Date.now() }); navigate("projects"); }} />
                 </>
               }
             />
@@ -854,6 +861,12 @@ export default function App() {
                     “{q}”와 맞는 원본이 없어요.
                     <br />
                     다른 단어로 찾거나{kind ? " 종류 필터를 풀어 보세요" : " 띄어쓰기를 바꿔 보세요"}.
+                  </>
+                ) : health && !health.karakeep ? (
+                  <>
+                    자료 수집함(Karakeep)에 연결할 수 없어 웹·업로드 자료를 보여 줄 수 없어요.
+                    <br />
+                    NAS 파일은 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.
                   </>
                 ) : (
                   <>
@@ -933,7 +946,9 @@ export default function App() {
           activeNoteId={view === "notes" ? noteId : null}
           deskCite={view === "home" ? citeFromDesk : undefined}
           onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
-          q={hint?.query ?? hl}
+          // a citation whose place could not be confirmed paints nothing (not the last search's words either):
+          // the notice says so, and what it says must be what the page shows
+          q={notice && notice.itemId === open && notice.tone === "warn" && !notice.place ? "" : hint?.query ?? hl}
           place={place}
           hint={hint}
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}

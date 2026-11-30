@@ -12,7 +12,7 @@ import { KarakeepError, kk, kkJson, toDetail, toItem, type KK } from "./karakeep
 import { backfill, scanItem } from "./scan.ts";
 import { findTodos } from "./dates.ts";
 import { aiFromEnv } from "./ai.ts";
-import { ask } from "./ask.ts";
+import { ask, matches, plan } from "./ask.ts";
 import { hitAt, resolveMark } from "../shared/locate.ts";
 import { buildMap, SIMILAR_CHARS, type Doc } from "./mapdata.ts";
 import { dayItems } from "./dayitems.ts";
@@ -339,7 +339,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   let m: RegExpMatchArray | null = null;
   if (p === "/api/items" && req.method === "GET") {
     // the list stays a plain array (older pages read it so); "x-refind-more" says the search found more than it shows
-    const r = await searchItems((u.searchParams.get("q") || "").trim());
+    // a query is matched the way "모든 결과" matches it (words dropped one by one when the whole phrase finds
+    // nothing), so Ctrl K and the full results never disagree on the same words
+    const q = (u.searchParams.get("q") || "").trim();
+    const r = q ? await matches(plan(q), async (s) => { const f = await searchItems(s); return Object.assign(f.items, { more: f.more }); }) : await searchItems("");
     if (r.more) res.setHeader("x-refind-more", "1");
     return send(res, 200, r.items);
   }
@@ -544,10 +547,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!DATE_RE.test(day)) throw new UserError("day 날짜가 필요해요");
     const start = new Date(day + "T00:00"), end = new Date(start.getTime() + 86_400_000);
     const inDay = (iso: string) => { const t = Date.parse(iso); return t >= start.getTime() && t < end.getTime(); };
-    const written = noteStore.list({ limit: 500 })
+    const written = noteStore.list({ limit: 2000 })
       .filter((n) => inDay(n.createdAt) || inDay(n.updatedAt))
       .map((n) => ({ id: n.id, title: n.title, snippet: n.snippet?.text ?? "", created: inDay(n.createdAt), updatedAt: n.updatedAt }));
-    return send(res, 200, { notes: written.slice(0, 30), opened: store.openedBetween(start.toISOString(), end.toISOString()) });
+    // every memo of that day (the page folds a long day; nothing is cut silently)
+    return send(res, 200, { notes: written, opened: store.openedBetween(start.toISOString(), end.toISOString()) });
   }
   if (p === "/api/todos/upcoming") {
     const after = u.searchParams.get("after") || "";

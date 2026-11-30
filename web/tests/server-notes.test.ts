@@ -107,6 +107,8 @@ describe("ReFind server with notes", () => {
     expect((await call("GET", "/")).body).toContain("<title>ReFind</title>");
     expect((await call("GET", "/api/health")).body).toMatchObject({ karakeep: true });
     expect((await call("GET", "/api/items?q=")).body.map((i: any) => i.id)).toEqual(["bk_e2e_1"]);
+    // words that are in the text but not side by side: Ctrl K finds it the way the full results do
+    expect((await call("GET", "/api/items?q=" + encodeURIComponent("롤백 마이그레이션"))).body.map((i: any) => i.id)).toEqual(["bk_e2e_1"]);
     expect((await call("GET", "/api/projects")).body).toMatchObject({ configured: false });
     expect((await call("GET", "/api/notes")).body).toEqual({ notes: [] });
     const n = await call("POST", "/api/notes", { title: "배포 메모" });
