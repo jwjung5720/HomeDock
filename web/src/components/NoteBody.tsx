@@ -1,3 +1,4 @@
+import { taskShortcut } from "../../shared/taskShortcut.ts";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { notesApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
@@ -11,9 +12,9 @@ const formats = [
   ["제목", "## "], ["목록", "- "], ["할 일", "- [ ] "], ["인용", "> "], ["코드", "```"],
 ] as const;
 /** a line's Markdown mark: indent, then heading, quote, task, bullet or number */
-const LINE_MARK = /^(\s*)(#{1,6} |> ?|[-*+] \[[ xX]\] |[-*+] |\d+[.)] )/;
+const LINE_MARK = /^(\s*)(#{1,6} |> ?|[-*+] \[[ xX]\] |\[[ xX]\] |[-*+] |\d+[.)] )/;
 const sameMark = (mark: string, prefix: string) =>
-  mark === prefix || (/^[-*+] \[[ xX]\] $/.test(mark) && prefix === "- [ ] ") || (/^[-*+] $/.test(mark) && prefix === "- ") || (mark.trim() === ">" && prefix === "> ");
+  mark === prefix || (/^(?:[-*+] )?\[[ xX]\] $/.test(mark) && prefix === "- [ ] ") || (/^[-*+] $/.test(mark) && prefix === "- ") || (mark.trim() === ">" && prefix === "> ");
 const btn = "min-h-9 rounded-md px-2.5 text-sm hover:bg-accent focus-visible:outline-primary";
 
 export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOpenEvidence }: {
@@ -211,7 +212,12 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     {uploading > 0 && <p role="status">캡처를 저장하고 있어요…</p>}
     {error && <p role="alert" className="text-sm text-bad">{error}</p>}
     <textarea hidden={preview} ref={input} value={body} onSelect={e => sync.rememberCursor(e.currentTarget.selectionEnd)} onBlur={e => sync.rememberCursor(e.currentTarget.selectionEnd)}
-      onChange={e => { sync.edit({body:e.target.value}); const before = e.target.value.slice(0,e.target.selectionEnd); if (/(?:^|\s)@$/.test(before)) {
+      onChange={e => {
+        // "[] " or "[ ] " typed at the start of a line becomes a task (- [ ] ), as in Notion
+        const el = e.target;
+        const task = (e.nativeEvent as InputEvent).inputType === "insertText" ? taskShortcut(el.value, el.selectionEnd) : null;
+        if (task) { sync.edit({body: task.value}); sync.rememberCursor(task.caret); requestAnimationFrame(() => el.setSelectionRange(task.caret, task.caret)); return; }
+        sync.edit({body:e.target.value}); const before = e.target.value.slice(0,e.target.selectionEnd); if (/(?:^|\s)@$/.test(before)) {
           noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setPick(0); setMenu("notes");
         } else { const m = before.match(/(?:^|\n)\/([^\s/]*)$/); setSlash(m ? m[1] : null); setPick(0); setMenu(m ? "format" : null); } }}
       onPaste={e => {const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/")); if (images.length) {e.preventDefault(); void pasteImages(images,e.currentTarget.selectionEnd);}}}

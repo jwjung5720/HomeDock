@@ -167,6 +167,7 @@ try{
         assert.equal(await ed.inputValue(),"- 과제 쓰기");
         await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
         assert.equal(await ed.inputValue(),"- [ ] 과제 쓰기","another mark replaces it");
+        await ed.fill("");await p.keyboard.type("[] 장보기");assert.equal(await ed.inputValue(),"- [ ] 장보기","[] at a line start becomes a task");
         await ed.fill("첫 줄\n둘째 줄\n- [ ] x\n");await p.keyboard.press("Control+End");await p.keyboard.type(" @");
         const linkBox=p.getByRole("textbox",{name:"연결할 메모 검색"});await linkBox.waitFor();
         await linkBox.locator("xpath=..").getByRole("button").first().waitFor();await linkBox.press("Enter");

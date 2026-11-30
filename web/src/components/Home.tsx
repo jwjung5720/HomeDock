@@ -1,3 +1,4 @@
+import { taskShortcut } from "../../shared/taskShortcut.ts";
 import { Check, FileText, Globe, Image as ImageIcon, Loader2, NotebookPen, NotebookText, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { OpenedItem, Todo } from "../../shared/types.ts";
@@ -116,7 +117,14 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
         placeholder="떠오른 것을 바로 적어 두세요"
         value={draft}
         disabled={creating}
-        onChange={(e) => { edit(e.target.value); deskCaret = e.target.selectionStart; }}
+        onChange={(e) => {
+          // "[] " at a line start becomes a task (- [ ] ), as in Notion and in the memo editor
+          const el = e.target;
+          const task = (e.nativeEvent as InputEvent).inputType === "insertText" ? taskShortcut(el.value, el.selectionEnd) : null;
+          edit(task ? task.value : el.value);
+          deskCaret = task ? task.caret : el.selectionStart;
+          if (task) requestAnimationFrame(() => el.setSelectionRange(task.caret, task.caret));
+        }}
         onSelect={(e) => (deskCaret = e.currentTarget.selectionStart)}
         onBlur={(e) => (deskCaret = e.currentTarget.selectionStart)}
         onKeyDown={(e) => {
