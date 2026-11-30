@@ -71,11 +71,12 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           livePreview((href, e) => live.current.onLink(href, e)),
           editorTheme,
           EditorView.updateListener.of((u) => {
-            if (u.docChanged && !u.transactions.some((t) => t.annotation(external))) {
+            const isExternal = u.transactions.some((t) => t.annotation(external));
+            if (u.docChanged && !isExternal) {
               sync.edit({ body: u.state.doc.toString() });
               if (u.transactions.some((t) => t.isUserEvent("input.type") || t.isUserEvent("input.paste") || t.isUserEvent("delete"))) live.current.onInput(u.view);
             }
-            if (u.selectionSet || u.docChanged || (u.focusChanged && !u.view.hasFocus)) sync.rememberCursor(u.state.selection.main.head);
+            if (!isExternal && (u.selectionSet || u.docChanged || (u.focusChanged && !u.view.hasFocus))) sync.rememberCursor(u.state.selection.main.head);
           }),
         ],
       }),
@@ -100,8 +101,10 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     if (!view) return;
     const now = view.state.doc.toString();
     if (now === body) return;
-    view.dispatch({ changes: diffChange(now, body), annotations: [external.of(true), Transaction.addToHistory.of(false)] });
-  }, [body, input]);
+    const target = sync.cursor !== null ? Math.min(sync.cursor, body.length) : null;
+    const selection = target !== null && target !== view.state.selection.main.head ? { anchor: target } : undefined;
+    view.dispatch({ changes: diffChange(now, body), selection, annotations: [external.of(true), Transaction.addToHistory.of(false)] });
+  }, [body, input, sync]);
   // after a quote is added from the source beside the note, go back to the sentence being written
   useEffect(() => {
     const back = (e: Event) => {

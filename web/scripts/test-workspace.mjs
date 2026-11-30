@@ -457,6 +457,25 @@ try{
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
         assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("open"),pdf.id);
         await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
+        // B3: quoting into an open empty memo places caret below the quote, without "> " shown on line 1
+        if(width===1280){
+          const emptyNote=await fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"B3 빈 메모",body:""})}).then(r=>r.json());
+          await p.goto(url+"/#view=notes&note="+emptyNote.id);
+          const emptyEd=p.getByRole("textbox",{name:"본문 (Markdown)"});await emptyEd.waitFor();
+          await emptyEd.click();
+          await p.keyboard.press("Control+k");const b3q=p.getByRole("textbox",{name:"검색",exact:true});
+          await b3q.fill(pdf.title.split(/[_ .]/)[0]);await p.locator(`[data-source-id="${pdf.id}"]`).click();
+          const b3Put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+emptyNote.id)&&r.ok());
+          await p.getByRole("button",{name:"이 메모에 인용"}).click();await b3Put;
+          await p.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===document.activeElement.value.length&&document.activeElement.value.length>0);
+          const firstLineVisible=await emptyEd.locator(".cm-line").first().innerText();
+          assert(!firstLineVisible.startsWith("> "),"B3 quote mark '> ' visible on first line: "+JSON.stringify(firstLineVisible));
+          const b3TypePut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+emptyNote.id)&&r.ok());
+          await p.keyboard.type("인용 아래 이어쓰기");await b3TypePut;
+          const b3Saved=(await fetch(url+"/api/notes/"+emptyNote.id).then(r=>r.json())).body;
+          assert(b3Saved.endsWith("\n인용 아래 이어쓰기"),"B3 typing did not land below the quote: "+JSON.stringify(b3Saved));
+          await fetch(url+"/api/notes/"+emptyNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
+        }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
       assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));

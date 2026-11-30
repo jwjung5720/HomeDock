@@ -225,16 +225,19 @@ export class NoteSync {
     if (status !== "conflict") this.schedule(this.deps.delay);
   }
 
+  private get cursorKey() {
+    return this.deps.tab.id ? `refind-note-cursor:${this.id}:${this.deps.tab.id}` : `refind-note-cursor:${this.id}`;
+  }
   get cursor(): number | null {
     try {
-      const raw = this.deps.drafts?.getItem("refind-note-cursor:" + this.id);
+      const raw = this.deps.drafts?.getItem(this.cursorKey);
       return raw && /^\d+$/.test(raw) ? Number(raw) : this.lastCursor;
     } catch { return this.lastCursor; }
   }
   private lastCursor: number | null = null;
   rememberCursor(at: number) {
     this.lastCursor = at;
-    try { this.deps.drafts?.setItem("refind-note-cursor:" + this.id, String(at)); } catch { /* storage unavailable */ }
+    try { this.deps.drafts?.setItem(this.cursorKey, String(at)); } catch { /* storage unavailable */ }
   }
 
   /** Synchronously insert Markdown into the already-loaded draft (used by append and desk handoff). */

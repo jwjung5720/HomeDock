@@ -648,6 +648,17 @@ describe("save queue (NoteSync)", () => {
     expect(s.state.draft!.body).toBe("지금 치는 글");
   });
 
+  it("keeps remembered cursor separate per browser tab", async () => {
+    const n = (await call("POST", "/api/notes", { body: "첫 줄\n둘째 줄" })).body as Note;
+    const drafts = memory();
+    const a = new NoteSync(n.id, { api: httpApi, drafts, tab: { id: "tabcur01", alive: () => true } });
+    const b = new NoteSync(n.id, { api: httpApi, drafts, tab: { id: "tabcur02", alive: () => true } });
+    a.rememberCursor(2);
+    b.rememberCursor(6);
+    expect(a.cursor).toBe(2);
+    expect(b.cursor).toBe(6);
+  });
+
   it("inserts evidence at the remembered cursor without dropping either side", async () => {
     const n = (await call("POST", "/api/notes", {body: "위아래"})).body as Note;
     const drafts = memory();
