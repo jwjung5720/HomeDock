@@ -157,6 +157,17 @@ export default function App() {
     document.addEventListener("focusin", seen);
     return () => document.removeEventListener("focusin", seen);
   }, []);
+  // the search window is modal: focus that wanders out (an editor taking it back a moment after Ctrl K) returns
+  // to the search box, so what is typed next is a search, not text in the memo underneath
+  useEffect(() => {
+    if (!searching) return;
+    const keep = (e: FocusEvent) => {
+      const box = document.querySelector('[role=dialog][aria-label="검색"]');
+      if (box && e.target instanceof Node && !box.contains(e.target)) qRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", keep, true);
+    return () => document.removeEventListener("focusin", keep, true);
+  }, [searching]);
   const wasSearching = useRef(false);
   useEffect(() => {
     if (wasSearching.current && !searching) {
@@ -373,7 +384,7 @@ export default function App() {
     if (creating) return false;
     setCreating(true);
     try {
-      const n = await notesApi.create({ body, title: title.trim() });
+      const n = await notesApi.create({ body, title: title.trim() || suggestTitle(body) }); // no title: its first line, not "제목 없음"
       syncs.get(n.id).seed(n);
       focusNewNote(n.id);
       openNote(n.id);
@@ -809,6 +820,7 @@ export default function App() {
               onFullMap={() => { closeDetail(); if (!mapFocus && shown[0]) setMapFocus(shown[0].id); setView("map"); }}
               onEditSearch={() => setSearching(true)}
               memos={memoHits}
+              openId={open}
               head={
                 <>
                   {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}

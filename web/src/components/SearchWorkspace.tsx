@@ -35,6 +35,8 @@ type Props = {
   head?: React.ReactNode;
   /** memos that match (listed in the head), counted beside the documents */
   memos?: number;
+  /** the original open beside this view (its own panel already shows it: no sheet repeating it) */
+  openId?: string | null;
 };
 
 /**
@@ -192,7 +194,7 @@ export default function SearchWorkspace(p: Props) {
       </div>
     );
 
-  return <div ref={setBox} className="h-full min-h-0"><Narrow header={header} results={results} mapPane={mapPane} inspector={inspector} sel={sel} setSel={setSel} onFullMap={p.onFullMap} /></div>;
+  return <div ref={setBox} className="h-full min-h-0"><Narrow header={header} results={results} mapPane={mapPane} inspector={sel && sel === p.openId ? null : inspector} sel={sel} setSel={setSel} onFullMap={p.onFullMap} /></div>;
 }
 
 /** Phones and narrow windows: a list / map switch, and the selection as a sheet over the bottom. */
@@ -305,7 +307,7 @@ function Inspector({ id, item, node, map, links, nodes, evidence, onOpen, onPick
       </p>
       <h2 className="mt-1.5 break-words text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h2>
       <button onClick={() => onOpen(id, hint)} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-90">
-        {isNote ? "메모 열기" : at ? `원문 ${at} 열기` : "원문 열기"}<ArrowUpRight className="h-4 w-4" />
+        {isNote ? "메모 열기" : at ? `원문 열기 · ${at}` : "원문 열기"}<ArrowUpRight className="h-4 w-4" />
       </button>
 
       {(excerpt || passage) && (

@@ -34,6 +34,8 @@ try{
     const context=await browser.newContext({viewport:{width,height},locale:"ko-KR",timezoneId:"Asia/Seoul"});
     try{
       let p=await context.newPage(),p2,problems=[];
+      await p.addInitScript(()=>{window.__trail=[];const t0=performance.now();const L=s=>window.__trail.push(Math.round(performance.now()-t0)+" "+s);
+        document.addEventListener("focusin",e=>L("focus "+(e.target.getAttribute?.("aria-label")||e.target.tagName)),true);addEventListener("hashchange",()=>L("hashchange "+location.hash.slice(0,60)));addEventListener("popstate",()=>L("popstate"));}); // printed if the search step fails
       p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
       p.on("console",m=>{if(m.type()==="error"&&!/ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())}); // the offline step expects failed loads
       await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
@@ -68,7 +70,7 @@ try{
       const caret=await editor.evaluate(el=>el.selectionStart);assert.equal(body.slice(0,caret).split("\n").length,3);
       await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
       await query.fill(pdf.title.split(/[_ .]/)[0]);
-      const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor().catch(async e=>{await p.screenshot({path:join(shots,"search-failed.png")});console.error("search row missing; query:",await query.inputValue(),(await p.locator("body").innerText()).slice(0,1500));throw e});
+      const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor().catch(async e=>{await p.screenshot({path:join(shots,"search-failed.png")});console.error("search row missing; query:",await query.inputValue(),(await p.evaluate(()=>window.__trail.slice(-25).join("\n"))),(await p.locator("body").innerText()).slice(0,1500));throw e});
       if(width===1440)await p.screenshot({path:join(shots,"search.png")});
       await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
       await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});

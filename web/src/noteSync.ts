@@ -252,7 +252,8 @@ export class NoteSync {
       const before = d.body.slice(0, end < 0 ? d.body.length : end).replace(/\n+$/, "");
       const after = d.body.slice(before.length).replace(/^\n+/, "");
       const body = (before ? before + "\n\n" : "") + md + (after ? "\n\n" + after : "\n");
-      this.rememberCursor(Math.min(caret, before.length));
+      // into an empty memo: go on writing below the quote (the caret on the quote line shows its "> " mark)
+      this.rememberCursor(before ? Math.min(caret, before.length) : body.length);
       this.edit({ ...title, body });
       await this.flush();
       return;
