@@ -862,7 +862,7 @@ export default function App() {
               <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>
+            <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})} onReads={()=>navigate("projects")}/>
           ) : view === "activity" ? (
             <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
           ) : (
@@ -1008,7 +1008,7 @@ export default function App() {
             {noteTab==="source"&&open&&<button className="rf-icon" onClick={()=>setSourceOnly(!sourceOnly)} title={sourceOnly?"분할 보기":"원문만 크게 보기"} aria-label={sourceOnly?"분할 보기":"탭 전체로 보기"}>{sourceOnly?<Columns2 size={15}/>:<Maximize2 size={15}/>}</button>}
             <button className="rf-icon" aria-label="옆 패널 닫기" title="옆 패널 닫기" onClick={()=>{setNotePanel(false);try{localStorage.setItem("refind-note-panel","off")}catch{}if(open)back();}}><X size={16}/></button>
           </div> : dockOriginal ? <div className="desk-source-head"><span>참고 원문</span><button onClick={()=>setSourceOnly(!sourceOnly)}>{sourceOnly?<Columns2 size={14}/>:<Maximize2 size={14}/>} {sourceOnly?"분할 보기":"탭 전체로 보기"}</button></div> : null}
-          {showRight && noteTab==="links" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteLinks id={noteId!} onOpenEvidence={(r)=>void openRef(r,"note")} onFindSentence={(text)=>{setMode("sentence");setInput(text);setQ(text);setNoteSearch(true);}} onMap={(id)=>{closeDetail();setMapFocus("note:"+id);navigate("map");}}/></div> : null}
+          {showRight && noteTab==="links" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteLinks id={noteId!} onOpenItem={(id)=>openItem(id)} onOpenNote={openNote} onOpenEvidence={(r)=>void openRef(r,"note")} onFindSentence={(text)=>{setMode("sentence");setInput(text);setQ(text);setNoteSearch(true);}} onMap={(id)=>{closeDetail();setMapFocus("note:"+id);navigate("map");}}/></div> : null}
           {showRight && noteTab==="reads" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteReads id={noteId!}/></div> : null}
           {showRight && noteTab==="source" && !(open && !restoring) ? <div className="rf-right-empty"><p><b>원문이 여기 열려요</b>본문의 인용을 누르거나, <kbd>/</kbd> 의 "자료 인용"이나 <kbd>Ctrl K</kbd> 로 자료를 찾아 열어 보세요.</p>
               <button className="rf-chip-btn" onClick={()=>setSearching(true)}>자료 찾기</button></div> : null}

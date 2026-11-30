@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { History, RotateCcw, ScanText } from "lucide-react";
+import { Bot, History, RotateCcw, ScanText } from "lucide-react";
+import { logState, type LogView } from "../../shared/projects.ts";
 import type { Item, OpenedItem } from "../../shared/types.ts";
 import { findEvidence, checkEvidence } from "../../shared/evidence.ts";
-import { api, locateApi, notesApi, todosApi } from "../api.ts";
+import { api, locateApi, notesApi, projectsApi, todosApi } from "../api.ts";
 import { ago } from "../notesClient.ts";
 import { QuickNote, TodayTodos } from "./Home.tsx";
 import { isoDay } from "./Calendar.tsx";
@@ -40,7 +41,8 @@ function useChangedCitations(ids: string[]) {
  * The first screen: carry on with yesterday's memos, see which quotes need a look, what came in, and today.
  * (Replaces the empty writing desk; the quick note at the top still turns a thought into a memo.)
  */
-export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCalendar, onNotes, onLibrary, onSearch }: {
+export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCalendar, onNotes, onLibrary, onSearch, onReads }: {
+  onReads: () => void;
   onNew: (body?: string) => Promise<boolean>; creating: boolean; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void;
   onCalendar: () => void; onNotes: () => void; onLibrary: () => void; onSearch: () => void;
 }) {
@@ -51,10 +53,21 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
   const changed = useChangedCitations(recent.slice(0, 8).map((n) => n.id));
   const [items, setItems] = useState<Item[] | null>(null);
   const [opened, setOpened] = useState<OpenedItem[] | null>(null);
+  const [reads, setReads] = useState<LogView[] | null>(null);
   useEffect(() => {
     void api.items("").then((r) => setItems([...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)), () => setItems([]));
     void todosApi.recent().then((r) => setOpened(r.slice(0, 5)), () => setOpened([]));
+    void projectsApi.log().then(setReads, () => setReads([]));
   }, []);
+  // what Claude read today (MCP), one row per document, and which of them changed after it was read
+  const today = useMemo(() => {
+    if (!reads) return null;
+    const day = new Date(now).toDateString();
+    const seen = new Map<string, LogView>();
+    for (const r of reads) if (new Date(r.at).toDateString() === day && !seen.has(r.docId)) seen.set(r.docId, r);
+    const docs = [...seen.values()];
+    return { docs, changed: docs.filter((r) => logState(r) !== "same").length };
+  }, [reads, now]);
   return (
     <div className="rf-home">
       <div className="rf-home-main">
@@ -113,6 +126,17 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
 
       <aside className="rf-home-side" aria-label="오늘">
         <div className="rf-panel"><TodayTodos today={isoDay(d)} onCalendar={onCalendar} /></div>
+        <div className="rf-panel">
+          <div className="rf-home-sec"><h2>AI가 읽은 기록</h2><button type="button" onClick={onReads}>기록 보기</button></div>
+          {!today && <p role="status" className="rf-quiet">불러오는 중…</p>}
+          {today && !today.docs.length && <p className="rf-quiet">오늘은 Claude가 읽은 문서가 없어요.</p>}
+          {today && today.docs.length > 0 && <p className="rf-ai-sum"><Bot size={18} /><span>Claude가 오늘 문서 <b>{today.docs.length}개</b>를 읽었어요.{today.changed > 0 && <> 그중 <b className="text-warn">{today.changed}개</b>는 읽은 뒤에 바뀌었어요.</>}</span></p>}
+          <ul className="rf-rows">
+            {today?.docs.slice(0, 3).map((r) => <li key={r.docId}><button type="button" onClick={() => (r.kind === "note" ? onOpenNote(r.docId) : onReads())}>
+              <span className="rf-row-m"><b>{r.path?.replace(/^메모 · /, "") || "지금은 없는 문서"}</b><small>{r.kind === "note" ? "메모" : r.project} · {ago(r.at, now)}{logState(r) !== "same" ? " · 그 뒤 바뀜" : ""}</small></span>
+            </button></li>)}
+          </ul>
+        </div>
         <div className="rf-panel">
           <div className="rf-home-sec"><h2>최근 연 자료</h2></div>
           {opened?.length === 0 && <p className="rf-quiet">아직 연 자료가 없어요.</p>}

@@ -59,8 +59,10 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const filePicker = useRef<HTMLInputElement>(null);
   const lines = preview ? body.split("\n") : [];
   // what the editor's keys and its typing need from this render (the editor itself is made once per memo)
-  const live = useRef<{ onInput: (v: EditorView) => void; onKey: (e: KeyboardEvent) => boolean; onPaste: (e: ClipboardEvent) => boolean; onLink: (h: string, e: MouseEvent) => void }>(
-    { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {} });
+  const live = useRef<{ onInput: (v: EditorView) => void; onKey: (e: KeyboardEvent) => boolean; onPaste: (e: ClipboardEvent) => boolean; onLink: (h: string, e: MouseEvent) => void; onSelect: (v: EditorView) => void }>(
+    { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {}, onSelect: () => {} });
+  // a small bar of formats over selected text (bold, italic, heading, list, task, quote)
+  const [bubble, setBubble] = useState<{ x: number; y: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!host.current) return;
@@ -90,6 +92,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
               if (u.transactions.some((t) => t.isUserEvent("input.type") || t.isUserEvent("input.paste") || t.isUserEvent("delete"))) live.current.onInput(u.view);
             }
             if (!isExternal && (u.selectionSet || u.docChanged || (u.focusChanged && !u.view.hasFocus))) sync.rememberCursor(u.state.selection.main.head);
+            if (u.selectionSet || u.focusChanged || u.docChanged) live.current.onSelect(u.view);
           }),
         ],
       }),
@@ -254,6 +257,14 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     if (view) place(view, view.state.selection.main.head); else setAt(null);
   }
   live.current = {
+    onSelect(view) {
+      const sel = view.state.selection.main;
+      if (sel.empty || !view.hasFocus) { setBubble((b) => (b ? null : b)); return; }
+      const c = view.coordsAtPos(sel.from);
+      if (!c) return;
+      const y = c.top - 46 < 64 ? (view.coordsAtPos(sel.to)?.bottom ?? c.bottom) + 8 : c.top - 46;
+      setBubble({ x: Math.max(8, Math.min(c.left, innerWidth - 330)), y });
+    },
     onInput(view) {
       const value = view.state.doc.toString();
       const caret = view.state.selection.main.head;
@@ -310,7 +321,17 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     },
   };
   const pop = at ? { left: at.x, top: at.y } : undefined;
+  const fmt = (run: () => void) => ({ onMouseDown: (e: React.MouseEvent) => e.preventDefault(), onClick: () => { run(); setBubble(null); } });
   return <div className="mt-5">
+    {bubble && !preview && menu === null && <div role="toolbar" aria-label="고른 글자 서식" className="rf-bubble" style={{ left: bubble.x, top: bubble.y }}>
+      <button {...fmt(() => wrap("**"))} title="굵게 (Ctrl B)"><b>B</b></button>
+      <button {...fmt(() => wrap("*"))} title="기울임 (Ctrl I)"><i>I</i></button>
+      <span aria-hidden />
+      <button {...fmt(() => format("## "))}>제목</button>
+      <button {...fmt(() => format("- "))}>목록</button>
+      <button {...fmt(() => format("- [ ] "))}>할 일</button>
+      <button {...fmt(() => format("> "))}>인용</button>
+    </div>}
     <input hidden type="file" accept="image/*" multiple ref={filePicker} onChange={e => {
       const files = Array.from(e.target.files ?? []);
       if (files.length) void pasteImages(files, input.current?.selectionEnd ?? body.length);

@@ -101,7 +101,7 @@ try{
         assert(after.endsWith(body.slice(line.length).replace(/^\n+/,"")),"text after the sentence changed");
         await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,caret);
         // the 연결 tab lists the memo's quotes
-        await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator("iframe").first().waitFor();
+        await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("group",{name:"이 메모의 연결"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator("iframe").first().waitFor();
         body=after;
         const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
         assert.equal(await handle.getAttribute("aria-valuenow"),"526");
@@ -109,6 +109,10 @@ try{
         await p.getByRole("button",{name:"분할 보기"}).click();assert(await p.locator("main").isVisible());
       }
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(width<768){ // on a phone the original is a sheet over the memo; its handle makes it full height
+        const handle=p.getByRole("button",{name:"원문 크게 보기"});await handle.click();await p.getByRole("button",{name:"원문 줄여 보기"}).waitFor();
+        await p.waitForFunction(()=>document.querySelector(".rf-sheet")?.getBoundingClientRect().height>=800); // after its rise
+      }
       await p.screenshot({path:join(shots,"workspace-"+width+".png")});
       await p.getByRole("button",{name:"돌아가기",exact:true}).click();
       const openMemo=async()=>{
@@ -173,6 +177,10 @@ try{
         await p.getByRole("checkbox",{name:/할 일/}).click();assert.equal(await ed.evaluate(e=>e.value),"- [x] 장보기\n## 머리말","ticking the checkbox");
         await ed.click();await p.keyboard.press("Control+End");await p.keyboard.press("Control+b");await p.keyboard.type("강조");
         assert.equal(await ed.evaluate(e=>e.value),"- [x] 장보기\n## 머리말**강조**","Ctrl+B in the text makes it bold (and leaves the side panel)");
+        // selected text gets a small bar of formats over it
+        await ed.fill("고른 말");await p.keyboard.press("Control+a");
+        const bar=p.getByRole("toolbar",{name:"고른 글자 서식"});await bar.waitFor();await bar.getByRole("button",{name:"B",exact:true}).click();
+        assert.equal(await ed.evaluate(e=>e.value),"**고른 말**","the bubble's B makes the selection bold");
         await ed.fill("첫 줄\n둘째 줄\n- [ ] x\n");await p.keyboard.press("Control+End");await p.keyboard.type(" @");
         const linkBox=p.getByRole("textbox",{name:"연결할 메모 검색"});await linkBox.waitFor();
         await linkBox.locator("xpath=..").getByRole("button").first().waitFor();await linkBox.press("Enter");

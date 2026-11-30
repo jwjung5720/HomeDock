@@ -1,5 +1,6 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
+import NoteGraph from "./NoteGraph";
 import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
@@ -895,12 +896,13 @@ function EvidencePanel({ items, onOpen, onRelink, onFind, onMap }: { items: Retu
 }
 
 /** the memo's quotes and what they point to, for the panel beside the memo */
-export function NoteLinks({ id, onOpenEvidence, onFindSentence, onMap }: { id: string; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
+export function NoteLinks({ id, onOpenEvidence, onFindSentence, onMap, onOpenItem, onOpenNote }: { id: string; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void; onOpenItem: (id: string) => void; onOpenNote: (id: string) => void }) {
   const [st, sync] = useNoteSync(id);
   const body = st.draft?.body;
   const evidence = useMemo(() => (body !== undefined ? findEvidence(body, location.origin) : []), [body]);
   if (body === undefined) return <p role="status" className="rf-quiet p-5">불러오는 중…</p>;
-  return <div className="p-5">
+  return <div className="space-y-5 p-5">
+    <NoteGraph noteId={id} cited={evidence.map((e) => e.itemId)} onOpenItem={onOpenItem} onOpenNote={onOpenNote} />
     {!evidence.length && <p className="rf-quiet">아직 인용한 원문이 없어요. 본문에서 / 를 눌러 "자료 인용"을 골라 보세요.</p>}
     {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
       onRelink={(oldHref, now) => { const b = sync?.state.draft?.body; if (sync && b !== undefined) { sync.edit({ body: relinkEvidence(b, oldHref, now) }); void sync.flush(); } }} />}
