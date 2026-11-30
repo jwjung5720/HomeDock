@@ -112,6 +112,7 @@ export default function App() {
   const [mapFocus, setMapFocus] = useState<string | null>(init.focus);
   const [loc, setLoc] = useState(init.loc);
   const [nas, setNas] = useState<NasStatus | null>(null);
+  const nasFiles = nas?.roots.reduce((a, r) => a + r.files, 0) ?? 0;
   const [q, setQ] = useState(init.q); // submitted query
   const [input, setInput] = useState(init.q);
   const [kind, setKind] = useState<Kind | null>(init.kind);
@@ -866,14 +867,16 @@ export default function App() {
                   <>
                     자료 수집함(Karakeep)에 연결할 수 없어 웹·업로드 자료를 보여 줄 수 없어요.
                     <br />
-                    NAS 파일은 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.
+                    NAS 파일{nasFiles ? ` ${nasFiles.toLocaleString()}개` : ""}은 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.
                   </>
                 ) : (
                   <>
-                    아직 넣은 게 없어요.{" "}
+                    {nasFiles ? "여기에는 웹·업로드로 넣은 자료가 보이는데, 아직 없어요." : "아직 넣은 게 없어요."}{" "}
                     <button onClick={() => setAdding(true)} className="font-medium text-foreground underline underline-offset-4">
                       넣기
                     </button>
+                    {/* NAS files are not listed here (that would be the whole NAS): say where they are */}
+                    {nasFiles > 0 && <><br />NAS 파일 {nasFiles.toLocaleString()}개는 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.</>}
                   </>
                 )}
               </div>
