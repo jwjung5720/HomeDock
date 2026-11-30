@@ -65,9 +65,19 @@ export default function NoteHistory({ id, onClose }: { id: string; onClose: () =
   }, [id, pick]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      const modals = Array.from(document.querySelectorAll('[aria-modal="true"]'));
+      if (modals.length && modals[modals.length - 1] !== box.current) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+      } else if (e.key === "Tab" && box.current) {
+        const focusable = Array.from(box.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+        if (!focusable.length) return;
+        const first = focusable[0], last = focusable[focusable.length - 1];
+        if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
       }
     };
     addEventListener("keydown", k, true);

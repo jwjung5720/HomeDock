@@ -163,7 +163,10 @@ export default function App() {
     if (!searching) return;
     const keep = (e: FocusEvent) => {
       const box = document.querySelector('[role=dialog][aria-label="검색"]');
-      if (box && e.target instanceof Node && !box.contains(e.target)) qRef.current?.focus({ preventScroll: true });
+      if (!box || !(e.target instanceof Node) || box.contains(e.target)) return;
+      // never steal focus from another modal dialog open alongside or above the search dialog
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"]')) return;
+      qRef.current?.focus({ preventScroll: true });
     };
     document.addEventListener("focusin", keep, true);
     return () => document.removeEventListener("focusin", keep, true);
@@ -557,6 +560,9 @@ export default function App() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        // do not stack the search dialog on top of another open modal (e.g. NoteHistory, Compare)
+        const existingModal = document.querySelector('[aria-modal="true"]');
+        if (existingModal && existingModal.getAttribute("aria-label") !== "검색") return;
         e.preventDefault();
         setSearching(true);
         setDrawer(false);

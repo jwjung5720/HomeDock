@@ -216,6 +216,14 @@ try{
         let w=put();await ed.fill(longBody);await w;w=put();await ed.fill("첫 줄\n둘째 줄");await w;
         await p.getByRole("button",{name:"이전 버전"}).click();const hist=p.getByRole("dialog",{name:"이전 버전"});
         await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();await hist.getByText("1줄 돌아옴").waitFor();
+        // C4: Ctrl+K does not open search over an open modal; Esc closes only the top modal
+        await p.keyboard.press("Control+k");
+        assert.equal(await p.locator('[role=dialog][aria-label="검색"]').count(),0,"C4 Ctrl+K opened search over NoteHistory");
+        await p.keyboard.press("Tab");
+        assert(await p.evaluate(()=>!!document.activeElement?.closest('[role=dialog][aria-label="이전 버전"]')),"C4 Tab escaped NoteHistory");
+        await p.keyboard.press("Escape");await hist.waitFor({state:"detached"});
+        await p.getByRole("button",{name:"이전 버전"}).click();await hist.waitFor();
+        await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();
         await hist.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist.waitFor({state:"detached"});
         await p.waitForFunction(b=>document.querySelector("[aria-label='본문 (Markdown)']")?.value===b,longBody);
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,longBody);
