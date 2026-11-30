@@ -1,4 +1,4 @@
-import { PanelLeftClose, Settings, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
+import { PanelLeftOpen, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -9,7 +9,8 @@ import Notes, { focusNewNote, NoteHits, showNoteLine, SidebarNotes } from "./com
 import QuickResults from "./components/QuickResults";
 import DeskDraft from "./components/DeskDraft";
 import Toaster from "./components/Toast";
-import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
+import { Resizer, viewNames, type DeskTab } from "./components/WorkspaceChrome";
+import Sidebar, { BottomBar } from "./components/Sidebar";
 import "./workspace.css";
 import Home, { clearDeskDraft, deskDraft } from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
@@ -777,6 +778,8 @@ export default function App() {
     go();
   };
   const panelOpen=(drawer||!rail)&&(!crowded||mapPanel||drawer);
+  const phone=!useMedia("(min-width: 768px)");
+  const sideShown=drawer||(!phone&&!rail&&(!crowded||mapPanel));
   const showPanel=(next:"files"|"library")=>{
     if(innerWidth<768){setSection(next);setDrawer(d=>!(d&&section===next));return;}
     if(panelOpen&&section===next){if(crowded)setMapPanel(false);else toggleSide();return;}
@@ -789,57 +792,14 @@ export default function App() {
     setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
   });
   return (
-    <div className="desk-shell flex h-full">
-      <nav className="desk-dock" aria-label="작업 공간">
-        <a href="/" aria-label="ReFind 홈" title="작성 데스크" onClick={e=>{if(!e.ctrlKey&&!e.metaKey){e.preventDefault();openHome();}}}>R<span>.</span></a>
-        {/* above the line: what the side panel shows. below it: views that live in one tab each */}
-        {dockButton("파일 탐색",Files,()=>showPanel("files"),panelOpen&&section==="files")}
-        {dockButton("자료함",Layers,()=>showPanel("library"),panelOpen&&section==="library")}
-        <i className="desk-dock-rule" aria-hidden/>
-        {dockButton("캘린더",CalendarDays,()=>navigate("calendar"),view==="calendar")}
-        {dockButton("3D 자료 지도",Orbit,()=>{setMapFocus(null);navigate("map");},view==="map")}
-        <div className="desk-dock-bottom"/>
-        <div className="relative">
-          <button type="button" title="설정" aria-label="설정" aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(o=>!o)}><Settings size={21} strokeWidth={1.65}/></button>
-          {settingsOpen && <div className="desk-menu" role="menu" aria-label="설정" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setSettingsOpen(false);}}}>
-            <p>화면 색</p>
-            {([["system","기기 설정에 맞춤",Monitor],["light","밝은 화면",Sun],["dark","어두운 화면",Moon]] as const).map(([v,l,I])=>
-              <button key={v} role="menuitemradio" aria-checked={theme===v} onClick={()=>{pickTheme(v);setSettingsOpen(false);}}><I size={15}/>{l}</button>)}
-          </div>}
-        </div>
-      </nav>
-      {settingsOpen && <button className="desk-menu-scrim" aria-label="설정 닫기" tabIndex={-1} onClick={()=>setSettingsOpen(false)}/>}
-      {drawer && <button className="desk-scrim" aria-label="파일 탐색 닫기" onClick={()=>setDrawer(false)}/>}
-      {panelOpen && <aside className={"desk-explorer"+(drawer?" drawer":"")} style={{width:panelWidth}} aria-label={section==="files"?"파일 탐색":"자료함"}
-        onPointerDownCapture={e=>{newTabClick.current=e.ctrlKey||e.metaKey;}} onKeyDownCapture={e=>{if(e.key==="Enter")newTabClick.current=e.ctrlKey||e.metaKey;}}>
-        <div className="desk-panel-head"><b>{section==="files"?"파일 탐색":"자료함"}</b>
-          <span className="flex items-center gap-1">
-            {section==="library" && <button title="자료 넣기" aria-label="자료 넣기" onClick={()=>setAdding(true)}><Plus size={16}/></button>}
-            <button title="패널 접기 (Ctrl B)" aria-label="패널 접기" onClick={()=>{if(crowded)setMapPanel(false);else toggleSide();}}><PanelLeftClose size={16}/></button>
-          </span></div>
-        <div className="desk-explorer-scroll">
-        {section==="files" ? <>
-          <h2>보관 위치</h2>
-          <button aria-current={view==="folders"||undefined} onClick={()=>fromPanel(()=>navigate("folders"))}><FolderTree/>NAS 폴더</button>
-          <button aria-current={view==="projects"||undefined} onClick={()=>fromPanel(()=>navigate("projects"))}><BookOpen/>프로젝트 문서</button>
-          <button aria-current={view==="activity"||undefined} onClick={()=>fromPanel(()=>navigate("activity"))}><History/>최근 활동과 할 일</button>
-          <div className="desk-explorer-title"><button onClick={()=>fromPanel(allNotes)}>내 메모</button><button aria-label="새 메모" title="새 메모" onClick={()=>void newNote()} disabled={creating}><Plus size={15}/></button></div>
-          <SidebarNotes activeId={view==="notes"?noteId:null} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}/>
-        </> : <>
-          <button aria-current={view==="all"&&!q&&!kind&&!sourceFilter&&!tagFilter||undefined} onClick={()=>showLibrary({})}><Layers/>전체 자료</button>
-          <h2>종류</h2>
-          {Object.entries(KIND).map(([k,v])=><button key={k} aria-current={view==="all"&&kind===k||undefined} onClick={()=>showLibrary({kind:k as Kind})}><v.Icon/>{v.label}</button>)}
-          <h2>출처</h2>
-          {([["stored","저장한 자료",HardDrive],["web","웹에서 저장",Layers],["nas","NAS",FolderTree]] as const).map(([k,l,I])=><button key={k} aria-current={view==="all"&&sourceFilter===k||undefined} onClick={()=>showLibrary({source:k})}><I/>{l}</button>)}
-          {tags.length>0 && <><h2>태그</h2>{tags.map(t=><button key={t} aria-current={view==="all"&&tagFilter===t||undefined} onClick={()=>showLibrary({tag:t})}><span className="desk-tag">#</span>{t}</button>)}</>}
-        </>}
-        </div>
-        <div className="desk-connections"><HardDrive size={15}/> {health ? health.karakeep ? "저장소 연결됨" : "저장소 연결 끊김" : "저장소 확인 중"}
-        {nas?.configured && <button title="NAS 색인 상태" onClick={()=>fromPanel(()=>navigate("folders"))}>NAS · {nas.roots.reduce((n,r)=>n+r.indexed+(r.waiting??0),0)}개</button>}</div>
-      </aside>}
-      {panelOpen && <div className="desk-panel-handle"><Resizer label="파일 탐색 너비" min={175} max={360} value={panelWidth} change={setPanelWidth}/></div>}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TabStrip tabs={tabs} active={tabKey} memo={view==="notes"?noteId:null} select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} create={()=>void newNote()} search={()=>setSearching(true)}/>
+    <div className="desk-shell rf-shell flex h-full">
+      {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
+      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"||view==="activity"?"home":view==="all"&&!q?"all":view==="calendar"?"calendar":null} noteId={view==="notes"?noteId:null}
+        onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onSearch={()=>{setDrawer(false);setSearching(true);}}
+        onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}
+        onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>fromPanel(()=>navigate("folders"))} theme={theme} pickTheme={pickTheme}/>}
+      <div className="rf-stage flex min-w-0 flex-1 flex-col">
+        {!sideShown && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
@@ -1045,6 +1005,8 @@ export default function App() {
       )}
         </div>
       </div>
+      {phone && <BottomBar current={searching?null:view==="home"||view==="activity"?"home":view==="notes"?"notes":view==="all"&&!q?"all":null} creating={creating}
+        onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
       <Toaster/>
       {compare && (
         <Compare

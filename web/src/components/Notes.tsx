@@ -127,7 +127,15 @@ export function groupByDay(list: NoteSummary[], now: number) {
 }
 
 /** Memo list inside the app sidebar (Notion-style): grouped by date, with a filter box once there are many. */
-export function SidebarNotes({ activeId, onPick }: { activeId: string | null; onPick: (id: string, newTab?: boolean) => void }) {
+/** one colour per project name, the same everywhere (sidebar dot, home card, breadcrumb) */
+export const projectColor = (name: string | null) => {
+  if (!name) return "hsl(var(--muted-foreground))";
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return ["#7C5CC4", "#D9480F", "#0F8A7E", "#2563EB", "#B45309", "#BE185D", "#4D7C0F"][h % 7];
+};
+
+export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId: string | null; onPick: (id: string, newTab?: boolean) => void; byProject?: boolean }) {
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -183,7 +191,15 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
     return () => { removeEventListener("refind:note-deleted", again); removeEventListener("refind:note-restored", again); };
   }, [reload]);
   const now = useNow();
-  const groups = useMemo(() => (list && !q ? groupByDay(list, now) : null), [list, q, now]);
+  const groups = useMemo(() => {
+    if (!list || q) return null;
+    if (!byProject) return groupByDay(list, now).map((g) => ({ ...g, project: undefined as string | null | undefined }));
+    const by = new Map<string, NoteSummary[]>();
+    for (const n of list) { const k = n.project ?? ""; by.set(k, [...(by.get(k) ?? []), n]); }
+    // projects with memos written lately come first; memos without a project last
+    return [...by.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0))
+      .map(([k, items]) => ({ label: k || "프로젝트 없는 메모", items, project: k || null }));
+  }, [list, q, now, byProject]);
   // memos that would look the same in the list (same title, or none) get a second line to tell them apart
   const seen = useMemo(() => {
     const c = new Map<string, number>();
@@ -237,9 +253,9 @@ export function SidebarNotes({ activeId, onPick }: { activeId: string | null; on
       {list?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{q ? "맞는 메모가 없어요" : "아직 메모가 없어요"}</p>}
       {q && <ul>{list?.map(row)}</ul>}
       {groups?.map((g, i) => (
-        <details key={g.label} open={i < 3 || g.items.some((n) => n.id === activeId)} className="group/g">
-          <summary className="flex h-6 cursor-pointer list-none items-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <ChevronRight className="h-3 w-3 transition-transform group-open/g:rotate-90" />
+        <details key={g.label} open={(byProject ? i < 1 : i < 3) || g.items.some((n) => n.id === activeId)} className={"group/g" + (byProject ? " rf-proj" : "")}>
+          <summary className={byProject ? "rf-proj-head" : "flex h-6 cursor-pointer list-none items-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"}>
+            {byProject ? <i style={{ background: projectColor(g.project ?? null) }} aria-hidden /> : <ChevronRight className="h-3 w-3 transition-transform group-open/g:rotate-90" />}
             {g.label}
             <span className="ml-auto tabular-nums opacity-70">{g.items.length}</span>
           </summary>
