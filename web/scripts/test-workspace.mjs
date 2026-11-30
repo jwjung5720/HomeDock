@@ -165,13 +165,16 @@ try{
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       if(width<768)await command("캘린더 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
       await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
-      await command("3D 자료 지도 열기");await p.locator(".rf-space").first().waitFor();
-      if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.screenshot({path:join(shots,"map.png")})}
-      if(width>=1000){
-        // the map keeps the left side to its own list; the sidebar comes back on request
-        assert.equal(await side().count(),0);
-        await p.getByRole("button",{name:"사이드바 열기"}).click();await side().waitFor();
-      }
+      // the map: from the sidebar's 지도 (a phone opens it from the command palette)
+      const places=()=>side().getByRole("navigation",{name:"작업 공간"});
+      if(width<768)await command("3D 자료 지도 열기");else await places().getByRole("button",{name:"지도",exact:true}).click();
+      await p.locator(".rf-space").first().waitFor();
+      if(width>=768)assert.equal(await places().getByRole("button",{name:"지도",exact:true}).getAttribute("aria-current"),"page","sidebar 지도 not marked current");
+      // card titles are page text at a readable size, not painted into the 3D picture
+      const firstTitle=p.locator(".rf-mcard[data-on] .rf-mcard-title").first();await firstTitle.waitFor();
+      assert((await firstTitle.textContent()).trim().length>0,"map card title is empty");
+      assert(await firstTitle.evaluate(e=>parseFloat(getComputedStyle(e).fontSize))>=15,"map card title smaller than 15px");
+      if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.waitForTimeout(400);await p.screenshot({path:join(shots,"map.png")})}
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       if(width>=1000){
         // the library is one screen; its kind chips filter it
@@ -381,13 +384,22 @@ try{
           const grid=await p.locator("h1:has-text('월')").first().boundingBox();assert(grid&&grid.height<70,"calendar title wrapped: pane too narrow");
           calendarNote="calendar → original OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
-        // map: a place → a document → its original
+        // map: a card → chosen (one Esc steps back) → Enter opens the original → back finds the same card chosen
         await command("3D 자료 지도 열기");await p.locator(".rf-space canvas").first().waitFor();
-        const list=p.getByRole("complementary",{name:"지도 탐색"});
-        await list.locator("button.rf-item").first().click();await p.waitForTimeout(500);
-        await list.locator("button.rf-item").first().click();
-        const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
+        const dock=p.getByRole("complementary",{name:"선택한 자료"});
+        const card=p.locator('.rf-mcard[data-on]:not([data-map-card^="note:"])').nth(1);await card.waitFor(); // an original, not a memo (a memo opens in the editor)
+        const cardId=await card.getAttribute("data-map-card");
+        await card.click();await dock.waitFor();
+        assert.equal(await card.getAttribute("aria-pressed"),"true");
+        await p.keyboard.press("Escape");await dock.waitFor({state:"detached"});
+        assert.equal(await p.locator(".rf-space").count()>0,true,"Esc left the map");
+        const again=p.locator(`.rf-mcard[data-map-card="${cardId}"]`);
+        await again.click();await dock.waitFor();
+        await again.press("Enter");
         await p.locator("iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/map-open-fail.png"});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
+        await p.getByRole("button",{name:"돌아가기",exact:true}).click();
+        await dock.waitFor();
+        assert.equal(await p.locator(`.rf-mcard[data-map-card="${cardId}"]`).getAttribute("aria-pressed"),"true","the chosen card was lost after coming back from the original");
       }
       if(width===1920){
         // A1: single-line link, multiline link/image/strong, and long memo open directly and via tab switch without errors or PUTs
@@ -581,7 +593,7 @@ try{
       await p.unroute("**/api/mcp/log*");await fail.getByRole("button",{name:"다시 시도"}).click();await fail.waitFor({state:"detached"});
       await p.getByRole("heading",{name:"AI가 읽은 기록"}).or(p.getByText(/Claude가 읽은 문서/)).first().waitFor();
       for(let i=problems.length-1;i>=0;i--)if(/status of 503/.test(problems[i]))problems.splice(i,1);}
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map card → Esc → Enter → original → back to the same card OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

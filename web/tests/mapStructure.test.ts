@@ -1,70 +1,73 @@
 import { describe, expect, it } from "vitest";
 import type { MapData, MapLink, MapNode } from "../shared/types.ts";
 import { mapConnections } from "../shared/mapLinks.ts";
-import { GROUP_CAP, shownInGroup, stepLayout, visibleNodes } from "../shared/mapStructure.ts";
+import { localMatches, pageStart, shelves, sortNodes, wallGrid, wallSlots } from "../shared/mapStructure.ts";
 
-const node = (id: string, group: string, date = "2026-11-01"): MapNode => ({
-  id, title: id, kind: "pdf", group, date, where: { state: "ok", label: group, detail: group } as MapNode["where"],
+const node = (id: string, group: string, date = "2026-11-01", title = id, preview = ""): MapNode => ({
+  id, title, kind: "pdf", group, date, preview, where: { state: "ok", label: group, detail: group } as MapNode["where"],
 });
-function make(groups: Record<string, number>, links: MapLink[] = []): MapData {
-  const nodes = Object.entries(groups).flatMap(([g, n]) => Array.from({ length: n }, (_, i) => node(`${g}-${i}`, g, `2026-11-${String(1 + (i % 28)).padStart(2, "0")}`)));
-  return { basis: "location", groups: Object.entries(groups).map(([id, count]) => ({ id, count })), nodes, links };
-}
-const view = (data: MapData, a: Partial<Parameters<typeof visibleNodes>[0]> = {}) =>
-  visibleNodes({ data, connections: mapConnections(data), group: null, node: null, matches: null, ...a });
+const data = (nodes: MapNode[], links: MapLink[] = []): MapData => {
+  const groups = [...new Set(nodes.map((n) => n.group))].map((id) => ({ id, count: nodes.filter((n) => n.group === id).length }));
+  return { basis: "location", groups, nodes, links };
+};
 
-describe("stepLayout", () => {
-  it("puts the same data in the same place every time", () => {
-    const d = make({ A: 5, B: 3, C: 8 });
-    const a = stepLayout(d), b = stepLayout(d);
-    for (const [id, p] of a.positions) expect(p.toArray()).toEqual(b.positions.get(id)!.toArray());
+describe("wallGrid", () => {
+  it("shows 8 or 12 cards on a wide screen", () => {
+    const big = wallGrid(1440, 900, "big"), many = wallGrid(1440, 900, "many");
+    expect(big.cols * big.rows).toBe(8);
+    expect(many.cols * many.rows).toBe(12);
   });
-  it("keeps groups apart from each other and from the centre", () => {
-    const { groups } = stepLayout(make({ A: 40, B: 3, C: 8, D: 1, E: 12 }));
-    const gs = [...groups.values()];
-    for (const g of gs) expect(g.center.length()).toBeGreaterThan(g.radius + 0.5);
-    for (let i = 0; i < gs.length; i++)
-      for (let j = i + 1; j < gs.length; j++) expect(gs[i].center.distanceTo(gs[j].center)).toBeGreaterThan(gs[i].radius + gs[j].radius);
-  });
-  it("spreads groups over different heights above one floor", () => {
-    const { groups, positions, floor } = stepLayout(make({ A: 40, B: 3, C: 8, D: 1, E: 12 }));
-    const heights = [...groups.values()].map((g) => g.center.y);
-    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(1.5);
-    for (const p of positions.values()) expect(p.y).toBeGreaterThan(floor + 0.3);
-    for (const g of groups.values()) expect(g.center.y).toBeGreaterThan(floor + 0.3);
-  });
-  it("places a single group off the centre", () => {
-    const { groups } = stepLayout(make({ A: 4 }));
-    const g = groups.get("A")!;
-    expect(g.center.length()).toBeGreaterThan(g.radius + 0.5);
+  it("uses one or two columns on a phone", () => {
+    expect(wallGrid(390, 700, "big").cols).toBe(1);
+    expect(wallGrid(390, 700, "many").cols).toBe(2);
   });
 });
 
-describe("visibleNodes", () => {
-  it("shows no documents at the top level", () => {
-    expect(view(make({ A: 5, B: 3 })).size).toBe(0);
+describe("sortNodes", () => {
+  const nodes = [node("a", "G", "2026-11-01", "다"), node("b", "G", "2026-11-03", "가"), node("c", "G", "2026-11-02", "나")];
+  const links: MapLink[] = [{ a: "a", b: "c", type: "similar", score: 0.5 }, { a: "a", b: "b", type: "evidence", score: 1 }, { a: "c", b: "b", type: "same", score: 1 }];
+  const conn = mapConnections(data(nodes, links));
+  it("orders by date, name and ties", () => {
+    expect(sortNodes(nodes, "recent", conn).map((n) => n.id)).toEqual(["b", "c", "a"]);
+    expect(sortNodes(nodes, "name", conn).map((n) => n.id)).toEqual(["b", "c", "a"]);
+    // memo evidence first (a and b have one each), then more ties, then the newest
+    expect(sortNodes(nodes, "linked", conn).map((n) => n.id)).toEqual(["b", "a", "c"]);
   });
-  it("opens only the chosen group", () => {
-    const v = view(make({ A: 5, B: 3 }), { group: "B" });
-    expect([...v].sort()).toEqual(["B-0", "B-1", "B-2"]);
+  it("gives the same order every time", () => {
+    const same = [node("x", "G"), node("y", "G"), node("z", "G")];
+    expect(sortNodes(same, "recent", new Map()).map((n) => n.id)).toEqual(["x", "y", "z"]);
+    expect(sortNodes([...same].reverse(), "recent", new Map()).map((n) => n.id)).toEqual(["x", "y", "z"]);
   });
-  it(`shows at most ${GROUP_CAP} documents of a large group, most connected first`, () => {
-    const d = make({ A: 50, B: 1 }, [{ a: "A-49", b: "B-0", type: "similar", score: 0.5 }]);
-    const shown = shownInGroup(d, "A", mapConnections(d));
-    expect(shown).toHaveLength(GROUP_CAP);
-    expect(shown[0]).toBe("A-49");
+});
+
+describe("search and shelves", () => {
+  it("matches every word in the title, place or summary", () => {
+    const nodes = [node("a", "학교", "2026-11-01", "운영체제 정리", "페이지 교체"), node("b", "작업", "2026-11-01", "브랜드 전략")];
+    expect(localMatches(nodes, "페이지 학교")).toEqual(["a"]);
+    expect(localMatches(nodes, "  ")).toEqual([]);
   });
-  it("adds the chosen document's ten strongest ties, wherever they are", () => {
-    const links: MapLink[] = Array.from({ length: 12 }, (_, i) => ({ a: "A-0", b: `B-${i}`, type: "similar", score: 0.3 + i * 0.05 }));
-    const v = view(make({ A: 2, B: 12 }, links), { group: "A", node: "A-0" });
-    expect(v.has("B-11")).toBe(true); // strongest
-    expect(v.has("B-0")).toBe(false); // 11th and 12th strongest stay hidden
-    expect(v.has("B-1")).toBe(false);
-    expect([...v].filter((id) => id.startsWith("B-"))).toHaveLength(10);
+  it("keeps the server's shelf order", () => {
+    const d = data([node("a", "B"), node("b", "A"), node("c", "A")]);
+    expect(shelves(d).map((g) => g.id)).toEqual(["B", "A"]);
   });
-  it("shows the first six search matches without opening their groups", () => {
-    const d = make({ A: 9, B: 2 });
-    const v = view(d, { matches: d.nodes.slice(0, 9).map((n) => n.id) });
-    expect([...v].sort()).toEqual(["A-0", "A-1", "A-2", "A-3", "A-4", "A-5"]);
+  it("finds the page a card is on", () => {
+    expect(pageStart(0, 8)).toBe(0);
+    expect(pageStart(9, 8)).toBe(8);
+    expect(pageStart(23, 12)).toBe(12);
+  });
+});
+
+describe("wallSlots", () => {
+  it("centres each row and bends the ends towards the viewer", () => {
+    const s = wallSlots(8, { cols: 4, rows: 2 });
+    expect(s).toHaveLength(8);
+    expect(s[0].x + s[3].x).toBeCloseTo(0);
+    expect(s[0].z).toBeGreaterThan(s[1].z);
+    expect(s[0].yaw).toBeGreaterThan(0);
+    expect(s[0].y).toBeGreaterThan(s[4].y);
+  });
+  it("centres a short last row", () => {
+    const s = wallSlots(5, { cols: 4, rows: 2 });
+    expect(s[4].x).toBeCloseTo(0);
   });
 });

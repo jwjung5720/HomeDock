@@ -661,10 +661,9 @@ export default function App() {
   const [theme, setTheme] = useState<ThemePref>(readTheme);
   const [section, setSection] = useState<"files" | "library">("files");
   const [mapPanel, setMapPanel] = useState(false);
-  // the map has its own list on the left, and below 1440px a docked original leaves the memo too narrow (399px at 1280):
-  // in both cases the side panel steps aside until a dock button asks for it
+  // below 1440px a docked original leaves the memo too narrow (399px at 1280): the side panel steps aside until a dock button asks for it
   const roomy = useMedia("(min-width: 1440px)");
-  const crowded = view === "map" || (wideEditor && !!open && !restoring && !roomy);
+  const crowded = wideEditor && !!open && !restoring && !roomy;
   useEffect(() => { setMapPanel(false); }, [view, crowded]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pickTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
@@ -816,8 +815,8 @@ export default function App() {
   return (
     <div className="desk-shell rf-shell flex h-full">
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
-      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"||view==="activity"?"home":view==="all"&&!q?"all":view==="calendar"?"calendar":null} noteId={view==="notes"?noteId:null}
-        onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onSearch={()=>{setDrawer(false);setSearching(true);}}
+      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"||view==="activity"?"home":view==="all"&&!q?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
+        onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onMap={()=>fromPanel(()=>{setMapFocus(null);navigate("map");})} onSearch={()=>{setDrawer(false);setSearching(true);}}
         onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>fromPanel(()=>navigate("folders"))} theme={theme} pickTheme={pickTheme}/>}
       <div className="rf-stage flex min-w-0 flex-1 flex-col">
@@ -875,7 +874,7 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage selected={mapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage selected={mapFocus} onSelect={setMapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})} onReads={()=>navigate("projects")}/>

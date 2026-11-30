@@ -1,17 +1,17 @@
-import { CalendarDays, Home, Inbox, Monitor, Moon, PanelLeftClose, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
+import { CalendarDays, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
 import { useState } from "react";
 import type { Health, NasStatus } from "../../shared/types";
 import { SidebarNotes } from "./Notes";
 import type { ThemePref } from "./ui";
 
-export type SideNav = "home" | "all" | "calendar" | null;
+export type SideNav = "home" | "all" | "calendar" | "map" | null;
 
 /**
  * The one sidebar (replaces the dock, the file explorer and the tab row): find, a new memo, the three places
- * (home, library, calendar), then every memo grouped by project.
+ * (home, library, calendar, map), then every memo grouped by project.
  */
-export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar, onSearch, onNew, creating, onPick, onCollapse, health, nas, onNas, theme, pickTheme, drawer }: {
-  current: SideNav; noteId: string | null; onHome: () => void; onLibrary: () => void; onCalendar: () => void; onSearch: () => void;
+export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar, onMap, onSearch, onNew, creating, onPick, onCollapse, health, nas, onNas, theme, pickTheme, drawer }: {
+  current: SideNav; noteId: string | null; onHome: () => void; onLibrary: () => void; onCalendar: () => void; onMap: () => void; onSearch: () => void;
   onNew: () => void; creating: boolean; onPick: (id: string, newTab?: boolean) => void; onCollapse: () => void;
   health: Health | null; nas: NasStatus | null; onNas: () => void; theme: ThemePref; pickTheme: (t: ThemePref) => void; drawer: boolean;
 }) {
@@ -34,6 +34,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
         {place("home", "홈", Home, onHome)}
         {place("all", "자료함", Inbox, onLibrary)}
         {place("calendar", "일정", CalendarDays, onCalendar)}
+        {place("map", "지도", Orbit, onMap)}
       </nav>
       <p className="rf-side-sec">메모</p>
       <div className="rf-side-notes scroll-thin"><SidebarNotes byProject activeId={noteId} onPick={onPick} /></div>
