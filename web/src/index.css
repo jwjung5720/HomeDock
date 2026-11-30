@@ -14,24 +14,40 @@ kbd{font-family:inherit}
 :where(:focus-visible){outline:2px solid hsl(var(--primary));outline-offset:1px}
 
 /* ---- 3D 자료 지도: "memory space" (ReFind v4 시안). Always dark, whatever the app theme. ---- */
-.rf-space{--s-bg:#eef0f3;--s-panel:#fcfcfa;--s-panel2:#eff2f6;--s-frost:rgba(252,252,250,.97);--s-line:#d5dae2;--s-line2:#bcc4cf;--s-text:#232c3b;--s-muted:#5c6675;--s-dim:#667080;--s-accent:#375dcc;--s-mint:#2b8a6e;--s-gold:#a86f12;--s-purple:#7a52b8;--s-shadow:0 10px 30px #232c3b14,0 1px 2px #232c3b0f;--s-plate:transparent;--s-plate-strong:#fcfcfa;--s-plate-shadow:none;--s-halo:0 0 2px #eef0f3,0 0 3px #eef0f3,0 0 3px #eef0f3;--s-blur:none;--s-gridline:transparent;--s-vignette:rgba(186,193,204,.45);--s-tint:#e8eefb;--s-on-accent:#ffffff;color-scheme:light;--s-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+.rf-space{--s-bg:#eef0f3;--s-panel:#fcfcfa;--s-panel2:#eff2f6;--s-frost:rgba(252,252,250,.97);--s-line:#d5dae2;--s-line2:#bcc4cf;--s-text:#232c3b;--s-muted:#5c6675;--s-dim:#667080;--s-accent:#375dcc;--s-mint:#2b8a6e;--s-gold:#a86f12;--s-purple:#7a52b8;--s-shadow:0 10px 30px #232c3b14,0 1px 2px #232c3b0f;--s-plate:rgba(250,250,248,.92);--s-plate-strong:#fcfcfa;--s-plate-shadow:none;--s-halo:0 0 2px #eef0f3,0 0 3px #eef0f3,0 0 3px #eef0f3;--s-blur:none;--s-gridline:transparent;--s-vignette:rgba(186,193,204,.45);--s-tint:#e8eefb;--s-on-accent:#ffffff;color-scheme:light;--s-mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
   background:var(--s-bg);color:var(--s-text);letter-spacing:-.015em}
-.rf-dark{--s-bg:#0b1018;--s-panel:#111923;--s-panel2:#151f2b;--s-frost:rgba(17,25,35,.94);--s-line:#273240;--s-line2:#334254;--s-text:#e9edf4;--s-muted:#94a3b8;--s-dim:#66778d;--s-accent:#86abf4;--s-mint:#8bcfbb;--s-gold:#dfbd83;--s-purple:#b8a3e0;--s-shadow:0 24px 76px #03070b80;--s-plate:rgba(16,24,35,.78);--s-plate-strong:var(--s-frost);--s-plate-shadow:0 6px 16px #0002;--s-halo:none;--s-blur:blur(13px);--s-gridline:rgba(110,139,170,.06);--s-vignette:rgba(4,8,15,.35);--s-tint:#151f2b;--s-on-accent:#0b1018;color-scheme:dark}
+.rf-dark{--s-bg:#0b1018;--s-panel:#111923;--s-panel2:#151f2b;--s-frost:rgba(17,25,35,.94);--s-line:#273240;--s-line2:#334254;--s-text:#e9edf4;--s-muted:#94a3b8;--s-dim:#66778d;--s-accent:#86abf4;--s-mint:#8bcfbb;--s-gold:#dfbd83;--s-purple:#b8a3e0;--s-shadow:0 24px 76px #03070b80;--s-plate:rgba(16,24,35,.88);--s-plate-strong:var(--s-frost);--s-plate-shadow:0 6px 16px #0002;--s-halo:none;--s-blur:blur(13px);--s-gridline:rgba(110,139,170,.06);--s-vignette:rgba(4,8,15,.35);--s-tint:#151f2b;--s-on-accent:#0b1018;color-scheme:dark}
 .rf-space ::selection{background:#86abf440}
 .rf-grid{pointer-events:none;position:absolute;inset:0;background-image:linear-gradient(var(--s-gridline) 1px,transparent 1px),linear-gradient(90deg,var(--s-gridline) 1px,transparent 1px);background-size:72px 72px;background-position:center}
 .rf-vignette{pointer-events:none;position:absolute;inset:0;background:radial-gradient(ellipse 54% 73% at 55% 48%,transparent 33%,var(--s-vignette) 100%)}
 .rf-frost{background:var(--s-frost);border:1px solid var(--s-line);box-shadow:var(--s-shadow);backdrop-filter:blur(22px)}
 .rf-eyebrow{font-family:var(--s-mono);letter-spacing:.095em;font-size:10px;color:var(--s-dim);font-weight:600;text-transform:uppercase}
-.rf-label{position:absolute;left:0;top:0;padding:6px 10px;border:1px solid transparent;border-radius:9px;background:var(--s-plate);backdrop-filter:var(--s-blur);box-shadow:var(--s-plate-shadow);text-shadow:var(--s-halo);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--s-text);font-size:12px;font-weight:550;pointer-events:auto;cursor:pointer;transition:opacity .18s,border-color .15s;text-align:left}
+/* map labels: one on-screen size (no depth scaling), so the measured box is the drawn box and the click box.
+   Text sits on a plate in both themes; checked ≥ 4.5:1 for title and second line over the brightest scene colours. */
+.rf-label{position:absolute;left:0;top:0;padding:6px 11px;border:1px solid transparent;border-radius:10px;background:var(--s-plate);backdrop-filter:var(--s-blur);box-shadow:var(--s-plate-shadow);text-shadow:var(--s-halo);max-width:min(280px,calc(100cqw - 24px));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--s-text);font-size:15px;line-height:20px;font-weight:560;letter-spacing:-.01em;pointer-events:auto;cursor:pointer;transition:border-color .15s,background-color .15s;text-align:left}
+.rf-label[hidden]{display:none!important}
 .rf-label:hover,.rf-label[aria-pressed="true"]{border-color:var(--s-line2);background:var(--s-plate-strong);text-shadow:none}
 .rf-label[aria-pressed="true"]{border-color:var(--s-accent);border-width:1.5px;box-shadow:0 0 0 2px color-mix(in srgb,var(--s-accent) 14%,transparent),0 6px 18px #0002;font-weight:700}
-.rf-label .rf-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:2px}
-.rf-label small{font-weight:500;color:var(--s-muted);margin-left:9px;font-size:11px}
-.rf-label .rf-sub{display:block;font-size:10.5px;color:var(--s-muted);margin-top:2px;font-weight:400}
-.rf-label.rf-cluster{padding:7px 11px;font-weight:650;background:var(--s-plate-strong);border-color:var(--s-line);box-shadow:var(--s-shadow);text-shadow:none;font-size:13px}
+.rf-label .rf-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:2px}
+.rf-label small{font-weight:500;color:var(--s-muted);margin-left:9px;font-size:12.5px}
+.rf-label .rf-sub{display:block;font-size:12.5px;line-height:17px;color:var(--s-muted);margin-top:2px;font-weight:450;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-label.rf-fold .rf-sub{display:none}
+/* a document: dot | name, second line under the name; the selected one reads larger and may take two lines */
+.rf-label.rf-node{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start}
+.rf-node .rf-dot{margin:6.5px 8px 0 0}
+.rf-node .rf-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-node .rf-sub{grid-column:2}
+.rf-label.rf-node[aria-pressed="true"]{font-size:17.5px;line-height:23px;max-width:min(340px,calc(100cqw - 24px));padding:7px 12px}
+.rf-node[aria-pressed="true"] .rf-dot{margin-top:8px}
+.rf-node[aria-pressed="true"] .rf-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:keep-all;overflow-wrap:anywhere}
+.rf-node[aria-pressed="true"] .rf-sub{font-size:13px;line-height:18px;font-weight:500}
+.rf-label.rf-cluster{padding:7px 12px;font-weight:650;background:var(--s-plate-strong);border-color:var(--s-line);box-shadow:var(--s-shadow);text-shadow:none;font-size:15px}
 .rf-label.rf-cluster[aria-pressed="true"]{background:var(--s-panel2)}
-.rf-label.rf-root{background:transparent;border:0;box-shadow:none;backdrop-filter:none;font-size:11.5px;color:var(--s-muted);font-weight:650}
-.rf-label.rf-root:hover{color:var(--s-text);background:transparent}
+/* a place out of focus: quieter in colour, never see-through, so its name keeps its contrast */
+.rf-label.rf-cluster[data-quiet]{color:var(--s-muted);font-weight:550;box-shadow:none}
+.rf-label.rf-cluster[data-quiet] .rf-dot{opacity:.45}
+.rf-label.rf-root{border:0;box-shadow:none;font-size:13px;color:var(--s-muted);font-weight:650}
+.rf-label.rf-root:hover{color:var(--s-text)}
 .rf-label .rf-dot.rf-square{border-radius:2px}
 .rf-leaders{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.rf-leaders path{fill:none;stroke:var(--s-line2);stroke-width:1}
 .rf-chip{border:1px solid var(--s-line);border-radius:6px;color:var(--s-muted);padding:5px 9px;font-size:11.5px;white-space:nowrap;background:transparent}

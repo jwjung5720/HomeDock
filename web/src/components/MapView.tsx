@@ -15,6 +15,43 @@ const token = (name: string) => {
   return v.length === 3 ? `hsl(${v[0]}, ${v[1]}, ${v[2]})` : "#888";
 };
 const fold = (value: string) => value.normalize("NFC").toLocaleLowerCase();
+/** a title as people read it: two documents with the same one are told apart on the map */
+const sameName = (title: string) => title.normalize("NFC").trim().toLocaleLowerCase();
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const folderOf = (n: MapNode): string[] => {
+  if (n.where.type === "nas") return n.where.detail.split(/[\\/]+/).filter(Boolean).slice(0, -1);
+  if (n.where.type === "web") { try { return [new URL(n.where.detail).host]; } catch { return [n.where.label]; } }
+  return [n.where.label];
+};
+/**
+ * For documents whose names are the same, one cue that tells each apart: the shortest end of its folder no
+ * same-named document shares, or else when it was saved.
+ */
+function twinCues(nodes: readonly MapNode[]): Map<string, string> {
+  const byName = new Map<string, MapNode[]>();
+  for (const n of nodes) {
+    const k = sameName(n.title);
+    if (!k) continue;
+    byName.set(k, [...(byName.get(k) ?? []), n]);
+  }
+  const out = new Map<string, string>();
+  for (const same of byName.values()) {
+    if (same.length < 2) continue;
+    const folders = same.map(folderOf);
+    same.forEach((n, i) => {
+      const mine = folders[i];
+      for (let k = 1; k <= mine.length; k++) {
+        const tail = mine.slice(-k).join("/");
+        if (folders.every((f, j) => j === i || f.slice(-k).join("/") !== tail)) { out.set(n.id, tail); return; }
+      }
+      out.set(n.id, when(n.date) || mine.join("/"));
+    });
+  }
+  return out;
+}
 
 // Two looks that follow the app theme. Light: a matte architectural model on the workspace's paper
 // (neutral scene, colour only where it means something). Dark: the "memory space" of the v4 design.
@@ -126,6 +163,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
   const layout = useMemo(() => stepLayout(data), [data]);
   const byId = useMemo(() => new Map(data.nodes.map((node) => [node.id, node])), [data]);
   const connections = useMemo(() => mapConnections(data), [data]);
+  const twins = useMemo(() => twinCues(data.nodes), [data]);
   const active = id ? byId.get(id) : undefined;
   const q = query.trim();
   const matches = useMemo(() => {
@@ -335,12 +373,30 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     let lines = true;
     let neighbors = new Set<string>();
     let dirty = true;
+    // Frames are drawn only when something changed or moves (camera flight, spin, damping); a resting map asks for none.
+    let raf = 0;
+    let started = false;
+    let last = 0;
+    let inTick = false;
+    let fresh = true; // the first frame after a rest steps the controls by one ordinary frame, not by the rest's length
+    let tick: (now: number) => void = () => {};
+    const wake = () => {
+      if (raf || !started || document.hidden) return;
+      if (!inTick) fresh = true;
+      raf = requestAnimationFrame((now) => tick(now));
+    };
+    const invalidate = () => {
+      dirty = true;
+      wake();
+    };
+    const sizes = new Map<string, { w: number; h: number }>();
+    let focusId: string | null = null; // the label keyboard focus is on
     let visible = new Set<string>();
     const selectable = (node: MapNode) => visible.has(node.id);
 
     let afterPaint = () => {};
     const paint = () => {
-      dirty = true;
+      invalidate();
       afterPaint();
       visible = visibleNodes({ data, connections, group: activeGroup, node: activeId, matches: searchMatches ? [...searchMatches] : null });
       for (const l of strongs) l.visible = lines && !!activeId;
@@ -415,7 +471,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       } else {
         flight = { from: camera.position.clone(), to: destination, targetFrom: controls.target.clone(), targetTo: target.clone(), start: performance.now() };
       }
-      dirty = true;
+      invalidate();
     };
     const move = (target: THREE.Vector3, distance: number, overview = false) => {
       fitted = overview;
@@ -515,7 +571,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       const delta = camera.position.clone().sub(controls.target);
       delta.setLength(THREE.MathUtils.clamp(delta.length() * factor, controls.minDistance, controls.maxDistance));
       camera.position.copy(controls.target).add(delta);
-      dirty = true;
+      invalidate();
     };
     viewport.current = {
       group: (id) => chooseGroup(id, id === null),
@@ -549,7 +605,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       if (off) camera.setViewOffset(width, height, -off, 0, width, height);
       else camera.clearViewOffset();
       camera.updateProjectionMatrix();
-      dirty = true;
+      invalidate();
     };
     const size = () => {
       width = Math.max(1, host.clientWidth);
@@ -571,7 +627,8 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         controls.target.copy(f.target);
         camera.position.copy(f.target).addScaledVector(angle, f.distance);
       }
-      dirty = true;
+      sizes.clear(); // label widths follow the view's width
+      invalidate();
     };
     afterPaint = applyOffset;
     const observer = new ResizeObserver(size);
@@ -586,7 +643,10 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       const dot = document.createElement("span");
       dot.className = "rf-dot";
       dot.style.background = color;
-      const parts: Node[] = [dot, document.createTextNode(name)];
+      const title = document.createElement("span");
+      title.className = "rf-t";
+      title.textContent = name;
+      const parts: Node[] = [dot, title];
       if (small) { const el = document.createElement("small"); el.textContent = small; parts.push(el); }
       if (sub) { const el = document.createElement("span"); el.className = "rf-sub"; el.textContent = sub; parts.push(el); }
       b.replaceChildren(...parts);
@@ -606,6 +666,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     rootButton.type = "button";
     rootButton.className = "rf-label rf-root";
     rootButton.textContent = "전체 자료";
+    rootButton.dataset.k = "root";
     rootButton.title = "처음 보기 (전체)";
     rootButton.onclick = () => chooseGroup(null, true);
     labels.appendChild(rootButton);
@@ -613,21 +674,37 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       const b = document.createElement("button");
       b.type = "button";
       b.hidden = true;
-      b.className = "rf-label";
+      b.className = "rf-label rf-node";
       labels.appendChild(b);
       return b;
     });
+    // A label's size is read from the page once per look (content, selected, folded) and kept: reading every label's
+    // width on every frame forces a layout each time. Fonts arriving or the view changing size empty the cache.
+    const sizeOf = (b: HTMLButtonElement) => {
+      const key = `${b.className}\u0002${b.getAttribute("aria-pressed")}\u0002${b.dataset.k}`;
+      let s = sizes.get(key);
+      if (!s) {
+        if (sizes.size > 3000) sizes.clear();
+        s = { w: b.offsetWidth, h: b.offsetHeight };
+        sizes.set(key, s);
+      }
+      return s;
+    };
+    const onFonts = () => { sizes.clear(); invalidate(); };
+    document.fonts?.addEventListener("loadingdone", onFonts);
     const vector = new THREE.Vector3();
     const project = (point: THREE.Vector3) => {
       vector.copy(point).project(camera);
       return { x: (vector.x * 0.5 + 0.5) * width, y: (0.5 - vector.y * 0.5) * height, visible: vector.z >= -1 && vector.z <= 1 };
     };
-    // not under the floating panels either
-    const inside = (p: ReturnType<typeof project>) => {
+    // the strip of the map not under the floating panels
+    const freeStrip = () => {
       const wide = !embedded && width >= 1000;
-      const left = wide ? (width >= 1280 ? 402 : 362) : 4;
-      const right = wide && activeId ? 352 : 4;
-      return p.visible && p.x > left && p.x < width - right && p.y > 4 && p.y < height - 4;
+      return { left: wide ? (width >= 1280 ? 402 : 362) : 4, right: width - (wide && activeId ? 352 : 4), bottom: height - 4 };
+    };
+    const inside = (p: ReturnType<typeof project>) => {
+      const { left, right, bottom } = freeStrip();
+      return p.visible && p.x > left && p.x < right && p.y > 4 && p.y < bottom;
     };
     let screenNodes: { node: MapNode; x: number; y: number }[] = [];
     let screenHubs: { id: string; x: number; y: number }[] = [];
@@ -636,34 +713,45 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     leaders.setAttribute("class", "rf-leaders");
     leaders.setAttribute("aria-hidden", "true");
     labels.prepend(leaders);
-    const drawLabels = () => {
+    /**
+     * Labels keep one on-screen size (no scaling with depth), so the box used to keep them apart is the box drawn
+     * and the box that takes the click. Room goes to the selected document, then the one under the pointer or
+     * keyboard, then its ties, then the places, then the rest (nearer first). When it runs out the second lines
+     * fold first; a label that still has no room is hidden — with its button, so nothing invisible can be clicked.
+     */
+    const drawLabels = (settled: boolean) => {
       const occupied: { left: number; top: number; right: number; bottom: number }[] = [];
       const lines: string[] = [];
-      const place = (button: HTMLButtonElement, x: number, y: number, depth = 1) => {
-        const w = button.offsetWidth;
-        const h = button.offsetHeight;
-        const left = Math.max(5, Math.min(x, width - w - 5));
-        for (const dy of [0, -30, 30, -60, 60]) {
-          const top = y + dy;
-          if (top < 5 || top + h > height - 5) continue;
-          const rect = { left, top, right: left + w, bottom: top + h };
-          if (occupied.some((o) => rect.left < o.right + 5 && rect.right + 5 > o.left && rect.top < o.bottom + 4 && rect.bottom + 4 > o.top)) continue;
-          occupied.push(rect);
-          // nearer labels a little bigger, farther ones a little smaller (0.92–1.08), so labels share the scene's depth
-          const k = Math.max(0.92, Math.min(1.08, depth));
-          button.style.transform = `translate(${left}px, ${top}px) scale(${k.toFixed(3)})`;
-          button.style.transformOrigin = "0 50%";
-          if (dy) lines.push(`M${x - 9} ${y + h / 2}L${left + 2} ${top + h / 2}`); // from the point (x − 12, its middle) to the label
-          return true;
+      const strip = freeStrip();
+      const minX = strip.left + 4, maxX = strip.right - 4, maxY = strip.bottom - 1;
+      // whole pixels once the camera rests (sharp text); while it moves, smooth sub-pixel steps
+      const px = (v: number) => (settled ? Math.round(v) : Math.round(v * 4) / 4).toString();
+      const place = (b: HTMLButtonElement, x: number, y: number, gap = 12) => {
+        b.hidden = false;
+        const { w, h } = sizeOf(b);
+        const step = Math.max(24, Math.round(h * 0.7));
+        for (const side of [1, -1]) {
+          const left = Math.max(minX, Math.min(side > 0 ? x + gap : x - gap - w, maxX - w));
+          for (const dy of [0, -step, step, -2 * step, 2 * step, -3 * step, 3 * step]) {
+            const top = y - h / 2 + dy;
+            if (top < 5 || top + h > maxY) continue;
+            const rect = { left, top, right: left + w, bottom: top + h };
+            if (occupied.some((o) => rect.left < o.right + 5 && rect.right + 5 > o.left && rect.top < o.bottom + 4 && rect.bottom + 4 > o.top)) continue;
+            occupied.push(rect);
+            b.style.transform = `translate(${px(left)}px, ${px(top)}px)`;
+            if (dy) lines.push(side > 0 ? `M${x + 4} ${y}L${left + 2} ${top + h / 2}` : `M${x - 4} ${y}L${left + w - 2} ${top + h / 2}`);
+            return true;
+          }
         }
+        b.hidden = true;
         return false;
       };
+      const hits = new Map<string, number>();
+      if (searchMatches) for (const id of searchMatches) { const g = byId.get(id)?.group; if (g) hits.set(g, (hits.get(g) ?? 0) + 1); }
       const placeGroups = () => {
-        const hits = new Map<string, number>();
-        if (searchMatches) for (const id of searchMatches) { const g = byId.get(id)?.group; if (g) hits.set(g, (hits.get(g) ?? 0) + 1); }
         const rootPoint = project(origin);
-        rootButton.hidden = !inside(rootPoint);
-        if (!rootButton.hidden) rootButton.hidden = !place(rootButton, rootPoint.x + 12, rootPoint.y - rootButton.offsetHeight / 2);
+        if (inside(rootPoint)) place(rootButton, rootPoint.x, rootPoint.y, 12);
+        else rootButton.hidden = true;
         const ordered = [...groups.keys()].map((key, i) => ({ key, i }));
         // the opened place first, then places with search hits, then the bigger ones
         ordered.sort((a, b) => Number(b.key === activeGroup) - Number(a.key === activeGroup) || (hits.get(b.key) ?? 0) - (hits.get(a.key) ?? 0) || groups.get(b.key)!.count - groups.get(a.key)!.count);
@@ -672,51 +760,75 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
           const g = groups.get(key)!;
           const point = project(g.center.clone().add(new THREE.Vector3(0, 0.18, 0)));
           const b = groupButtons[i];
-          b.hidden = !inside(point);
-          if (b.hidden) continue;
+          if (!inside(point)) { b.hidden = true; continue; }
           screenHubs.push({ id: key, x: point.x, y: point.y });
           const focused = key === activeGroup;
           const n = hits.get(key) ?? 0;
           chip(b, groupColor(P, i), key, n ? `${g.count} · ${n}건` : String(g.count), focused && g.count > GROUP_CAP ? `연결 많은 ${GROUP_CAP}개만 보여요` : "");
           b.setAttribute("aria-pressed", String(focused));
-          b.style.opacity = (activeGroup && !focused) || (searchMatches && !n) ? "0.38" : "1";
-          b.hidden = !place(b, point.x + 14, point.y - b.offsetHeight / 2);
+          // quieter in colour rather than see-through, so the name keeps its contrast
+          b.toggleAttribute("data-quiet", (!!activeGroup && !focused) || (!!searchMatches && !n));
+          place(b, point.x, point.y, 14);
         }
       };
       screenNodes = nodes.filter(selectable).map((node) => ({ node, ...project(positions.get(node.id)!) })).filter(inside);
-      // item names only where they help: the selected one, its neighbours, the one under the pointer, a chosen place or search
-      const labelsToShow = [...screenNodes];
-      labelsToShow.sort((a, b) => Number(b.node.id === activeId) - Number(a.node.id === activeId)
-        || Number(b.node.id === hotId) - Number(a.node.id === hotId)
-        || Number(neighbors.has(b.node.id)) - Number(neighbors.has(a.node.id)));
-      let i = 0;
-      const maxLabels = width < 500 ? 6 : 14;
-      let groupsPlaced = false;
-      for (const point of labelsToShow) {
-        if (!groupsPlaced && point.node.id !== activeId) {
-          placeGroups();
-          groupsPlaced = true;
-        }
-        if (i >= maxLabels) break;
-        const b = pool[i];
-        const n = point.node;
+      const rank = (nid: string) => nid === activeId ? 0 : nid === focusId || nid === hotId ? 1 : neighbors.has(nid) ? 2 : searchMatches?.has(nid) ? 3 : 4;
+      const ordered = screenNodes.map((p) => ({ ...p, rank: rank(p.node.id), d: camera.position.distanceToSquared(positions.get(p.node.id)!) }))
+        .sort((a, b) => a.rank - b.rank || a.d - b.d)
+        .slice(0, pool.length);
+      // the same document keeps the same button while it stays on screen (keyboard focus stays on it, nothing re-measured)
+      const held = new Map(pool.filter((b) => !b.hidden && b.dataset.mapNode).map((b) => [b.dataset.mapNode!, b]));
+      const kept = new Set(ordered.map((c) => held.get(c.node.id)).filter((b): b is HTMLButtonElement => !!b));
+      const spare = pool.filter((b) => !kept.has(b));
+      const activeName = activeId ? sameName(byId.get(activeId)?.title ?? "") : "";
+      const shown = ordered.map((c) => {
+        const b = held.get(c.node.id) ?? spare.shift()!;
+        const n = c.node;
         const link = activeId && n.id !== activeId ? (connections.get(n.id) ?? []).find((l) => l.a === activeId || l.b === activeId) : undefined;
+        // documents with the same name as the chosen one say which copy they are (a folder, or else when)
+        const cue = twins.get(n.id);
+        const tellApart = cue && (n.id === activeId || sameName(n.title) === activeName) ? cue : "";
         // the chosen one says where it lives; a neighbour says why it is tied; the one under the pointer both
-        const sub = n.id === activeId ? `${n.kind === "note" ? "메모" : n.where.label}` : link ? why(link) : n.id === hotId ? `연결 ${degree.get(n.id) ?? 0} · ${n.where.label}` : "";
+        const sub = n.id === activeId ? tellApart || (n.kind === "note" ? "메모" : n.where.label)
+          : link ? [why(link), tellApart].filter(Boolean).join(" · ")
+          : n.id === hotId || n.id === focusId ? `연결 ${degree.get(n.id) ?? 0} · ${n.where.label}` : "";
         chip(b, P.kind[n.kind] ?? P.kind.file, n.title, "", sub);
-        b.title = n.title;
+        b.title = tellApart ? `${n.title} · ${tellApart}` : n.title;
         b.dataset.mapNode = n.id;
         b.setAttribute("aria-pressed", String(n.id === activeId));
-        // farther ones fainter
-        const f = camera.position.distanceTo(controls.target) / Math.max(0.1, camera.position.distanceTo(positions.get(n.id)!));
-        b.style.opacity = n.id === activeId || n.id === hotId || neighbors.has(n.id) ? "1" : String(Math.max(0.5, Math.min(1, f * f)));
-        b.onclick = () => choose(point.node.id, true);
-        b.hidden = false;
-        if (!place(b, point.x + 12, point.y - b.offsetHeight / 2, f)) continue;
-        i++;
+        b.onclick = () => choose(n.id, true);
+        return { ...c, b };
+      });
+      const used = new Set(shown.map((c) => c.b));
+      for (const b of pool) if (!used.has(b)) b.hidden = true;
+      const maxLabels = width < 500 ? 6 : 14;
+      /** one layout try; labels from `foldFrom` on (in priority order) show their name only */
+      const pass = (foldFrom: number) => {
+        occupied.length = 0;
+        lines.length = 0;
+        let placed = 0, missed = 0, groupsPlaced = false;
+        for (const [i, c] of shown.entries()) {
+          if (!groupsPlaced && c.rank > 2) { placeGroups(); groupsPlaced = true; }
+          if (placed >= maxLabels) { c.b.hidden = true; continue; }
+          c.b.classList.toggle("rf-fold", i >= foldFrom && c.rank > 0);
+          if (place(c.b, c.x, c.y)) placed++;
+          else if (c.rank <= 2) missed++;
+        }
+        if (!groupsPlaced) placeGroups();
+        return missed;
+      };
+      // before a name of the selected document's circle (itself, pointer or keyboard, its ties) has to go,
+      // the second lines fold, the least important first; the selected one keeps its own
+      // (when folding cannot make room for all of them, the try that shows the most with the fewest folds wins)
+      const circle = shown.filter((c) => c.rank <= 2).length;
+      let best = { from: circle, missed: Infinity }, lastTry = -1;
+      for (let from = circle; from >= Math.min(1, circle); from--) {
+        const missed = pass(from);
+        lastTry = from;
+        if (missed < best.missed) best = { from, missed };
+        if (!missed) break;
       }
-      if (!groupsPlaced) placeGroups();
-      for (; i < pool.length; i++) pool[i].hidden = true;
+      if (lastTry !== best.from) pass(best.from);
       leaders.innerHTML = lines.length ? `<path d="${lines.join("")}"/>` : "";
     };
 
@@ -784,13 +896,14 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
     };
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
     canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); setContextLost(true); });
-    canvas.addEventListener("webglcontextrestored", () => { setContextLost(false); dirty = true; });
+    canvas.addEventListener("webglcontextrestored", () => { setContextLost(false); invalidate(); });
 
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const delta = Math.min(0.1, (now - last) / 1000);
+    let moving = false;
+    tick = (now: number) => {
+      raf = 0;
+      inTick = true;
+      const delta = fresh ? 1 / 60 : Math.min(0.1, Math.max(0, (now - last) / 1000));
+      fresh = false;
       last = now;
       if (flight) {
         const t = Math.min(1, (now - flight.start) / 420);
@@ -800,20 +913,47 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
         dirty = true;
         if (t >= 1) flight = null;
       }
-      if (!controls.update(delta) && !dirty) return;
-      dirty = false;
-      const d = camera.position.distanceTo(controls.target);
-      (scene.fog as THREE.Fog).near = d * 0.75;
-      (scene.fog as THREE.Fog).far = d * 2.6;
-      halo.quaternion.copy(camera.quaternion);
-      renderer.render(scene, camera);
-      drawLabels();
+      const moved = controls.update(delta) || !!flight;
+      const settling = moving && !moved; // one more pass once it stops, to put the labels on whole pixels
+      moving = moved;
+      if (moved || dirty || settling) {
+        dirty = false;
+        const d = camera.position.distanceTo(controls.target);
+        (scene.fog as THREE.Fog).near = d * 0.75;
+        (scene.fog as THREE.Fog).far = d * 2.6;
+        halo.quaternion.copy(camera.quaternion);
+        renderer.render(scene, camera);
+        drawLabels(!moved);
+      }
+      if (moved || controls.autoRotate) wake();
+      inTick = false;
     };
+    // dragging and damping move the camera inside the controls: draw when they say it changed
+    controls.addEventListener("change", invalidate);
+    const onFocusIn = (event: FocusEvent) => {
+      const nid = (event.target as HTMLElement).dataset?.mapNode ?? null;
+      if (nid !== focusId) { focusId = nid; invalidate(); }
+    };
+    const onFocusOut = () => { if (focusId) { focusId = null; invalidate(); } };
+    labels.addEventListener("focusin", onFocusIn);
+    labels.addEventListener("focusout", onFocusOut);
+    // a hidden tab draws nothing; coming back draws once
+    const onVisibility = () => {
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+      else invalidate();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    started = true;
     paint();
-    raf = requestAnimationFrame(tick);
     return () => {
+      started = false;
       cancelAnimationFrame(raf);
       clearTimeout(spinTimer);
+      controls.removeEventListener("change", invalidate);
+      labels.removeEventListener("focusin", onFocusIn);
+      labels.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("visibilitychange", onVisibility);
+      document.fonts?.removeEventListener("loadingdone", onFonts);
       floorGrid.geometry.dispose();
       (floorGrid.material as THREE.Material).dispose();
       drops.geometry.dispose();
@@ -859,7 +999,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
       labels.replaceChildren();
       viewport.current = null;
     };
-  }, [data, layout, byId, connections, dark, embedded]);
+  }, [data, layout, byId, connections, twins, dark, embedded]);
 
   useEffect(() => {
     if (selected && byId.has(selected)) viewport.current?.node(selected, true);
@@ -1086,7 +1226,7 @@ export default function MapView({ data, selected, onOpen, onCompare, embedded = 
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: P.kind[node.kind] }} />
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-semibold">{node.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-[var(--s-muted)]">{why(link)}{alike.has(titleKey(node.title)) || node.kind !== "note" ? ` · ${node.where.label}` : ""}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-[var(--s-muted)]">{why(link)}{alike.has(titleKey(node.title)) ? ` · ${twins.get(node.id) ?? node.where.label}` : node.kind !== "note" ? ` · ${node.where.label}` : ""}</span>
                     </span>
                   </button>
                   {link.type === "evidence" ? <span className="sr-only">메모 근거</span> : (
