@@ -660,7 +660,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
 
 
   return (
-    <div data-scroll className="scroll-thin min-h-0 flex-1 overflow-auto">
+    <div data-scroll className="rf-note-scroll scroll-thin min-h-0 flex-1 overflow-auto">
       <div className="rf-memo-top">
           <button onClick={onBack} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent md:hidden" aria-label="모든 메모">
             <ArrowLeft className="h-4 w-4" />

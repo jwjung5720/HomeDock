@@ -26,8 +26,11 @@ try{
     if(await fetch(url+"/api/health").then(r=>r.ok,()=>false))break;
     await delay(100);
   }
-  const docs=await fetch(url+"/api/items").then(r=>r.json());
-  const pdf=docs.find(d=>d.kind==="pdf"&&d.original);
+  // the plain list holds only the newest bookmarks: the stored PDF can be pushed out, so look it up by name too
+  const docs=[...await fetch(url+"/api/items").then(r=>r.json()),...await fetch(url+"/api/items?q="+encodeURIComponent("브랜드전략")).then(r=>r.json(),()=>[])];
+  // still none: the map lists every document
+  let pdf=docs.find(d=>d.kind==="pdf"&&d.original);
+  if(!pdf){const node=(await fetch(url+"/api/map").then(r=>r.json())).nodes.find(n=>n.kind==="pdf");if(node)pdf=await fetch(url+"/api/items/"+node.id).then(r=>r.json());if(!pdf?.original)pdf=undefined;}
   assert(pdf,"This acceptance test requires a searchable PDF in the local library");
   browser=await chromium.connectOverCDP(process.env.CDP_URL||"http://127.0.0.1:9333");
   for(const [width,height] of [[1280,800],[1440,900],[1920,1080],[390,844]]){
@@ -67,6 +70,16 @@ try{
       await editor.fill(body);await saved;
       const id=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
       assert.equal((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body,body);
+      // a fresh memo with no citation is one full-width page: no side panel, no margin marks
+      assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0,"side panel shown on a fresh memo");
+      assert.equal(await p.locator(".cm-cite-mark").count(),0);
+      if(width>=1000){
+        // the panel button opens it on 연결 (nothing to show on 원문 yet), and closing it keeps the page as it was
+        await p.getByRole("button",{name:"옆 패널 (원문 · 연결 · AI 기록)"}).click();
+        assert.equal(await p.getByRole("tab",{name:"연결"}).getAttribute("aria-selected"),"true","the panel opened on an empty 원문 tab");
+        assert.equal(await p.getByText("원문이 여기 열려요").count(),0);
+        await p.getByRole("button",{name:"옆 패널 닫기"}).click();assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0);
+      }
       // the writer's caret: end of the sentence "…함께 살펴본다." (third line)
       await editor.click();await p.keyboard.press("Control+Home");await p.keyboard.press("ArrowDown");await p.keyboard.press("ArrowDown");await p.keyboard.press("End");
       const caret=await editor.evaluate(el=>el.selectionStart);assert.equal(body.slice(0,caret).split("\n").length,3);
@@ -100,9 +113,32 @@ try{
         assert(after.startsWith(line+"\n\n> "),"quote not right after the sentence's line");
         assert(after.endsWith(body.slice(line.length).replace(/^\n+/,"")),"text after the sentence changed");
         await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,caret);
+        // margin citation: beside the quote, the source's short name and place; the full name is in its label
+        const mark=p.locator(".cm-cite-mark").first();await mark.waitFor();
+        const short=pdf.title.replace(/\.pdf$/i,"").slice(0,4);
+        assert((await mark.innerText()).includes(short),"margin mark without the source name: "+await mark.innerText());
+        assert(/\d+(쪽|줄)/.test(await mark.innerText()),"margin mark without a page or line");
+        assert((await mark.getAttribute("aria-label")).includes("근거 원문"),"margin mark has no full label");
+        // closing the panel goes on writing: same caret, the text typed next lands there
+        await p.getByRole("button",{name:"옆 패널 닫기"}).click();
+        assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0,"panel still there after closing");
+        await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,caret);
+        const typedPut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+id)&&r.ok());
+        await p.keyboard.type(" 닫고 이어씀");await typedPut;
+        const typed=(await fetch(url+"/api/notes/"+id).then(r=>r.json())).body;
+        assert.equal(typed,after.slice(0,caret)+" 닫고 이어씀"+after.slice(caret),"typing after closing the panel did not land at the caret");
+        if(width>=1280){ // with room, the mark sits in the right margin of the text column
+          await p.waitForFunction(()=>{const m=document.querySelector(".cm-cite-mark")?.getBoundingClientRect(),c=document.querySelector(".cm-content")?.getBoundingClientRect();return m&&c&&m.width>0&&m.left>=c.right&&m.right<=innerWidth;},null,{timeout:4000})
+            .catch(async e=>{console.error("margin mark:",await p.evaluate(()=>[document.querySelector(".cm-cite-mark")?.getBoundingClientRect().toJSON(),document.querySelector(".cm-content")?.getBoundingClientRect().toJSON(),document.querySelector(".rf-note-scroll")?.clientWidth]));throw Error("margin mark not in the right margin at "+width)});
+        }
+        // the margin mark opens the original at the quoted words, in the panel again
+        await mark.click();
+        await p.getByRole("tablist",{name:"옆 패널"}).waitFor();
+        assert.equal(await p.getByRole("tab",{name:"원문"}).getAttribute("aria-selected"),"true");
+        await p.getByText(/메모에 붙일 때와 같은 원문이에요/).first().waitFor();
         // the 연결 tab lists the memo's quotes
         await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("group",{name:"이 메모의 연결"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator("iframe").first().waitFor();
-        body=after;
+        body=typed;
         const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
         assert.equal(await handle.getAttribute("aria-valuenow"),"526");
         await p.getByRole("button",{name:"탭 전체로 보기"}).click();assert(await p.locator("main").isHidden());
@@ -389,7 +425,8 @@ try{
         await edMl.click();await p.keyboard.press("End");await p.keyboard.type(" 편집됨");await a1Put;
         for(const aid of a1Ids)await fetch(url+"/api/notes/"+aid,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         // from a memo's citations straight to the map, with the memo chosen and its sources around it
-        await p.goto(url+"/#view=notes&note="+id);await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
+        await p.goto(url+"/#view=notes&note="+id);assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0); // no panel: the citations sit under the memo
+        await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();
         assert((await chosen.textContent()).includes(title.slice(0,10)),"map did not open on the memo");
       }
@@ -461,7 +498,10 @@ try{
         await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
         if(width===1280)await p.screenshot({path:"/tmp/cited-in.png"});
-        await p.goto(url+"/#view=notes&note="+newId);await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();await p.getByRole("tab",{name:"연결"}).click();
+        await p.goto(url+"/#view=notes&note="+newId);await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
+        // no original open: the memo is one page until the panel button opens the panel, on 연결
+        assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0);await p.getByRole("button",{name:"옆 패널 (원문 · 연결 · AI 기록)"}).click();
+        assert.equal(await p.getByRole("tab",{name:"연결"}).getAttribute("aria-selected"),"true");
         // the quote opens the same place of the original; the desk is empty again
         await p.getByRole("region",{name:"근거"}).getByRole("button").filter({hasText:pdf.title.split(/[_ .]/)[0]}).first().click();
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));

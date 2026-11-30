@@ -175,6 +175,25 @@
 .rf-right-empty b{display:block;color:hsl(var(--foreground));font-size:16px;margin-bottom:4px}
 .rf-right-empty kbd{background:hsl(var(--muted));border-radius:5px;padding:1px 5px;font-size:12px;font-weight:650}
 
+/* 여백 출처 표시: 근거가 있는 문단 옆의 짧은 원문 이름 · 쪽/줄 (좁으면 그 줄 끝에 작게) */
+.rf-note-scroll{container-type:inline-size}
+.cm-cite-margin{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:8px;vertical-align:1px;line-height:1.3;white-space:normal}
+.cm-cite-mark{display:inline-flex;align-items:baseline;gap:5px;max-width:100%;padding:2px 8px;border-radius:7px;border:1px solid hsl(var(--border));background:hsl(var(--card));font-size:12px;font-weight:550;color:hsl(var(--muted-foreground));text-align:left;cursor:pointer;font-style:normal}
+.cm-cite-mark:hover{color:hsl(var(--foreground));border-color:hsl(var(--muted-foreground) / .45)}
+.cm-cite-mark:focus-visible{outline:2px solid hsl(var(--primary));outline-offset:1px;color:hsl(var(--foreground))}
+.cm-cite-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9em}
+.cm-cite-where{flex:none;font-variant-numeric:tabular-nums;opacity:.85}
+.cm-cite-mark em{flex:none;font-style:normal;font-weight:700;font-size:11px;padding:0 5px;border-radius:5px;background:hsl(var(--hl) / .55);color:hsl(var(--hl-fg))}
+.cm-cite-mark[data-warn]{border-color:hsl(var(--warn) / .5)}
+@container (min-width: 990px){
+  .cm-cited{position:relative}
+  .cm-cite-margin{position:absolute;top:5px;left:calc(100% + 14px);width:8.5rem;margin:0;flex-direction:column;align-items:flex-start}
+  .cm-cite-mark{border-color:transparent;background:transparent;padding:1px 6px;border-left:2px solid hsl(var(--border));border-radius:0 6px 6px 0}
+  .cm-cite-mark:hover{background:hsl(var(--accent));border-left-color:hsl(var(--primary) / .6)}
+  .cm-cite-mark[data-warn]{border-color:transparent;border-left-color:hsl(var(--warn))}
+  .cm-cite-name{max-width:5.5rem}
+}
+
 /* 자료함 */
 .rf-lib-places{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .rf-lib-places button{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:10px;border:1px solid hsl(var(--border));font-size:13.5px;font-weight:600;color:hsl(var(--foreground))}
