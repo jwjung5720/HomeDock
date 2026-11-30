@@ -672,6 +672,33 @@ describe("save queue (NoteSync)", () => {
     expect(s.state.draft?.body.endsWith("다음 단락\n\n> 둘째\n")).toBe(true);
   });
 
+  it("adopt never drops typing made while a restore/undo request was in flight", async () => {
+    const n = (await call("POST", "/api/notes", { title: "복원 경합", body: "초기" })).body as Note;
+    const drafts = memory();
+    const s = new NoteSync(n.id, { api: httpApi, drafts, delay: 10_000, tab: { id: "tabrest1", alive: () => true } });
+    await s.load();
+    const gen = s.editGeneration;
+    // server restores an earlier version (v2), while the user types locally before the response arrives
+    const restored = (await call("PUT", `/api/notes/${n.id}`, { title: "복원 경합", body: "복원된 본문", project: null, baseVersion: 1 })).body as Note;
+    s.edit({ body: "초기 + NEW_TYPING" });
+    const applied = s.adopt(restored, gen);
+    expect(applied).toBe(false);
+    expect(s.state.status).toBe("conflict");
+    expect(s.state.draft?.body).toBe("초기 + NEW_TYPING");
+    expect(s.state.conflict?.body).toBe("복원된 본문");
+    expect(JSON.parse(drafts.m.get(`refind-note-draft:${n.id}:tabrest1`)!).body).toBe("초기 + NEW_TYPING");
+    // user chooses to keep their typing -> saved cleanly on top of restored version
+    await s.keepMine();
+    expect(s.state.status).toBe("saved");
+    expect((await call("GET", `/api/notes/${n.id}`)).body.body).toBe("초기 + NEW_TYPING");
+    // if no local edits happened in flight, adopt applies directly
+    const gen2 = s.editGeneration;
+    const v4 = (await call("PUT", `/api/notes/${n.id}`, { title: "복원 경합", body: "정상 복원", project: null, baseVersion: s.state.note!.version })).body as Note;
+    expect(s.adopt(v4, gen2)).toBe(true);
+    expect(s.state.status).toBe("saved");
+    expect(s.state.draft?.body).toBe("정상 복원");
+  });
+
   it("appending evidence goes through the same queue as typing", async () => {
     const n = (await call("POST", "/api/notes", { title: "근거" })).body as Note;
     const all = new NoteSyncs({ api: httpApi, drafts: memory(), delay: 1 });

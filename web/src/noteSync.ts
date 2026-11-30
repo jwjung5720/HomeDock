@@ -338,14 +338,30 @@ export class NoteSync {
     this.writeBackup();
   }
 
+  get editGeneration() {
+    return this.edits;
+  }
+
   /** The server saved a newer version on our behalf (a restored earlier version): show it, as if this tab had saved it. */
-  adopt(n: Note) {
+  adopt(n: Note, expectedEdits?: number): boolean {
     const cur = this.state.note;
-    if (!cur || n.id !== this.id || n.version <= cur.version) return;
+    if (!cur || n.id !== this.id || n.version <= cur.version) return true;
+    // the user kept typing while the restore/undo request was in flight: keep their draft and hand off to Conflict
+    if (expectedEdits !== undefined && this.edits !== expectedEdits) {
+      if (this.timer !== null) {
+        this.deps.clearTimer(this.timer);
+        this.timer = null;
+      }
+      this.set({ status: "conflict", conflict: n, error: "", retryIn: null });
+      this.writeBackup();
+      this.onSaved?.(n);
+      return false;
+    }
     this.edits++;
     this.set({ note: n, draft: content(n), conflict: null, status: "saved", restored: false, error: "", retryIn: null });
     this.writeBackup();
     this.onSaved?.(n);
+    return true;
   }
 
   /**

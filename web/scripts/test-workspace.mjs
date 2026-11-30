@@ -219,7 +219,25 @@ try{
         await p.getByRole("button",{name:"실행 취소"}).click();
         await p.waitForFunction(()=>document.querySelector("[aria-label='본문 (Markdown)']")?.value==="첫 줄\n둘째 줄");
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄");
-        await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");}
+        await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");
+        // A2: typing while restore-undo response is delayed must survive via Conflict (not overwritten, backup kept)
+        await p.getByRole("button",{name:"이전 버전"}).click();
+        const hist2=p.getByRole("dialog",{name:"이전 버전"});
+        await hist2.getByRole("button",{name:/되돌리기 전/}).first().click();
+        await hist2.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist2.waitFor({state:"detached"});
+        let releaseUndo,undoDone;const heldUndo=new Promise(r=>releaseUndo=r);const handledUndo=new Promise(r=>undoDone=r);
+        await p.route(`**/api/notes/${gid}/versions/*/restore`,async r=>{const resp=await r.fetch();await heldUndo;await r.fulfill({response:resp});undoDone();});
+        await p.getByRole("button",{name:"실행 취소"}).click();
+        await ed.click();await p.keyboard.press("Control+End");await p.keyboard.type("\nNEW_TYPING");
+        releaseUndo();await handledUndo;await p.unroute(`**/api/notes/${gid}/versions/*/restore`);
+        await p.getByRole("button",{name:"화면의 내용으로 저장"}).waitFor();
+        assert((await ed.evaluate(e=>e.value)).includes("NEW_TYPING"),"A2 NEW_TYPING lost after delayed undo");
+        await p.reload();
+        const edAfter=p.getByRole("textbox",{name:"본문 (Markdown)"});await edAfter.waitFor();
+        assert((await edAfter.evaluate(e=>e.value)).includes("NEW_TYPING"),"A2 NEW_TYPING backup lost after reload");
+        await p.getByRole("button",{name:"화면의 내용으로 저장"}).click();
+        await p.waitForFunction(async id=>(await fetch("/api/notes/"+id).then(r=>r.json())).body.includes("NEW_TYPING"),gid);
+        const wReset=put();await edAfter.fill("첫 줄\n둘째 줄");await wReset;}
         // two tabs of one browser: B's save must not wipe A's unsaved text; once A is closed its text is offered
         {const notePath=new URL(p.url()).hash;const pa=await context.newPage();pa.setDefaultTimeout(8000);
         await pa.route("**/api/notes/"+gid,r=>r.request().method()==="PUT"?r.fulfill({status:503,json:{error:"잠시 문제"}}):r.fallback());

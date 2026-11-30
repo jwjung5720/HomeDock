@@ -19,16 +19,17 @@ const REASON: Record<NoteVersionInfo["reason"], string> = {
 /** what the note is on screen now (the draft, so the last second of typing counts) */
 const live = (id: string) => syncs.peek(id)?.state.draft ?? null;
 
-/** go back to version `vid`; returns the version that holds what was replaced (to undo), or null */
-async function restore(id: string, vid: number): Promise<number | null> {
+/** go back to version `vid`; returns the version that holds what was replaced (to undo) and whether it applied directly */
+async function restore(id: string, vid: number): Promise<{ undo: number | null; applied: boolean }> {
   const s = syncs.get(id);
   await s.flush(); // what is still being typed is saved first, so it is the thing kept (and the base of the restore)
   const note = s.state.note;
   if (s.state.status !== "saved" || !note) throw new Error("메모를 먼저 저장해야 되돌릴 수 있어요");
+  const gen = s.editGeneration;
   try {
     const r = await notesApi.restoreVersion(id, vid, note.version);
-    s.adopt(r.note);
-    return r.undo;
+    const applied = s.adopt(r.note, gen);
+    return { undo: r.undo, applied };
   } catch (e) {
     void s.refresh(); // changed elsewhere: show that version instead of a stale one
     throw e;
@@ -87,20 +88,24 @@ export default function NoteHistory({ id, onClose }: { id: string; onClose: () =
     if (!picked) return;
     setBusy(true);
     try {
-      const undo = await restore(id, picked.id);
+      const { undo, applied } = await restore(id, picked.id);
       const when = ago(picked.at);
       onClose();
-      toast(`${when} 버전으로 되돌렸어요`, undo === null ? undefined : {
-        label: "실행 취소",
-        run: async () => {
-          try {
-            await restore(id, undo);
-            toast("되돌리기 전으로 돌아왔어요");
-          } catch (e) {
-            toast(`돌아가지 못했어요: ${(e as Error).message}`);
-          }
-        },
-      });
+      if (!applied) {
+        toast("되돌리는 동안 새로 쓴 글이 있어 충돌 화면에서 고를 수 있어요");
+      } else {
+        toast(`${when} 버전으로 되돌렸어요`, undo === null ? undefined : {
+          label: "실행 취소",
+          run: async () => {
+            try {
+              const undone = await restore(id, undo);
+              toast(undone.applied ? "되돌리기 전으로 돌아왔어요" : "실행 취소하는 동안 새로 쓴 글이 있어 충돌 화면에서 고를 수 있어요");
+            } catch (e) {
+              toast(`돌아가지 못했어요: ${(e as Error).message}`);
+            }
+          },
+        });
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
