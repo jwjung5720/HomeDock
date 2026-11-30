@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, FilePenLine, ScanText } from "lucide-react";
 import { QuickNote } from "./Home";
 import { readDesk, writeDesk } from "../deskStore";
@@ -14,6 +14,15 @@ export default function DeskDraft({onNew,creating,search}:{onNew:(body?:string,t
     setTitle(one);
     writeDesk("title",one);
   };
+  // opening the desk on a computer: the caret is already in the text, ready to type (not on a phone, where it
+  // would throw up the keyboard over the page)
+  useEffect(() => {
+    if (!matchMedia("(pointer: fine)").matches || (document.activeElement && document.activeElement !== document.body)) return;
+    const el = document.getElementById("home-note") as HTMLTextAreaElement | null;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   const create = async (body?:string) => {
     const ok = await onNew(body,title);
     if (ok) edit("");

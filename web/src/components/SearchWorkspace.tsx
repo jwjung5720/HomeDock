@@ -5,7 +5,7 @@ import type { OpenHint } from "./Detail.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why } from "./mapShared.ts";
 import { quoteForPlace } from "../../shared/match.ts";
 import { ResultRow } from "./ResultCard.tsx";
-import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark, useMedia } from "./ui.tsx";
+import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark } from "./ui.tsx";
 import { useMap } from "./useMap.ts";
 
 const MapView = lazy(() => import("./MapView.tsx"));
@@ -40,7 +40,17 @@ type Props = {
  * list / map switch with the selection as a sheet from the bottom.
  */
 export default function SearchWorkspace(p: Props) {
-  const wide = useMedia("(min-width: 1024px)");
+  // wide by the room this view has, not the window: an original docked beside it takes half the screen
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(() => innerWidth);
+  useEffect(() => {
+    if (!box) return;
+    const o = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    o.observe(box);
+    return () => o.disconnect();
+  }, [box]);
+  const wide = width >= 720;
+  const [pane, setPane] = useState<"list" | "map">("list");
   const { map, error, retry } = useMap();
   const { shown, items, sel, setSel } = p;
   const nodes = useMemo(() => new Map((map?.nodes ?? []).map((n) => [n.id, n])), [map]);
@@ -123,21 +133,33 @@ export default function SearchWorkspace(p: Props) {
       onSelect={(id) => setSel(id)} onOpen={(id) => p.onOpen(id)} onCompare={p.onCompare} onFullMap={p.onFullMap} />
   );
 
+  // a desk: the results take the width (the map is one click away, not a column squeezing the list), and what is
+  // picked shows on the right
   if (wide)
     return (
-      <div className="grid h-full min-h-0 grid-cols-[minmax(300px,340px)_minmax(0,1fr)_minmax(280px,330px)] xl:grid-cols-[400px_minmax(0,1fr)_360px]">
-        <section aria-label="검색 결과" className="flex min-h-0 flex-col border-r border-border bg-background">
+      <div ref={setBox} className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(300px,360px)] xl:grid-cols-[minmax(0,1fr)_400px]">
+        <section aria-label="검색 결과" className="flex min-h-0 flex-col bg-background">
           {header}
-          <div className="scroll-thin min-h-0 flex-1 overflow-auto px-2 pb-6 pt-1">{results}</div>
+          <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+            <div role="tablist" aria-label="보기" className="flex items-center gap-1">
+              {([["list", "목록", ListFilter], ["map", "3D 지도", MapIcon]] as const).map(([id, label, Icon]) => (
+                <button key={id} role="tab" aria-selected={pane === id} onClick={() => setPane(id)} className={`inline-flex h-8 items-center gap-1.5 rounded px-3 text-sm ${pane === id ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                  <Icon className="h-4 w-4" />{label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {pane === "list"
+            ? <div className="scroll-thin min-h-0 flex-1 overflow-auto px-2 pb-6 pt-1"><div className="mx-auto max-w-[860px]">{results}</div></div>
+            : <div className="relative min-h-0 flex-1">{mapPane}</div>}
         </section>
-        <div className="relative min-h-0 min-w-0">{mapPane}</div>
         <aside aria-label="선택한 자료" className="scroll-thin min-h-0 overflow-auto border-l border-border bg-background">
           {inspector ?? <p className="p-5 text-sm text-muted-foreground">{shown.length ? "왼쪽에서 자료를 고르면 출처와 이어진 자료가 여기에 나와요." : "검색 결과가 있으면 여기에 출처와 이어진 자료가 나와요."}</p>}
         </aside>
       </div>
     );
 
-  return <Narrow header={header} results={results} mapPane={mapPane} inspector={inspector} sel={sel} setSel={setSel} onFullMap={p.onFullMap} />;
+  return <div ref={setBox} className="h-full min-h-0"><Narrow header={header} results={results} mapPane={mapPane} inspector={inspector} sel={sel} setSel={setSel} onFullMap={p.onFullMap} /></div>;
 }
 
 /** Phones and narrow windows: a list / map switch, and the selection as a sheet over the bottom. */

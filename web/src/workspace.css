@@ -28,3 +28,15 @@
 :root[data-theme=dark] .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}}
 .desk-quick .desk-quick-fail{color:hsl(var(--bad))}.desk-quick .desk-quick-fail button{display:inline-flex;width:auto;margin-left:6px;padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-weight:600}
+
+/* NAS folders: the columns follow the room the list actually has (an original docked beside it takes half),
+   not the window — the name column keeps its width and the extra columns go first */
+.folders { container: folders / inline-size; }
+.folder-main { container: folder-main / inline-size; }
+.folder-cols { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.folder-wide { display: none; }
+@container folder-main (min-width: 600px) {
+  .folder-cols { grid-template-columns: minmax(0, 1fr) 150px 84px 72px; }
+  .folder-wide { display: block; }
+}
+@container folders (max-width: 760px) { .folder-tree { display: none !important; } }

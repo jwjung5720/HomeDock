@@ -105,12 +105,15 @@ export function useNoteList(q: string, project: string | null, limit?: number, k
   useEffect(load, [load]);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
-    const off = syncs.onSaved(() => {
+    const soon = () => {
       clearTimeout(t);
       t = setTimeout(load, 800);
-    });
+    };
+    const off = syncs.onSaved(soon);
+    addEventListener("refind:notes-changed", soon);
     return () => {
       off();
+      removeEventListener("refind:notes-changed", soon);
       clearTimeout(t);
     };
   }, [load]);
@@ -508,6 +511,18 @@ const STATUS: Record<SyncState["status"], string> = {
 };
 
 /** Unsaved text a closed tab left for this memo: look at it, put it in, or throw it away. */
+/** Lines of two texts: removed (−), added (+), unchanged runs folded. */
+function DiffBlock({ diff, fallback }: { diff: ReturnType<typeof bodyDiff> | null; fallback: string }) {
+  return (
+    <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-border bg-background p-2 font-mono text-xs leading-5">
+      {diff ? diff.map((x, i) => x.kind === "skip"
+        ? <div key={i} className="select-none text-center text-muted-foreground">⋯ 같은 줄 {x.count}개 ⋯</div>
+        : <div key={i} className={x.kind === "del" ? "bg-bad/10 text-bad line-through decoration-bad/40" : x.kind === "add" ? "bg-ok/10 text-ok" : ""}>{x.kind === "del" ? "− " : x.kind === "add" ? "+ " : "  "}<span className="whitespace-pre-wrap break-all">{x.text || " "}</span></div>)
+        : <span className="whitespace-pre-wrap break-all">{fallback}</span>}
+    </pre>
+  );
+}
+
 function LeftBehind({ o, now, onTake, onDrop }: { o: OtherDraft; now: NoteContent; onTake: () => Promise<void>; onDrop: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -536,12 +551,7 @@ function LeftBehind({ o, now, onTake, onDrop }: { o: OtherDraft; now: NoteConten
             지금 메모와 비교: <span className="text-bad">− 바꾸면 빠지는 줄</span> · <span className="text-ok">+ 남아 있던 글에만 있는 줄</span>
             {o.title !== now.title && <> · 제목 ‘{noteTitle(o.title)}’</>}
           </p>
-          <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-border bg-background p-2 font-mono text-xs leading-5">
-            {diff ? diff.map((x, i) => x.kind === "skip"
-              ? <div key={i} className="select-none text-center text-muted-foreground">⋯ 같은 줄 {x.count}개 ⋯</div>
-              : <div key={i} className={x.kind === "del" ? "bg-bad/10 text-bad line-through decoration-bad/40" : x.kind === "add" ? "bg-ok/10 text-ok" : ""}>{x.kind === "del" ? "− " : x.kind === "add" ? "+ " : "  "}<span className="whitespace-pre-wrap break-all">{x.text || " "}</span></div>)
-              : <span className="whitespace-pre-wrap break-all">{o.body}</span>}
-          </pre>
+          <DiffBlock diff={diff} fallback={o.body} />
         </div>
       )}
     </div>
@@ -551,7 +561,7 @@ function LeftBehind({ o, now, onTake, onDrop }: { o: OtherDraft; now: NoteConten
 function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   const tone = st.status === "error" || st.status === "conflict" || st.status === "missing" ? "text-bad" : "text-muted-foreground";
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs ${tone}`} role="status" aria-live="polite" data-save={st.status}>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${tone}`} role="status" aria-live="polite" data-save={st.status}>
       {st.status === "saved" && <Check className="h-3.5 w-3.5" />}
       {st.status === "saving" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       {st.status === "error" && <CloudOff className="h-3.5 w-3.5" />}
@@ -659,18 +669,18 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           </button>
           <div className="ml-auto flex items-center gap-2">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
-          <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setExporting(exporting ? null : { x: r.right - 256, y: r.bottom + 4 }); }} aria-expanded={!!exporting} aria-haspopup="menu"
+          <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setExporting(exporting ? null : { x: r.right - 256, y: r.bottom + 4 }); }} aria-expanded={!!exporting} aria-haspopup="menu" aria-label="내보내기" title="내보내기"
             className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-            <Download className="h-4 w-4" />내보내기
+            <Download className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">내보내기</span>
           </button>
           {exporting && <NoteMenu id={id} title={d.title} at={exporting} sections={["export"]} onClose={() => setExporting(null)} />}
-          <button onClick={() => setHistory(true)} title="이 메모의 이전 버전을 보고 되돌리기"
+          <button onClick={() => setHistory(true)} title="이 메모의 이전 버전을 보고 되돌리기" aria-label="이전 버전"
             className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-            <History className="h-4 w-4" />이전 버전
+            <History className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">이전 버전</span>
           </button>
           {history && <NoteHistory id={id} onClose={() => { setHistory(false); bodyRef.current?.focus({ preventScroll: true }); }} />}
-          <button onClick={remove} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
-            <Trash2 className="h-4 w-4" />지우기
+          <button onClick={remove} aria-label="지우기" title="지우기" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
+            <Trash2 className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">지우기</span>
           </button>
           </div>
         </div>
@@ -680,7 +690,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
             {st.error}. 쓴 내용은 이 탭에 남아 있고{st.retryIn ? ` ${Math.round(st.retryIn / 1000)}초 뒤 ` : " "}다시 저장해요.
           </p>
         )}
-        {st.status === "conflict" && st.conflict && <Conflict st={st} onMine={() => void sync?.keepMine()} onTheirs={() => sync?.takeTheirs()} />}
+        {st.status === "conflict" && st.conflict && <Conflict st={st} onMine={() => void sync?.keepMine()} onTheirs={() => sync?.takeTheirs()} onRestore={(c) => sync?.edit(c)} />}
         {st.restored && st.status !== "conflict" && <p className="mt-2 text-xs text-muted-foreground">이 탭에 남아 있던, 저장되지 않은 수정을 되살렸어요.</p>}
         {st.others.map((o) => <LeftBehind key={o.key} o={o} now={d} onTake={() => sync!.takeOther(o.key)} onDrop={() => sync!.dropOther(o.key)} />)}
 
@@ -746,8 +756,11 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   );
 }
 
-function Conflict({ st, onMine, onTheirs }: { st: SyncState; onMine: () => void; onTheirs: () => void }) {
+function Conflict({ st, onMine, onTheirs, onRestore }: { st: SyncState; onMine: () => void; onTheirs: () => void; onRestore: (c: NoteContent) => void }) {
   const c = st.conflict!;
+  const [open, setOpen] = useState(false);
+  const mine = st.draft;
+  const diff = useMemo(() => (open && mine ? bodyDiff(mine.body, c.body) : null), [open, mine, c.body]);
   return (
     <div role="alert" className="mt-3 rounded-lg border border-hl/70 bg-hl/10 p-3 text-sm">
       <p className="flex items-start gap-2">
@@ -756,19 +769,28 @@ function Conflict({ st, onMine, onTheirs }: { st: SyncState; onMine: () => void;
           {st.restored ? "이 탭에 저장되지 않은 수정이 남아 있었는데, 그사이 다른 곳에서 메모가 바뀌었어요." : "다른 탭이나 기기에서 이 메모가 먼저 바뀌었어요."} 화면의 글은 아직 저장하지 않았어요. 어느 쪽을 남길지 골라 주세요.
         </span>
       </p>
-      <details className="mt-2 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">다른 곳의 내용 보기 · {ago(c.updatedAt)}</summary>
-        <div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs leading-5">
-          <b>{noteTitle(c.title)}</b>
-          {"\n"}
-          {c.body.length > 2000 ? c.body.slice(0, 2000) + "\n…" : c.body}
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-2 h-8 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent">
+        {open ? "비교 접기" : `다른 곳의 내용과 비교 · ${ago(c.updatedAt)}`}
+      </button>
+      {open && (
+        <div className="mt-1 text-xs">
+          <p className="mb-1 text-muted-foreground">
+            <span className="text-bad">− 화면에만 있는 줄</span> · <span className="text-ok">+ 다른 곳에만 있는 줄</span>
+            {mine && c.title !== mine.title && <> · 다른 곳의 제목 ‘{noteTitle(c.title)}’</>}
+          </p>
+          <DiffBlock diff={diff} fallback={c.body} />
         </div>
-      </details>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={onMine} className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground">
           화면의 내용으로 저장
         </button>
-        <button onClick={() => confirm("화면의 수정 내용을 버리고 다른 곳의 내용으로 바꿀까요?") && onTheirs()} className="h-8 rounded-md border border-border bg-background px-3 text-xs">
+        <button onClick={() => {
+          // no browser dialog: the screen's text can be brought back for a moment instead
+          const keep = mine ? { ...mine } : null;
+          onTheirs();
+          toast("다른 곳의 내용으로 바꿨어요", keep ? { label: "실행 취소", run: () => onRestore(keep) } : undefined);
+        }} className="h-8 rounded-md border border-border bg-background px-3 text-xs">
           다른 곳의 내용으로 바꾸기
         </button>
       </div>

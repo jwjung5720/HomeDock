@@ -48,8 +48,8 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
   const crumbs = cur.dir ? cur.dir.split("/") : [];
 
   return (
-    <div className="flex h-full min-h-0">
-      <nav className="scroll-thin hidden w-60 shrink-0 overflow-auto border-r border-border bg-background p-2 lg:block" aria-label="폴더 트리">
+    <div className="folders flex h-full min-h-0">
+      <nav className="folder-tree scroll-thin hidden w-60 shrink-0 overflow-auto border-r border-border bg-background p-2 lg:block" aria-label="폴더 트리">
         {roots.map((r) => (
           <div key={r.name}>
             <TreeBtn on={cur.root === r.name && !cur.dir} depth={0} label={r.name} icon={<HardDrive className="h-4 w-4 text-muted-foreground" />} onClick={() => setLoc({ root: r.name, dir: "" })} extra={!r.online ? <span className="text-xs text-bad">끊김</span> : null} />
@@ -69,7 +69,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
         ))}
       </nav>
 
-      <section className="flex min-w-0 flex-1 flex-col bg-background">
+      <section className="folder-main flex min-w-0 flex-1 flex-col bg-background">
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 text-sm">
           <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label="경로">
             <button onClick={() => setLoc({ root: cur.root, dir: "" })} className={`shrink-0 truncate rounded px-1.5 py-1 ${crumbs.length ? "text-muted-foreground hover:bg-accent" : "font-medium"}`}>
@@ -98,21 +98,21 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
           </p>
         )}
         {err && <p className="p-4 text-sm text-bad">{err}</p>}
-        <div className="grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-border px-4 text-xs text-muted-foreground sm:grid-cols-[minmax(0,1fr)_150px_84px_72px]">
+        <div className="grid h-9 shrink-0 folder-cols items-center gap-4 border-b border-border px-4 text-xs text-muted-foreground">
           <span>이름</span>
-          <span className="hidden sm:block">상태</span>
-          <span className="hidden sm:block">수정한 날</span>
+          <span className="folder-wide">상태</span>
+          <span className="folder-wide">수정한 날</span>
           <span className="text-right">크기</span>
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-auto">
           {view?.dirs.map((d) => (
-            <button key={d.path} onClick={() => setLoc({ root: cur.root, dir: d.path })} className="grid h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 text-left text-sm hover:bg-accent/60 sm:grid-cols-[minmax(0,1fr)_150px_84px_72px]">
+            <button key={d.path} onClick={() => setLoc({ root: cur.root, dir: d.path })} className="grid h-11 w-full folder-cols items-center gap-4 px-4 text-left text-sm hover:bg-accent/60">
               <span className="flex min-w-0 items-center gap-2.5">
                 <Folder className="h-4 w-4 shrink-0 fill-sky-500/70 text-sky-600" />
                 <span className="truncate">{d.name}</span>
               </span>
-              <span className="hidden sm:block" />
-              <span className="hidden sm:block" />
+              <span className="folder-wide" />
+              <span className="folder-wide" />
               <span className="text-right text-xs text-muted-foreground">{d.count}개</span>
             </button>
           ))}
@@ -124,16 +124,16 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
                 key={f.id}
                 onClick={() => (innerWidth < 1280 ? onOpen(f.id) : setSel(f.id))}
                 onDoubleClick={() => onOpen(f.id)}
-                className={`grid h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 text-left text-sm sm:grid-cols-[minmax(0,1fr)_150px_84px_72px] ${sel === f.id ? "bg-accent" : "hover:bg-accent/60"}`}
+                className={`grid h-11 w-full folder-cols items-center gap-4 px-4 text-left text-sm ${sel === f.id ? "bg-accent" : "hover:bg-accent/60"}`}
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   <I className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <span className={`truncate ${f.state === "missing" ? "text-muted-foreground line-through" : ""}`}>{f.name}</span>
                 </span>
-                <span className={`hidden truncate text-xs sm:block ${f.state === "failed" || f.state === "missing" ? "text-bad" : "text-muted-foreground"}`}>
+                <span className={`folder-wide truncate text-xs ${f.state === "failed" || f.state === "missing" ? "text-bad" : "text-muted-foreground"}`}>
                   {st || (f.textLen ? `글자 ${f.textLen.toLocaleString()}자` : "글자 없음")}
                 </span>
-                <span className="hidden text-xs text-muted-foreground sm:block">{fmtDate(f.mtime)}</span>
+                <span className="folder-wide text-xs text-muted-foreground">{fmtDate(f.mtime)}</span>
                 <span className="text-right text-xs tabular-nums text-muted-foreground">{size(f.size)}</span>
               </button>
             );

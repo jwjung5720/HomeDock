@@ -20,7 +20,7 @@ export default function JobsPopup({
   const failed = jobs.filter((j) => j.state === "failed").length;
   const min = mode === "min";
   return (
-    <div className="fixed bottom-3 right-3 z-30 w-[calc(100vw-24px)] overflow-hidden rounded-xl border border-border bg-card shadow-2xl sm:bottom-4 sm:right-4 sm:w-[360px]" role="status">
+    <div className="fixed bottom-3 right-3 z-30 w-[calc(100vw-65px)] overflow-hidden rounded-xl border border-border bg-card shadow-2xl sm:bottom-4 sm:right-4 sm:w-[360px]" role="status">
       <div className={`flex h-12 items-center gap-2 bg-muted/60 pl-4 pr-2 ${min ? "" : "border-b border-border"}`}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <CircleCheck className="h-4 w-4 text-ok" />}
         <span className="flex-1 text-sm font-medium">

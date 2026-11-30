@@ -1,11 +1,13 @@
 import MapView from "./MapView.tsx";
 import { useMap } from "./useMap.ts";
+import { useDark } from "./ui.tsx";
 
 /** The full map: the memory space fills the page; search, places and the chosen document float over it. */
 export default function MapPage({ selected, onOpen, onCompare }: { selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void }) {
   const { map, error, retry } = useMap();
+  const dark = useDark(); // the page around the map follows the theme too (loading, empty, error)
   return (
-    <div className="rf-space h-full">
+    <div className={`rf-space h-full ${dark ? "rf-dark" : ""}`}>
       {error && <p role="alert" className="p-6 text-sm text-[var(--s-muted)]">
         자료 지도를 불러오지 못했어요.{" "}
         <button className="font-medium text-[var(--s-text)] underline underline-offset-4" onClick={retry}>다시 시도</button>
