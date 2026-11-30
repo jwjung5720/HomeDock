@@ -58,10 +58,10 @@ class Picture extends WidgetType {
   }
 }
 
-/** Tick or untick the task on the line at `pos`. */
+/** Tick or untick the task on the line at `pos` (including tasks inside blockquotes). */
 export function toggleTaskAt(view: EditorView, pos: number) {
   const line = view.state.doc.lineAt(pos);
-  const m = line.text.match(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/);
+  const m = line.text.match(/^(\s*(?:>+\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/);
   if (!m) return;
   const at = line.from + m[1].length;
   view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === " " ? "x" : " " }, userEvent: "input.toggle" });

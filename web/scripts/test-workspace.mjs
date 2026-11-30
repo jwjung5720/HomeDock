@@ -495,6 +495,28 @@ try{
           await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
           await fetch(url+"/api/notes/"+emptyNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         }
+        // B6: image paste supports Ctrl+Z / Ctrl+Shift+Z, and a task inside a blockquote toggles on click
+        if(width===1280){
+          const b6Note=await fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"B6 테스트",body:"> - [ ] 인용 할 일\n본문 끝"})}).then(r=>r.json());
+          await p.goto(url+"/#view=notes&note="+b6Note.id);
+          const b6Ed=p.getByRole("textbox",{name:"본문 (Markdown)"});await b6Ed.waitFor();
+          const b6TogglePut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+b6Note.id)&&r.ok());
+          await p.getByRole("checkbox",{name:/인용 할 일/}).click();await b6TogglePut;
+          assert((await b6Ed.evaluate(e=>e.value)).startsWith("> - [x] 인용 할 일"),"B6 blockquote checkbox did not toggle");
+          await p.route("**/api/ingest/file",r=>r.fulfill({json:{bookmarkId:"b6img",step:"저장"}}));
+          await p.route("**/api/items/b6img*",r=>r.fulfill({json:{id:"b6img",kind:"image",title:"캡처.png",original:"/api/assets/b6img",where:{type:"stored"},tags:[],createdAt:new Date().toISOString(),passage:null}}));
+          await b6Ed.click();await p.keyboard.press("Control+End");
+          const b6ImgPut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+b6Note.id)&&r.ok());
+          await p.locator("input[type=file][accept='image/*']").setInputFiles({name:"캡처.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==","base64")});
+          await b6ImgPut;
+          assert((await b6Ed.evaluate(e=>e.value)).includes("![캡처.png](/api/assets/b6img)"),"B6 image not inserted");
+          await b6Ed.click();await p.keyboard.press("Control+z");
+          await p.waitForFunction(()=>!document.querySelector("[aria-label='본문 (Markdown)']")?.value.includes("/api/assets/b6img"));
+          await p.keyboard.press("Control+Shift+z");
+          await p.waitForFunction(()=>document.querySelector("[aria-label='본문 (Markdown)']")?.value.includes("/api/assets/b6img"));
+          await p.unroute("**/api/ingest/file");await p.unroute("**/api/items/b6img*");
+          await fetch(url+"/api/notes/"+b6Note.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
+        }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
       assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));

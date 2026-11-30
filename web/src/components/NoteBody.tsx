@@ -198,26 +198,32 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     setUploading(n => n + 1);
     setError("");
     try {
-      let expected = body;
+      let expected = input.current?.view.state.doc.toString() ?? body;
       for (const file of files) {
         const md = await captureMarkdown(file);
         const current = sync.state.draft?.body;
         if (current === undefined || sync.state.status === "missing") return;
-        const pos = current === expected ? at : Math.min(sync.cursor ?? current.length, current.length);
-        expected = current.slice(0, pos) + md + current.slice(pos);
-        at = pos + md.length;
-        sync.rememberCursor(at);
-        sync.edit({body: expected});
-        const el = input.current;
-        const done = at;
-        if (el && document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(done, done));
+        const view = input.current?.view;
+        if (view && view.dom.isConnected) {
+          const docStr = view.state.doc.toString();
+          const pos = docStr === expected ? Math.min(at, docStr.length) : Math.min(view.state.selection.main.head, docStr.length);
+          view.dispatch({ changes: { from: pos, to: pos, insert: md }, selection: { anchor: pos + md.length }, userEvent: "input.paste", scrollIntoView: true });
+          expected = view.state.doc.toString();
+          at = pos + md.length;
+        } else {
+          const pos = current === expected ? at : Math.min(sync.cursor ?? current.length, current.length);
+          expected = current.slice(0, pos) + md + current.slice(pos);
+          at = pos + md.length;
+          sync.rememberCursor(at);
+          sync.edit({body: expected});
+        }
       }
     } catch (e) { setError((e as Error).message); }
     finally { setUploading(n => n - 1); }
   }
   function toggleTask(line: number) {
     const lines = body.split("\n");
-    lines[line] = lines[line].replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/, (_, a, checked, b) => a + (checked === " " ? "x" : " ") + b);
+    lines[line] = lines[line].replace(/^(\s*(?:>+\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/, (_, a, checked, b) => a + (checked === " " ? "x" : " ") + b);
     sync.edit({body: lines.join("\n")});
   }
   live.current = {
