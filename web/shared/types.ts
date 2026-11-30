@@ -161,6 +161,10 @@ export interface MapNode {
   group: string; // cluster label
   where: Where;
   date: string;
+  /** tag names (for filtering linked items with the same tag filter as direct search results) */
+  tags?: string[];
+  /** short summary or first paragraph so linked items can be judged before opening */
+  preview?: string;
 }
 export interface MapLink {
   a: string;

@@ -864,6 +864,8 @@ export default function App() {
               counts={counts}
               kind={kind}
               setKind={setKind}
+              sourceFilter={sourceFilter}
+              tagFilter={tagFilter}
               sel={mapFocus}
               setSel={setMapFocus}
               evidenceOf={evidenceOf}

@@ -22,4 +22,22 @@ describe("alsoTied", () => {
     const got = alsoTied(["r1"], links, new Set(["r1"]), { keep: (id) => !id.startsWith("note:") });
     expect(got.map((g) => g.id)).toEqual(["r2", "w6"]);
   });
+  it("applies source, tag, kind, and combined filters consistently to tied items (C2)", () => {
+    const nodes = new Map([
+      ["r2", { kind: "pdf", where: { type: "nas" }, tags: [] as string[] }],
+      ["w6", { kind: "text", where: { type: "web" }, tags: ["강의", "기말"] }],
+    ]);
+    const match = (opts: { kind?: string; source?: string; tag?: string }) => (id: string) => {
+      const n = nodes.get(id);
+      if (!n) return false;
+      if (opts.kind && n.kind !== opts.kind) return false;
+      if (opts.source && n.where.type !== opts.source) return false;
+      if (opts.tag && !n.tags.includes(opts.tag)) return false;
+      return true;
+    };
+    expect(alsoTied(["r1"], links, new Set(["r1"]), { keep: match({ source: "nas" }) }).map((g) => g.id)).toEqual(["r2"]);
+    expect(alsoTied(["r1"], links, new Set(["r1"]), { keep: match({ tag: "기말" }) }).map((g) => g.id)).toEqual(["w6"]);
+    expect(alsoTied(["r1"], links, new Set(["r1"]), { keep: match({ kind: "text", source: "web", tag: "강의" }) }).map((g) => g.id)).toEqual(["w6"]);
+    expect(alsoTied(["r1"], links, new Set(["r1"]), { keep: match({ kind: "pdf", tag: "기말" }) })).toEqual([]);
+  });
 });

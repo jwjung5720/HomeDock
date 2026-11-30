@@ -258,7 +258,8 @@ async function mapData(): Promise<MapData> {
       }
       const it = toItem(b);
       const group = it.where.type === "web" ? "웹에서 저장" : "이 PC에서 넣음";
-      docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group, where: it.where, date: it.createdAt }, text: textOf(b).text || "", hash: hashes.get(b.id) || null });
+      const tags = it.tags.map((t) => t.name);
+      docs.push({ node: { id: it.id, title: it.title, kind: it.kind, group, where: it.where, date: it.createdAt, ...(tags.length ? { tags } : {}) }, text: textOf(b).text || "", hash: hashes.get(b.id) || null });
     }
     cursor = data.nextCursor;
     if (!cursor) break;

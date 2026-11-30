@@ -22,6 +22,8 @@ type Props = {
   counts: Record<string, number>;
   kind: Kind | null;
   setKind: (k: Kind | null) => void;
+  sourceFilter?: string;
+  tagFilter?: string;
   /** the selected document (map node id = result id); shared with the URL (#focus=) */
   sel: string | null;
   setSel: (id: string | null) => void;
@@ -65,9 +67,18 @@ export default function SearchWorkspace(p: Props) {
   const tied = useMemo(() => {
     if (!map || !shown.length) return [];
     const listed = new Set((items ?? []).map((i) => i.id));
-    return alsoTied(shown.slice(0, 3).map((i) => i.id), links, listed, { keep: (id) => nodes.has(id) && !id.startsWith("note:") && (!p.kind || nodes.get(id)!.kind === p.kind) })
+    return alsoTied(shown.slice(0, 3).map((i) => i.id), links, listed, {
+      keep: (id) => {
+        const n = nodes.get(id);
+        if (!n || id.startsWith("note:")) return false;
+        if (p.kind && n.kind !== p.kind) return false;
+        if (p.sourceFilter && n.where.type !== p.sourceFilter) return false;
+        if (p.tagFilter && !(n.tags ?? []).includes(p.tagFilter)) return false;
+        return true;
+      },
+    })
       .map((t) => ({ ...t, node: nodes.get(t.id)!, fromTitle: shown.find((i) => i.id === t.from)?.title ?? "" }));
-  }, [map, shown, items, links, nodes, p.kind]);
+  }, [map, shown, items, links, nodes, p.kind, p.sourceFilter, p.tagFilter]);
   const dark = useDark();
 
   // a new set of results: keep the selection if it is among them, else (on a desk) the first result, on a phone none
@@ -116,6 +127,15 @@ export default function SearchWorkspace(p: Props) {
             const line = e?.line ?? null;
             return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={p.tells.get(it.id)} selected={sel === it.id} onOpen={() => setSel(it.id)} />;
           })}
+          {!map && !error && (
+            <p role="status" className="mt-4 px-2 text-xs text-muted-foreground">이어진 자료를 찾는 중…</p>
+          )}
+          {error && (
+            <p role="alert" className="mt-4 flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <span>이어진 자료를 불러오지 못했어요.</span>
+              <button onClick={retry} className="font-medium text-primary underline-offset-4 hover:underline">다시 시도</button>
+            </p>
+          )}
           {!!tied.length && (
             <section aria-label="검색어는 없지만 이어진 자료" className="mt-6">
               <h3 className="flex items-baseline justify-between gap-2 border-b border-border pb-2 text-sm font-semibold text-muted-foreground">
