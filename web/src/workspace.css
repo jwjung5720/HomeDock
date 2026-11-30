@@ -133,3 +133,30 @@
 .rf-panel section{margin-top:0}
 @media(max-width:1099px){.rf-home{grid-template-columns:minmax(0,1fr);padding:28px 24px 60px}.rf-home-side{padding-top:0}}
 @media(max-width:767px){.rf-home{padding:20px 16px 40px}.rf-home h1{font-size:24px}.rf-cards{grid-template-columns:1fr}.rf-card{min-height:0}}
+
+/* 메모 화면 */
+.rf-memo-top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:8px;min-height:54px;padding:0 14px 0 24px;border-bottom:1px solid hsl(var(--border));background:hsl(var(--card))}
+.rf-crumb{display:flex;align-items:center;gap:7px;min-width:0;font-size:13.5px;color:hsl(var(--muted-foreground));font-weight:550}
+.rf-crumb i{width:9px;height:9px;border-radius:3px;flex:none}
+.rf-crumb span{white-space:nowrap}
+.rf-crumb b{color:hsl(var(--foreground));font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-chip-btn{height:30px;padding:0 10px;border-radius:8px;background:hsl(var(--muted));font-size:13px;font-weight:600}
+.rf-menu{position:fixed;z-index:40;width:240px;padding:6px;border-radius:14px;background:hsl(var(--card));border:1px solid hsl(var(--border));box-shadow:0 2px 6px rgba(25,31,40,.06),0 20px 50px -16px rgba(25,31,40,.3)}
+.rf-menu button{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 10px;border-radius:9px;font-size:14px;font-weight:600;text-align:left}
+.rf-menu button:hover,.rf-menu button:focus-visible{background:hsl(var(--muted));outline:none}
+.rf-menu button svg{color:hsl(var(--muted-foreground))}
+.rf-menu .danger,.rf-menu .danger svg{color:hsl(var(--bad))}
+.rf-menu hr{border:0;border-top:1px solid hsl(var(--border));margin:5px 4px}
+.rf-keys{position:fixed;z-index:40;right:24px;top:70px;display:grid;grid-template-columns:auto 1fr;gap:8px 14px;width:340px;padding:16px;border-radius:14px;background:hsl(var(--card));border:1px solid hsl(var(--border));box-shadow:0 20px 50px -16px rgba(25,31,40,.3);font-size:13.5px}
+.rf-keys kbd{white-space:nowrap;border-radius:6px;background:hsl(var(--muted));padding:2px 6px;font-size:12px;font-weight:600}
+.rf-keys dd{color:hsl(var(--muted-foreground))}
+.rf-slash{z-index:40;width:330px;max-height:440px;overflow:auto;padding:6px;border-radius:14px;background:hsl(var(--card));border:1px solid hsl(var(--border));box-shadow:0 2px 6px rgba(25,31,40,.06),0 20px 50px -16px rgba(25,31,40,.3)}
+.rf-slash.floating{position:fixed}
+.rf-slash:not(.floating){margin-top:8px}
+.rf-slash-h{font-size:12px;font-weight:700;color:hsl(var(--muted-foreground));padding:6px 10px 2px}
+.rf-slash button{display:flex;align-items:baseline;gap:10px;width:100%;padding:8px 10px;border-radius:9px;text-align:left}
+.rf-slash button b{font-size:14.5px;font-weight:650}
+.rf-slash button small{font-size:12.5px;color:hsl(var(--muted-foreground));margin-left:auto}
+.rf-slash button[data-on],.rf-slash button:hover{background:hsl(var(--primary) / .1)}
+.rf-slash-f{font-size:12px;color:hsl(var(--muted-foreground));padding:6px 10px 2px;border-top:1px solid hsl(var(--border));margin-top:4px}
+.rf-slash-in{width:100%;height:38px;padding:0 10px;border-radius:9px;background:hsl(var(--muted));outline:none;margin-bottom:4px}

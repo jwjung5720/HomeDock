@@ -586,6 +586,9 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const [exporting, setExporting] = useState<{ x: number; y: number } | null>(null);
   const [history, setHistory] = useState(false);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [keys, setKeys] = useState(false);
   const bodyRef = useRef<BodyEditor>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
@@ -656,26 +659,43 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
 
   return (
     <div data-scroll className="scroll-thin min-h-0 flex-1 overflow-auto">
-      <div className="sticky top-0 z-10 flex min-h-12 flex-wrap items-center gap-2 border-b border-border bg-background px-5 sm:px-8">
-          <button onClick={onBack} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent md:hidden">
+      <div className="rf-memo-top">
+          <button onClick={onBack} className="-ml-2 inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent md:hidden" aria-label="모든 메모">
             <ArrowLeft className="h-4 w-4" />
-            모든 메모
           </button>
-          <div className="ml-auto flex items-center gap-2">
+          <nav className="rf-crumb" aria-label="위치">
+            <i style={{ background: projectColor(d.project) }} aria-hidden /><span>{d.project || "프로젝트 없음"}</span>
+            <span aria-hidden className="opacity-50">›</span><b>{d.title.trim() || "제목 없음"}</b>
+          </nav>
+          <div className="ml-auto flex items-center gap-1">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
-          <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setExporting(exporting ? null : { x: r.right - 256, y: r.bottom + 4 }); }} aria-expanded={!!exporting} aria-haspopup="menu" aria-label="내보내기" title="내보내기"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-            <Download className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">내보내기</span>
+          {preview && <button onClick={() => setPreview(false)} className="rf-chip-btn">편집으로</button>}
+          <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore(more ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 }); }} aria-expanded={!!more} aria-haspopup="menu" aria-label="이 메모 메뉴" title="이 메모 메뉴"
+            className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+            <MoreHorizontal className="h-5 w-5" />
           </button>
+          {more && <>
+            <button className="fixed inset-0 z-30 cursor-default" aria-label="메모 메뉴 닫기" tabIndex={-1} onClick={() => setMore(null)} />
+            <div role="menu" aria-label="메모 메뉴" className="rf-menu" style={{ left: more.x, top: more.y }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMore(null); } }}>
+              <button role="menuitem" autoFocus onClick={() => { setMore(null); setHistory(true); }}><History size={16} />이전 버전</button>
+              <button role="menuitem" onClick={() => { const m = more; setMore(null); setExporting(m); }}><Download size={16} />내보내기</button>
+              <button role="menuitem" onClick={() => { setMore(null); setPreview(!preview); }}><FileSearch size={16} />{preview ? "편집으로 돌아가기" : "읽기 화면으로 보기"}</button>
+              {onMap && <button role="menuitem" onClick={() => { setMore(null); onMap(id); }}><Link2 size={16} />지도에서 보기</button>}
+              <button role="menuitem" onClick={() => { setMore(null); setKeys(true); }}><span className="w-4 text-center text-xs font-bold">⌘</span>단축키</button>
+              <hr />
+              <button role="menuitem" className="danger" onClick={() => { setMore(null); void remove(); }}><Trash2 size={16} />휴지통으로</button>
+            </div>
+          </>}
           {exporting && <NoteMenu id={id} title={d.title} at={exporting} sections={["export"]} onClose={() => setExporting(null)} />}
-          <button onClick={() => setHistory(true)} title="이 메모의 이전 버전을 보고 되돌리기" aria-label="이전 버전"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-            <History className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">이전 버전</span>
-          </button>
           {history && <NoteHistory id={id} onClose={() => { setHistory(false); bodyRef.current?.focus({ preventScroll: true }); }} />}
-          <button onClick={remove} aria-label="지우기" title="지우기" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-bad">
-            <Trash2 className="h-4 w-4" /><span className="hidden whitespace-nowrap sm:inline">지우기</span>
-          </button>
+          {keys && <>
+            <button className="fixed inset-0 z-30 cursor-default" aria-label="단축키 닫기" tabIndex={-1} onClick={() => setKeys(false)} />
+            <dl role="dialog" aria-label="단축키" className="rf-keys" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setKeys(false); } }}>
+              {([["/", "줄 맨 앞에서: 인용·연결·서식 넣기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl B · Ctrl I", "굵게 · 기울임"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B (본문 밖)", "사이드바 접기·펴기"]] as const).map(([k, v]) => (
+                <div key={k} className="contents"><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>
+              ))}
+            </dl>
+          </>}
           </div>
         </div>
       <div className="mx-auto max-w-3xl px-5 pb-20 pt-8 sm:px-10 sm:pt-14">
@@ -703,7 +723,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           }}
           placeholder="제목 없음"
           aria-label="제목"
-          className="block w-full resize-none overflow-hidden bg-transparent text-3xl font-bold leading-tight tracking-tight outline-none [field-sizing:content] [overflow-wrap:anywhere] placeholder:text-muted-foreground/40 sm:text-4xl"
+          className="block w-full resize-none overflow-hidden bg-transparent text-[26px] font-bold leading-tight tracking-tight outline-none [field-sizing:content] [overflow-wrap:anywhere] placeholder:text-muted-foreground/40 sm:text-[30px]"
         />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {(projectChoices.length > 0 || d.project) && (
@@ -729,7 +749,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           {st.note && <span title={new Date(st.note.updatedAt).toLocaleString("ko-KR")}>수정 {ago(st.note.updatedAt, now)}</span>}
           {evidence.length > 0 && <span>근거 {evidence.length}개</span>}
         </div>
-        {sync && <NoteBody onOpenNote={onOpenNote} body={d.body} sync={sync} input={bodyRef} onSearch={onSearch} onOpenEvidence={onOpenEvidence} />}
+        {sync && <NoteBody onOpenNote={onOpenNote} body={d.body} sync={sync} input={bodyRef} onSearch={onSearch} onOpenEvidence={onOpenEvidence} preview={preview} />}
         {!st.note?.mcp && st.note && (
           <p className="mt-4 flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
