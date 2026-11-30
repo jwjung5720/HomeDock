@@ -57,7 +57,8 @@ try {
     const it = (await api("/api/items?q=" + encodeURIComponent("데이터베이스 과제 3")))[0];
     const segs = it?.passage?.segs ?? [];
     const painted = segs.filter((s) => s.hit).map((s) => s.t);
-    note("B5", painted.some((t) => t === "3") && /23:59|3/.test(segs.map((s) => s.t).join("")), `강조된 조각: ${JSON.stringify(painted.slice(0, 8))} · 글: ${segs.map((s) => s.t).join("").slice(0, 80)}`);
+    // "과제 3" is a right hit; the bug was a second "3" painted inside "23:59"
+    note("B5", painted.filter((t) => t === "3").length > 1, `강조된 조각: ${JSON.stringify(painted.slice(0, 8))} · 글: ${segs.map((s) => s.t).join("").slice(0, 80)}`);
   }
   // F1 / map in the middle of 모든 결과: width left for the result list at 1280
   {
@@ -100,6 +101,38 @@ try {
     // F5: the raw link in the editor
     const linkChars = (body.match(/\]\(#open=[^)]*\)/) || [""])[0].length;
     note("F5", linkChars > 150, `편집 칸에 보이는 근거 링크 주소 ${linkChars}자`);
+    // F4b: dragging over part of the shown quote quotes only that part (a real mouse drag over the words)
+    {
+      const want = "제1종 오류는 참인 귀무가설을 기각하는 오류";
+      await p.goto(url + "/#view=home"); await delay(800);
+      await p.getByRole("textbox", { name: "빠른 메모" }).fill("범위 시험: ");
+      await p.keyboard.press("Control+k"); await p.getByRole("textbox", { name: "검색", exact: true }).fill("제1종 오류");
+      await p.locator("[data-source-id]").first().click(); await p.getByRole("button", { name: "작성 중인 메모에 인용" }).waitFor();
+      const box = await p.evaluate((w) => {
+        // in the original's text below the quote (where a person drags); the words may be split over <mark> pieces
+        for (const el of document.querySelectorAll("div.whitespace-pre-wrap")) {
+          const nodes = []; const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n, all = "";
+          while ((n = walker.nextNode())) { nodes.push([n, all.length]); all += n.textContent; }
+          const i = all.indexOf(w); if (i < 0) continue;
+          const at = (k) => { let best = nodes[0]; for (const x of nodes) if (x[1] <= k) best = x; return [best[0], k - best[1]]; };
+          const r = document.createRange();
+          const [s1, o1] = at(i); r.setStart(s1, o1); r.setEnd(s1, o1 + 1); const a = r.getBoundingClientRect();
+          const [s2, o2] = at(i + w.length - 1); r.setStart(s2, o2); r.setEnd(s2, o2 + 1); const b = r.getBoundingClientRect();
+          if (!a.width || !b.width) continue; // clamped out of sight
+          return { x1: a.left + 1, y1: a.top + a.height / 2, x2: b.right - 1, y2: b.top + b.height / 2 };
+        }
+        return null;
+      }, want);
+      let quoted2 = "";
+      if (box) {
+        await p.mouse.move(box.x1, box.y1); await p.mouse.down(); await p.mouse.move(box.x2, box.y2, { steps: 8 }); await p.mouse.up(); await delay(300);
+        await shot("F4b-picked");
+        await p.getByRole("button", { name: "작성 중인 메모에 인용" }).click();
+        await p.getByRole("textbox", { name: "본문 (Markdown)" }).waitFor(); await delay(800);
+        quoted2 = ((await p.getByRole("textbox", { name: "본문 (Markdown)" }).inputValue()).match(/^> (.*)$/m) || [])[1] || "";
+      }
+      note("F4b", quoted2 !== want, `끌어서 고른 부분 인용: "${quoted2}" (원한 것: "${want}")${box ? "" : " · 고를 글을 화면에서 못 찾음"}`);
+    }
   }
   // B3 (+F6): Enter at the end of a checklist line continues the list; one line break joins lines in the preview
   {
@@ -109,7 +142,7 @@ try {
     const v = await ed.inputValue();
     note("B3", /- \[ \] 고립 수준/.test(v), `입력 "\\n고립 수준 네 가지" → 마지막 줄 "${v.split("\n").pop()}" (목록 이어쓰기)`);
     await p.getByRole("button", { name: "미리보기", exact: true }).click(); await delay(500); await shot("F6-preview");
-    const joined = await p.evaluate(() => [...document.querySelectorAll(".rf-note-preview p")].some((e) => /낫다\.\s*할 일/.test(e.textContent || "")));
+    const joined = await p.evaluate(() => [...document.querySelectorAll(".rf-note-preview p")].some((e) => /낫다\.[ \t]*할 일/.test(e.innerText ?? e.textContent ?? ""))); // innerText: a <br> is a line break
     note("F6", joined, `미리보기에서 "LRU가 보통 낫다." 다음 줄 "할 일"이 한 문단으로 붙음: ${joined ? "예" : "아니오"}`);
   }
   await ctx.close();

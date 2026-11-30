@@ -1,6 +1,7 @@
 import { Loader2, NotebookPen, Plus } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { pickedRange } from "../../shared/quoteRange.ts";
+import { hitAt } from "../../shared/locate.ts";
 import { evidenceMarkdown } from "../../shared/evidence.ts";
 import { noteTitle, type NoteSummary } from "../../shared/notes.ts";
 import { notesApi } from "../api.ts";
@@ -14,37 +15,54 @@ export const rememberNote = (id: string) => (lastNote = id);
  * Add the chosen place to a note: the quote and an in-app link back to it (same address as the sentence search).
  * The text goes through the note's own save queue, so it can't overwrite edits that are still being saved.
  */
-export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote, desk, pickFrom }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void;
+/** A dragged range as a place: its words, line and (in a PDF's text) page, worked out like any found place. */
+function placeOf(text: string | null, hit: { start: number; quote: string; line?: number; page?: number | null }, r: { start: number; end: number }) {
+  if (text) return hitAt(text, r.start, r.end);
+  const from = r.start - hit.start;
+  return { start: r.start, end: r.end, quote: hit.quote.slice(from, from + r.end - r.start), line: (hit.line ?? 1) + (hit.quote.slice(0, from).match(/\n/g)?.length ?? 0), page: hit.page ?? null };
+}
+
+export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote, desk, pickFrom, pickText }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void;
   /** the desk draft beside the source: quoting saves it as a memo (once) with the quote at its caret; gives the memo id */
   desk?: (md: string) => Promise<string>;
   /** the shown quote: dragging over part of it quotes only that part */
-  pickFrom?: RefObject<HTMLElement | null> }) {
+  pickFrom?: RefObject<HTMLElement | null>;
+  /** the original's text on screen and its raw text: dragging over any part of it quotes that part */
+  pickText?: { box: RefObject<HTMLElement | null>; text: string } }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; title: string } | null>(null);
   const [err, setErr] = useState("");
-  const [picked, setPicked] = useState<{ from: number; to: number } | null>(null);
+  // the dragged part, as offsets into the original's raw text
+  const [picked, setPicked] = useState<{ start: number; end: number } | null>(null);
   useEffect(() => {
     setDone(null);
     setErr("");
     setPicked(null);
   }, [itemId, hit.start, hit.end, revision]);
   useEffect(() => {
-    if (!pickFrom) return;
+    if (!pickFrom && !pickText) return;
     const onSel = () => {
-      const box = pickFrom.current, sel = getSelection();
-      if (!box || !sel || sel.isCollapsed || !sel.rangeCount) return setPicked(null);
+      const sel = getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return setPicked(null);
       const r = sel.getRangeAt(0);
-      if (!box.contains(r.startContainer) || !box.contains(r.endContainer)) return setPicked(null);
-      const lead = document.createRange();
-      lead.setStart(box, 0);
-      lead.setEnd(r.startContainer, r.startOffset);
-      setPicked(pickedRange(hit.quote, sel.toString(), lead.toString().length));
+      const within = (box: HTMLElement | null | undefined) => !!box && box.contains(r.startContainer) && box.contains(r.endContainer);
+      const near = (box: HTMLElement) => { const lead = document.createRange(); lead.setStart(box, 0); lead.setEnd(r.startContainer, r.startOffset); return lead.toString().length; };
+      const quoteBox = pickFrom?.current, textBox = pickText?.box.current;
+      if (quoteBox && within(quoteBox)) {
+        const p = pickedRange(hit.quote, sel.toString(), near(quoteBox));
+        return setPicked(p && { start: hit.start + p.from, end: hit.start + p.to });
+      }
+      if (pickText && textBox && within(textBox)) {
+        const p = pickedRange(pickText.text, sel.toString(), near(textBox));
+        return setPicked(p && { start: p.from, end: p.to });
+      }
+      setPicked(null);
     };
     document.addEventListener("selectionchange", onSel);
     return () => document.removeEventListener("selectionchange", onSel);
-  }, [pickFrom, hit.quote]);
+  }, [pickFrom, pickText, hit.quote, hit.start]);
   // the memo's title as it is now (it may be renamed after the quote was added)
   const [, redraw] = useState(0);
   useEffect(() => (done ? syncs.get(done.id).subscribe(() => redraw((n) => n + 1)) : undefined), [done]);
@@ -61,10 +79,8 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
     );
   }, [open]);
 
-  const use = picked
-    ? { start: hit.start + picked.from, end: hit.start + picked.to, quote: hit.quote.slice(picked.from, picked.to), line: (hit.line ?? 1) + (hit.quote.slice(0, picked.from).match(/\n/g)?.length ?? 0) }
-    : { start: hit.start, end: hit.end, quote: hit.quote, line: hit.line ?? 1 };
-  const md = evidenceMarkdown({ itemId, title, revision, hit: { ...use, page: hit.page ?? null } });
+  const use = picked ? placeOf(pickText?.text ?? null, hit, picked) : { start: hit.start, end: hit.end, quote: hit.quote, line: hit.line ?? 1, page: hit.page ?? null };
+  const md = evidenceMarkdown({ itemId, title, revision, hit: use });
   const keep = (e: React.MouseEvent) => e.preventDefault(); // pressing a button keeps the dragged part selected
   const attach = async (id: string | null) => {
     setBusy(true);
@@ -145,7 +161,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
       )}
       {pickFrom && !done && (
         <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-          {picked ? `고른 부분만 인용해요 · ${use.quote.length}자` : hit.quote.length > 60 ? "일부만 인용하려면 위 글에서 그 부분을 드래그하세요" : ""}
+          {picked ? `고른 부분만 인용해요 · ${use.quote.length}자` : hit.quote.length > 60 ? `일부만 인용하려면 ${pickText ? "원문에서" : "위 글에서"} 그 부분을 드래그하세요` : ""}
         </p>
       )}
       {err && <p className="mt-1 text-xs text-bad">{err}</p>}

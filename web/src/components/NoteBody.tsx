@@ -10,6 +10,10 @@ const Markdown = lazy(() => import("./NoteMarkdown.tsx"));
 const formats = [
   ["제목", "## "], ["목록", "- "], ["할 일", "- [ ] "], ["인용", "> "], ["코드", "```"],
 ] as const;
+/** a line's Markdown mark: indent, then heading, quote, task, bullet or number */
+const LINE_MARK = /^(\s*)(#{1,6} |> ?|[-*+] \[[ xX]\] |[-*+] |\d+[.)] )/;
+const sameMark = (mark: string, prefix: string) =>
+  mark === prefix || (/^[-*+] \[[ xX]\] $/.test(mark) && prefix === "- [ ] ") || (/^[-*+] $/.test(mark) && prefix === "- ") || (mark.trim() === ">" && prefix === "> ");
 const btn = "min-h-9 rounded-md px-2.5 text-sm hover:bg-accent focus-visible:outline-primary";
 
 export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOpenEvidence }: {
@@ -107,7 +111,18 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     if (prefix === "```") {
       const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), m => m[0].length + 1)));
       replace(fence + "\n" + text + "\n" + fence, start, end, start + fence.length + 1 + text.length);
-    } else replace(text.split("\n").map(line => prefix + line).join("\n"), start, end);
+    } else {
+      // a line that already has a mark gets this one instead (a task stays one task, not "- [ ] - [ ]");
+      // choosing the mark it already has takes it off, like a toggle
+      const lines = text.split("\n");
+      const marks = lines.map(line => line.match(LINE_MARK));
+      const off = marks.some(Boolean) && marks.every((m, i) => m ? sameMark(m[2], prefix) : !lines[i].trim());
+      replace(lines.map((line, i) => {
+        const m = marks[i];
+        if (!m) return off ? line : prefix + line;
+        return m[1] + (off ? "" : prefix) + line.slice(m[0].length);
+      }).join("\n"), start, end);
+    }
   }
   function linkNote(n: NoteSummary) {
     const at = input.current?.selectionEnd ?? body.length;

@@ -159,7 +159,15 @@ try{
         await p.keyboard.type("x");await p.keyboard.press("Enter");await p.keyboard.press("Enter"); // the list continues, then an empty item ends it
         await p.keyboard.type("/");await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
         assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ then Enter picks the second format (목록)");
-        await p.keyboard.press("Backspace");await p.keyboard.press("Backspace");await p.keyboard.type(" @");
+        // the 할 일 format on a line that is already a task does not stack a second mark; again, it takes it off
+        await ed.fill("- [ ] 과제 쓰기");await p.keyboard.press("End");
+        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
+        assert.equal(await ed.inputValue(),"과제 쓰기","the same mark again takes it off");
+        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"목록",exact:true}).click();
+        assert.equal(await ed.inputValue(),"- 과제 쓰기");
+        await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
+        assert.equal(await ed.inputValue(),"- [ ] 과제 쓰기","another mark replaces it");
+        await ed.fill("첫 줄\n둘째 줄\n- [ ] x\n");await p.keyboard.press("Control+End");await p.keyboard.type(" @");
         const linkBox=p.getByRole("textbox",{name:"연결할 메모 검색"});await linkBox.waitFor();
         await linkBox.locator("xpath=..").getByRole("button").first().waitFor();await linkBox.press("Enter");
         assert.match(await ed.inputValue(),/^첫 줄\n둘째 줄\n- \[ \] x\n \[[^\]]+\]\(#view=notes&note=n[0-9a-f]{20}\)$/);

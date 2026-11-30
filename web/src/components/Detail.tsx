@@ -87,6 +87,8 @@ export default function Detail({
   const [err, setErr] = useState("");
   const activeQuote = useRef<HTMLParagraphElement>(null), passageQuote = useRef<HTMLParagraphElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
+  // dragging over the original's text picks what to quote
+  const pickText = useMemo(() => (raw?.text ? { box: textRef, text: raw.text } : undefined), [raw?.text]);
   const [toolsOpen, setToolsOpen] = useState(false);
   const backRef = useRef<HTMLButtonElement>(null);
   // wide screens show the original and its info side by side; phones and the docked pane get one column
@@ -257,6 +259,7 @@ export default function Detail({
                 onOpenNote={onOpenNote}
                 desk={deskCite}
                 pickFrom={activeQuote}
+                pickText={pickText}
               />
             )}
           </div>
@@ -276,7 +279,7 @@ export default function Detail({
             {/* the matched sentence can be quoted straight away (no need to pick the place again) */}
             {raw?.text && d && (() => {
               const at = passagePlace(raw.text, passage);
-              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} desk={deskCite} pickFrom={passageQuote} />;
+              return at && <AttachNote itemId={d.id} title={d.title} revision={raw.revision} hit={{ ...at, page: passage.page }} activeNoteId={activeNoteId} onOpenNote={onOpenNote} desk={deskCite} pickFrom={passageQuote} pickText={pickText} />;
             })()}
           </div>
         )}
