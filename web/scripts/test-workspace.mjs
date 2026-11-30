@@ -325,6 +325,40 @@ try{
         await p.locator("iframe, [aria-label='본문 (Markdown)'], article").first().waitFor();
       }
       if(width===1920){
+        // A1: single-line link, multiline link/image/strong, and long memo open directly and via tab switch without errors or PUTs
+        const a1Cases=[
+          ["A1-단일줄링크","설명문\n\n[원문](https://example.org)"],
+          ["A1-여러줄링크","설명문\n\n[원문](\nhttps://example.org)"],
+          ["A1-여러줄이미지","설명문\n\n![캡처](\n/api/assets/demo)"],
+          ["A1-여러줄굵게","앞 문장 **굵은\n다음 줄** 끝"],
+          ["A1-긴메모",Array.from({length:60},(_,i)=>`문단 ${i+1}: [링크${i}](https://example.org/${i})`).join("\n\n")],
+        ];
+        const a1Ids=[];
+        let a1Puts=0;
+        const onReq=req=>{if(req.method()==="PUT"&&a1Ids.some(i=>req.url().includes("/api/notes/"+i)))a1Puts++};
+        p.on("request",onReq);
+        for(const [t,b] of a1Cases){
+          const created=await fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:t,body:b})}).then(r=>r.json());
+          a1Ids.push(created.id);
+          await p.goto(url+"/#view=notes&note="+created.id);
+          const ed=p.getByRole("textbox",{name:"본문 (Markdown)"});await ed.waitFor();
+          assert.equal(await ed.evaluate(e=>e.value),b,"A1 direct open mismatch: "+t);
+        }
+        // switch back to the multiline link tab and verify no PUT was sent on open-only
+        await p.getByRole("tab",{name:"A1-여러줄링크"}).click();
+        const edMl=p.getByRole("textbox",{name:"본문 (Markdown)"});await edMl.waitFor();
+        assert.equal(await edMl.evaluate(e=>e.value),a1Cases[1][1],"A1 tab switch mismatch");
+        await p.waitForTimeout(900);
+        assert.equal(a1Puts,0,"A1 opening notes sent unexpected PUT");
+        for(let i=0;i<a1Ids.length;i++){
+          const srv=await fetch(url+"/api/notes/"+a1Ids[i]).then(r=>r.json());
+          assert.equal(srv.body,a1Cases[i][1],"A1 server body changed on open: "+a1Cases[i][0]);
+        }
+        p.off("request",onReq);
+        // verify the multiline link note is actually editable
+        const a1Put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+a1Ids[1])&&r.ok());
+        await edMl.click();await p.keyboard.press("End");await p.keyboard.type(" 편집됨");await a1Put;
+        for(const aid of a1Ids)await fetch(url+"/api/notes/"+aid,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         // from a memo's citations straight to the map, with the memo chosen and its sources around it
         await p.goto(url+"/#view=notes&note="+id);await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"지도에서 보기"}).click();
         const chosen=p.getByRole("complementary",{name:"선택한 자료"});await chosen.waitFor();

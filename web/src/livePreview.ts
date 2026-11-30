@@ -81,6 +81,11 @@ function build(view: EditorView): DecorationSet {
     return touches(l.from, l.to);
   };
   const doc = state.doc;
+  // CodeMirror forbids ViewPlugin replace decorations that cross a line break
+  const sameLine = (a: number, b: number) => doc.lineAt(a).number === doc.lineAt(b).number;
+  const pushReplace = (a: number, b: number, deco: Decoration = hide) => {
+    if (a < b && sameLine(a, b)) out.push(deco.range(a, b));
+  };
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(state).iterate({
       from, to,
@@ -94,7 +99,7 @@ function build(view: EditorView): DecorationSet {
             const mark = n.getChild("HeaderMark");
             if (mark && mark.from === doc.lineAt(n.from).from + (doc.lineAt(n.from).text.match(/^\s*/)?.[0].length ?? 0)) {
               const end = doc.sliceString(mark.to, mark.to + 1) === " " ? mark.to + 1 : mark.to;
-              if (end < n.to) out.push(hide.range(mark.from, end));
+              if (end < n.to) pushReplace(mark.from, end);
             }
           }
           return;
@@ -105,7 +110,7 @@ function build(view: EditorView): DecorationSet {
               const l = doc.lineAt(pos);
               out.push(lineClass("cm-quote").range(l.from));
               const m = l.text.match(/^(\s*>+ ?)/);
-              if (m && !touches(l.from, l.to) && l.text.length > m[1].length) out.push(hide.range(l.from, l.from + m[1].length));
+              if (m && !touches(l.from, l.to) && l.text.length > m[1].length) pushReplace(l.from, l.from + m[1].length);
               pos = l.to + 1;
             }
             return;
@@ -127,39 +132,42 @@ function build(view: EditorView): DecorationSet {
               const end = doc.sliceString(task.to, task.to + 1) === " " ? task.to + 1 : task.to;
               const checked = /x/i.test(doc.sliceString(task.from, task.to));
               if (checked) out.push(lineClass("cm-task-done").range(doc.lineAt(n.from).from));
-              if (!touches(mark.from, end)) out.push(Decoration.replace({ widget: new Checkbox(checked) }).range(bullet ? mark.from : task.from, end));
+              if (!touches(mark.from, end)) pushReplace(bullet ? mark.from : task.from, end, Decoration.replace({ widget: new Checkbox(checked) }));
             } else if (bullet && !touches(mark.from, mark.to + 1) && doc.sliceString(mark.to, mark.to + 1) === " ") {
-              out.push(Decoration.replace({ widget: new Bullet() }).range(mark.from, mark.to + 1));
+              pushReplace(mark.from, mark.to + 1, Decoration.replace({ widget: new Bullet() }));
             }
             return;
           }
           case "HorizontalRule":
-            if (!lineTouched(n.from)) out.push(Decoration.replace({ widget: new Rule() }).range(n.from, n.to));
+            if (!lineTouched(n.from)) pushReplace(n.from, n.to, Decoration.replace({ widget: new Rule() }));
             return false;
           case "Emphasis": case "StrongEmphasis": case "Strikethrough": case "InlineCode": {
+            if (!sameLine(n.from, n.to)) return;
             const cls = { Emphasis: "cm-em", StrongEmphasis: "cm-strong", Strikethrough: "cm-strike", InlineCode: "cm-inline-code" }[name];
             out.push(Decoration.mark({ class: cls }).range(n.from, n.to));
-            if (!touches(n.from, n.to)) marks(n, name === "InlineCode" ? "CodeMark" : name === "Strikethrough" ? "StrikethroughMark" : "EmphasisMark").forEach((m) => out.push(hide.range(m.from, m.to)));
+            if (!touches(n.from, n.to)) marks(n, name === "InlineCode" ? "CodeMark" : name === "Strikethrough" ? "StrikethroughMark" : "EmphasisMark").forEach((m) => pushReplace(m.from, m.to));
             return;
           }
           case "Link": {
+            if (!sameLine(n.from, n.to)) return false;
             const lm = marks(n, "LinkMark");
             const url = n.getChild("URL");
             if (lm.length < 2 || lm[1].from <= lm[0].to) return false;
             const href = url ? doc.sliceString(url.from, url.to) : "";
             out.push(Decoration.mark({ class: "cm-link" + (/^#open=|[#&]open=/.test(href) ? " cm-evidence" : ""), attributes: href ? { "data-href": href, title: href.startsWith("#") ? "누르면 열어요" : href } : {} }).range(lm[0].to, lm[1].from));
             if (!touches(n.from, n.to)) {
-              out.push(hide.range(lm[0].from, lm[0].to));
-              out.push(hide.range(lm[1].from, n.to));
+              pushReplace(lm[0].from, lm[0].to);
+              pushReplace(lm[1].from, n.to);
             }
             return false;
           }
           case "Image": {
+            if (!sameLine(n.from, n.to)) return false;
             const url = n.getChild("URL");
             const src = url ? doc.sliceString(url.from, url.to) : "";
             const lm = marks(n, "LinkMark");
             const alt = lm.length >= 2 ? doc.sliceString(lm[0].to, lm[1].from) : "";
-            if (/^\/api\/assets\/[\w-]+$/.test(src) && !touches(n.from, n.to)) out.push(Decoration.replace({ widget: new Picture(src, alt) }).range(n.from, n.to));
+            if (/^\/api\/assets\/[\w-]+$/.test(src) && !touches(n.from, n.to)) pushReplace(n.from, n.to, Decoration.replace({ widget: new Picture(src, alt) }));
             return false;
           }
         }
