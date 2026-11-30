@@ -785,7 +785,7 @@ export default function App() {
   const panelOpen=(drawer||!rail)&&(!crowded||mapPanel||drawer);
   const phone=!useMedia("(min-width: 768px)");
   const sideShown=drawer||(!phone&&!rail&&(!crowded||mapPanel));
-  const showRight=view==="notes"&&!!noteId&&wideEditor&&!lead&&(notePanel||(!!open&&!restoring));
+  const showRight=view==="notes"&&!!noteId&&wideEditor&&!lead&&!showNoteSearch&&(notePanel||(!!open&&!restoring));
   const showPanel=(next:"files"|"library")=>{
     if(innerWidth<768){setSection(next);setDrawer(d=>!(d&&section===next));return;}
     if(panelOpen&&section===next){if(crowded)setMapPanel(false);else toggleSide();return;}

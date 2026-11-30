@@ -176,3 +176,11 @@
 .rf-lib-places button:hover{background:hsl(var(--muted))}
 .rf-lib-places svg{color:hsl(var(--muted-foreground))}
 .rf-lib-places span{font-size:12px;color:hsl(var(--muted-foreground));font-weight:500}
+
+/* Ctrl K: one search, a white card */
+[role=dialog][aria-label="검색"]{background:rgba(15,16,18,.32)!important}
+[role=dialog][aria-label="검색"]>form{max-width:720px!important;border-radius:16px!important;border:0!important;box-shadow:0 2px 6px rgba(25,31,40,.06),0 30px 70px -20px rgba(25,31,40,.4)!important}
+:root[data-theme=dark] [role=dialog][aria-label="검색"]>form{box-shadow:0 0 0 1px hsl(var(--border)),0 30px 70px -20px #000!important}
+[role=dialog][aria-label="검색"] input[aria-label="검색"]{height:60px;font-size:18px;font-weight:550;padding-left:48px}
+[role=dialog][aria-label="검색"] [data-recent]{border-radius:9px}
+@media(max-width:767px){[role=dialog][aria-label="검색"]>form{margin-top:12px!important;width:calc(100% - 20px)!important}}
