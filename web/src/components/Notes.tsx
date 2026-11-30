@@ -1,3 +1,5 @@
+import type { BodyEditor } from "../bodyEditor.ts";
+import { EditorView } from "@codemirror/view";
 import { AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
@@ -22,28 +24,14 @@ export function showNoteLine(id: string, line: number) {
 }
 
 /** Select the paragraph starting at 1-based `line` and scroll the editor so it sits near the top. */
-function selectParagraph(el: HTMLTextAreaElement, line: number) {
+function selectParagraph(el: BodyEditor, line: number) {
   const v = el.value;
   let from = 0;
   for (let i = 1; i < line && from >= 0; i++) from = v.indexOf("\n", from) + 1 || v.length;
   const blank = v.slice(from).search(/\n[ \t]*(\n|$)/);
   const to = blank < 0 ? v.length : from + blank;
   el.focus({ preventScroll: true });
-  el.setSelectionRange(from, to);
-  // where that offset sits in the wrapped text: measure with a copy of the textarea's text box
-  const cs = getComputedStyle(el);
-  const m = document.createElement("div");
-  for (const k of ["width", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "paddingTop", "paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "boxSizing", "wordBreak", "overflowWrap", "tabSize"] as const) m.style[k] = cs[k];
-  Object.assign(m.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", top: "0", left: "-9999px" });
-  m.textContent = v.slice(0, from);
-  const mark = document.createElement("span");
-  mark.textContent = "\u200b";
-  m.append(mark);
-  document.body.append(m);
-  const y = mark.offsetTop;
-  m.remove();
-  const box = el.closest("[data-scroll]");
-  if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + y - 96;
+  el.view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "start", yMargin: 96 }) });
 }
 
 /** a note made a moment ago: its title gets the focus once it is shown */
@@ -582,21 +570,11 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const [exporting, setExporting] = useState<{ x: number; y: number } | null>(null);
   const [history, setHistory] = useState(false);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<BodyEditor>(null);
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
 
   const [readsOpen, setReadsOpen] = useState(false);
-  // grow the body with its text (keeping the scroll position of the editor)
-  useLayoutEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const box = el.closest("[data-scroll]");
-    const top = box?.scrollTop ?? 0;
-    el.style.height = "0px";
-    el.style.height = Math.max(el.scrollHeight, 320) + "px";
-    if (box) box.scrollTop = top;
-  }, [d?.body]);
   useEffect(() => {
     const go = () => {
       const el = bodyRef.current;

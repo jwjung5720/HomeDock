@@ -68,7 +68,7 @@ try{
       const caret=await editor.evaluate(el=>el.selectionStart);assert.equal(body.slice(0,caret).split("\n").length,3);
       await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
       await query.fill(pdf.title.split(/[_ .]/)[0]);
-      const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor();
+      const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor().catch(async e=>{await p.screenshot({path:join(shots,"search-failed.png")});console.error("search row missing; query:",await query.inputValue(),(await p.locator("body").innerText()).slice(0,1500));throw e});
       if(width===1440)await p.screenshot({path:join(shots,"search.png")});
       await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
       await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
@@ -103,14 +103,14 @@ try{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await p.screenshot({path:join(shots,"workspace-"+width+".png")});
       await p.getByRole("button",{name:"돌아가기",exact:true}).click();
-      const noteTab=p.getByRole("tab",{name:title});await noteTab.click();assert.equal(await editor.inputValue(),body);
+      const noteTab=p.getByRole("tab",{name:title});await noteTab.click();assert.equal(await editor.evaluate(e=>e.value),body);
       await dock.getByRole("button",{name:"캘린더",exact:true}).click();await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
       const cal=p.getByRole("tab",{name:"캘린더"});const tabs=()=>p.getByRole("tab").allTextContents();
       const prev=await tabs();await cal.focus();await cal.press("Alt+ArrowLeft");assert.notDeepEqual(await tabs(),prev);
       await cal.press("Delete");assert.equal(await cal.count(),0);
       await dock.getByRole("button",{name:"3D 자료 지도"}).click();await p.locator(".rf-space").first().waitFor();
       if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.screenshot({path:join(shots,"map.png")})}
-      await noteTab.click();assert.equal(await editor.inputValue(),body);
+      await noteTab.click();assert.equal(await editor.evaluate(e=>e.value),body);
       // one search entry: no search button in the dock
       assert.equal(await dock.getByRole("button",{name:"검색",exact:true}).count(),0);
       if(width>=1000){
@@ -149,29 +149,35 @@ try{
         const gid=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
         // a format and a moved line are undone by Ctrl+Z like typing
         {const ed=p.getByRole("textbox",{name:"본문 (Markdown)"});await ed.click();await p.keyboard.press("Control+Home");
-        await p.keyboard.press("Control+Alt+Digit2");assert.equal(await ed.inputValue(),"## 첫 줄\n둘째 줄");
-        await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
-        await p.keyboard.press("Alt+ArrowDown");assert.equal(await ed.inputValue(),"둘째 줄\n첫 줄");
-        await p.keyboard.press("Control+z");assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄");
+        await p.keyboard.press("Control+Alt+Digit2");assert.equal(await ed.evaluate(e=>e.value),"## 첫 줄\n둘째 줄");
+        await p.keyboard.press("Control+z");assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄");
+        await p.keyboard.press("Alt+ArrowDown");assert.equal(await ed.evaluate(e=>e.value),"둘째 줄\n첫 줄");
+        await p.keyboard.press("Control+z");assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄");
         // "/" picks a format from the keyboard (narrowed by what follows, ↓ and Enter), "@" links a memo with Enter
         await p.keyboard.press("Control+End");await p.keyboard.type("\n/할");await p.keyboard.press("Enter");
-        assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄\n- [ ] ");
+        assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄\n- [ ] ");
         await p.keyboard.type("x");await p.keyboard.press("Enter");await p.keyboard.press("Enter"); // the list continues, then an empty item ends it
         await p.keyboard.type("/");await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
-        assert.equal(await ed.inputValue(),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ then Enter picks the second format (목록)");
+        assert.equal(await ed.evaluate(e=>e.value),"첫 줄\n둘째 줄\n- [ ] x\n- ","↓ then Enter picks the second format (목록)");
         // the 할 일 format on a line that is already a task does not stack a second mark; again, it takes it off
         await ed.fill("- [ ] 과제 쓰기");await p.keyboard.press("End");
         await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
-        assert.equal(await ed.inputValue(),"과제 쓰기","the same mark again takes it off");
+        assert.equal(await ed.evaluate(e=>e.value),"과제 쓰기","the same mark again takes it off");
         await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"목록",exact:true}).click();
-        assert.equal(await ed.inputValue(),"- 과제 쓰기");
+        assert.equal(await ed.evaluate(e=>e.value),"- 과제 쓰기");
         await p.getByRole("button",{name:"서식 ▾"}).click();await p.getByRole("button",{name:"할 일",exact:true}).click();
-        assert.equal(await ed.inputValue(),"- [ ] 과제 쓰기","another mark replaces it");
-        await ed.fill("");await p.keyboard.type("[] 장보기");assert.equal(await ed.inputValue(),"- [ ] 장보기","[] at a line start becomes a task");
+        assert.equal(await ed.evaluate(e=>e.value),"- [ ] 과제 쓰기","another mark replaces it");
+        await ed.fill("");await p.keyboard.type("[] 장보기");assert.equal(await ed.evaluate(e=>e.value),"- [ ] 장보기","[] at a line start becomes a task");
+        // live preview: away from the line the task is a checkbox, and ticking it changes the text
+        await p.keyboard.press("Enter");await p.keyboard.press("Enter");await p.keyboard.type("## 머리말");await p.getByRole("textbox",{name:"제목"}).click();
+        await p.waitForFunction(()=>document.querySelector(".cm-line.cm-h2")?.innerText==="머리말"); // the heading's ## hides away from the caret
+        await p.getByRole("checkbox",{name:/할 일/}).click();assert.equal(await ed.evaluate(e=>e.value),"- [x] 장보기\n## 머리말","ticking the checkbox");
+        await ed.click();await p.keyboard.press("Control+End");await p.keyboard.press("Control+b");await p.keyboard.type("강조");
+        assert.equal(await ed.evaluate(e=>e.value),"- [x] 장보기\n## 머리말**강조**","Ctrl+B in the text makes it bold (and leaves the side panel)");
         await ed.fill("첫 줄\n둘째 줄\n- [ ] x\n");await p.keyboard.press("Control+End");await p.keyboard.type(" @");
         const linkBox=p.getByRole("textbox",{name:"연결할 메모 검색"});await linkBox.waitFor();
         await linkBox.locator("xpath=..").getByRole("button").first().waitFor();await linkBox.press("Enter");
-        assert.match(await ed.inputValue(),/^첫 줄\n둘째 줄\n- \[ \] x\n \[[^\]]+\]\(#view=notes&note=n[0-9a-f]{20}\)$/);
+        assert.match(await ed.evaluate(e=>e.value),/^첫 줄\n둘째 줄\n- \[ \] x\n \[[^\]]+\]\(#view=notes&note=n[0-9a-f]{20}\)$/);
         await ed.fill("첫 줄\n둘째 줄");
         await p.waitForTimeout(1200);}
         for(const [label,ext,want] of [["텍스트 파일(.txt)로 저장","txt","내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n"],["Markdown(.md)으로 저장","md","# 내보낼 메모: 1차/초안\n\n첫 줄\n둘째 줄\n"]]){
@@ -206,10 +212,10 @@ try{
         await p.getByRole("button",{name:"이전 버전"}).click();const hist=p.getByRole("dialog",{name:"이전 버전"});
         await hist.getByRole("button",{name:/한꺼번에 많이 지우기 전/}).waitFor();await hist.getByText("1줄 돌아옴").waitFor();
         await hist.getByRole("button",{name:"이 버전으로 되돌리기"}).click();await hist.waitFor({state:"detached"});
-        await p.waitForFunction(b=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value===b,longBody);
+        await p.waitForFunction(b=>document.querySelector("[aria-label='본문 (Markdown)']")?.value===b,longBody);
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,longBody);
         await p.getByRole("button",{name:"실행 취소"}).click();
-        await p.waitForFunction(()=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value==="첫 줄\n둘째 줄");
+        await p.waitForFunction(()=>document.querySelector("[aria-label='본문 (Markdown)']")?.value==="첫 줄\n둘째 줄");
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄");
         await p.waitForTimeout(300);assert.equal(await p.locator("[data-save]").getAttribute("data-save"),"saved");}
         // two tabs of one browser: B's save must not wipe A's unsaved text; once A is closed its text is offered
@@ -223,7 +229,7 @@ try{
         const left=p.getByRole("region",{name:"닫힌 탭에 남은 글"});await left.waitFor();
         await left.getByRole("button",{name:"비교해 보기"}).click();await left.getByText("A 탭에서 저장 못 한 글").waitFor();
         await left.getByRole("button",{name:"이 글로 바꾸기"}).click();await left.waitFor({state:"detached"});
-        await p.waitForFunction(()=>document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value==="A 탭에서 저장 못 한 글");
+        await p.waitForFunction(()=>document.querySelector("[aria-label='본문 (Markdown)']")?.value==="A 탭에서 저장 못 한 글");
         await p.waitForFunction(async id=>(await fetch("/api/notes/"+id).then(r=>r.json())).body==="A 탭에서 저장 못 한 글",gid);
         const vs=(await fetch(url+"/api/notes/"+gid+"/versions").then(r=>r.json())).versions;assert.equal(vs[0].reason,"replace");
         const w2=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await w2;}
@@ -314,7 +320,7 @@ try{
         await list.locator("button.rf-item").first().click();await p.waitForTimeout(500);
         await list.locator("button.rf-item").first().click();
         const go=p.getByRole("complementary",{name:"선택한 자료"}).getByRole("button",{name:/원문 열기|메모 열기/});await go.click();
-        await p.locator("iframe, textarea[aria-label='본문 (Markdown)'], article").first().waitFor();
+        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").first().waitFor();
       }
       if(width===1920){
         // from a memo's citations straight to the map, with the memo chosen and its sources around it

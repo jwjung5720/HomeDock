@@ -542,7 +542,7 @@ export default function App() {
         setSearching(true);
         setDrawer(false);
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !(e.target as HTMLElement).matches("input,textarea")) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !e.defaultPrevented && !(e.target as HTMLElement).closest("input,textarea,[contenteditable=true]")) {
         e.preventDefault();
         toggleSide();
       }

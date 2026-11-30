@@ -1,5 +1,12 @@
 import { taskShortcut } from "../../shared/taskShortcut.ts";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { EditorState, Prec, Transaction, Annotation } from "@codemirror/state";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
+import { diffChange, editorTheme, livePreview } from "../livePreview.ts";
+import { parseEvidenceHash } from "../../shared/evidence.ts";
 import { notesApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
 import type { NoteSync } from "../noteSync.ts";
@@ -15,10 +22,12 @@ const formats = [
 const LINE_MARK = /^(\s*)(#{1,6} |> ?|[-*+] \[[ xX]\] |\[[ xX]\] |[-*+] |\d+[.)] )/;
 const sameMark = (mark: string, prefix: string) =>
   mark === prefix || (/^(?:[-*+] )?\[[ xX]\] $/.test(mark) && prefix === "- [ ] ") || (/^[-*+] $/.test(mark) && prefix === "- ") || (mark.trim() === ">" && prefix === "> ");
+/** a change that came from outside the editor (another tab, a quote from the source pane, a restore) */
+const external = Annotation.define<boolean>();
 const btn = "min-h-9 rounded-md px-2.5 text-sm hover:bg-accent focus-visible:outline-primary";
 
 export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOpenEvidence }: {
-  body: string; sync: NoteSync; input: RefObject<HTMLTextAreaElement | null>;
+  body: string; sync: NoteSync; input: RefObject<BodyEditor | null>;
   onOpenNote: (id: string) => void; onSearch: () => void; onOpenEvidence: (ref: EvidenceRef) => void;
 }) {
   const [preview, setPreview] = useState(false);
@@ -36,20 +45,63 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const noteTrigger = useRef<number | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const lines = preview ? body.split("\n") : [];
+  // what the editor's keys and its typing need from this render (the editor itself is made once per memo)
+  const live = useRef<{ onInput: (v: EditorView) => void; onKey: (e: KeyboardEvent) => boolean; onPaste: (e: ClipboardEvent) => boolean; onLink: (h: string, e: MouseEvent) => void }>(
+    { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {} });
+  const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const el = input.current;
-    if (!el || preview) return;
-    el.style.height = "0px";
-    el.style.height = Math.max(320, el.scrollHeight) + "px";
-    if (sync.cursor !== null) el.setSelectionRange(sync.cursor, sync.cursor);
-    const box = el.closest("[data-scroll]");
+    if (!host.current) return;
+    const view = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: sync.state.draft?.body ?? body,
+        selection: sync.cursor !== null ? { anchor: Math.min(sync.cursor, (sync.state.draft?.body ?? body).length) } : undefined,
+        extensions: [
+          Prec.highest(EditorView.domEventHandlers({
+            keydown: (e) => live.current.onKey(e),
+            paste: (e) => live.current.onPaste(e),
+          })),
+          history(),
+          // Enter continues a list (an empty item ends it, without the blank line a "loose" list would get)
+          keymap.of([{ key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...historyKeymap]),
+          markdown({ base: markdownLanguage, addKeymap: false }),
+          EditorView.lineWrapping,
+          placeholder("내용을 적으세요. / 서식 · @ 메모 연결 · [] 할 일"),
+          EditorView.contentAttributes.of({ "aria-label": "본문 (Markdown)", spellcheck: "false", "aria-multiline": "true" }),
+          livePreview((href, e) => live.current.onLink(href, e)),
+          editorTheme,
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged && !u.transactions.some((t) => t.annotation(external))) {
+              sync.edit({ body: u.state.doc.toString() });
+              if (u.transactions.some((t) => t.isUserEvent("input.type") || t.isUserEvent("input.paste") || t.isUserEvent("delete"))) live.current.onInput(u.view);
+            }
+            if (u.selectionSet || u.docChanged || (u.focusChanged && !u.view.hasFocus)) sync.rememberCursor(u.state.selection.main.head);
+          }),
+        ],
+      }),
+    });
+    const el = bodyEditor(view);
+    input.current = el;
+    const box = host.current.closest("[data-scroll]");
     try { if (box) box.scrollTop = Number(sessionStorage.getItem("refind-note-scroll:" + sync.id)) || 0; } catch {}
     const saveScroll = () => {
       try { sessionStorage.setItem("refind-note-scroll:" + sync.id, String(box?.scrollTop ?? 0)); } catch {}
     };
     box?.addEventListener("scroll", saveScroll);
-    return () => box?.removeEventListener("scroll", saveScroll);
-  }, [sync, input, preview]);
+    return () => {
+      box?.removeEventListener("scroll", saveScroll);
+      if (input.current === el) input.current = null;
+      view.destroy();
+    };
+  }, [sync]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the text changed elsewhere (a quote from the source beside the note, another tab, a restore): take it in
+  useEffect(() => {
+    const view = input.current?.view;
+    if (!view) return;
+    const now = view.state.doc.toString();
+    if (now === body) return;
+    view.dispatch({ changes: diffChange(now, body), annotations: [external.of(true), Transaction.addToHistory.of(false)] });
+  }, [body, input]);
   // after a quote is added from the source beside the note, go back to the sentence being written
   useEffect(() => {
     const back = (e: Event) => {
@@ -77,30 +129,12 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   }, [menu, query, sync.id]);
 
   function replace(text: string, start: number, end: number, caret = start + text.length) {
-    const current = sync.state.draft?.body;
-    if (current === undefined) return;
-    // through the browser's own editing, so Ctrl+Z undoes a format or a moved line like typing
-    // (the input event it fires saves the text through onChange)
-    const box = input.current;
-    if (box?.isConnected && !box.hidden && box.value === current) {
-      box.focus();
-      box.setSelectionRange(start, end);
-      if (document.execCommand("insertText", false, text) && box.value === current.slice(0, start) + text + current.slice(end)) {
-        sync.rememberCursor(caret);
-        box.setSelectionRange(caret, caret);
-        setMenu(null);
-        return;
-      }
-    }
-    sync.edit({body: current.slice(0, start) + text + current.slice(end)});
-    sync.rememberCursor(caret);
-    const el = input.current;
-    if (el) requestAnimationFrame(() => {
-      if (!el.isConnected) return;
-      el.focus();
-      el.setSelectionRange(caret, caret);
-    });
+    const view = input.current?.view;
     setMenu(null);
+    if (!view) return;
+    // one editor change, so Ctrl+Z undoes a format or a moved line like typing
+    view.dispatch({ changes: { from: start, to: end, insert: text }, selection: { anchor: caret }, userEvent: "input.format", scrollIntoView: true });
+    view.focus();
   }
   function format(prefix: string) {
     const el = input.current;
@@ -124,6 +158,17 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         return m[1] + (off ? "" : prefix) + line.slice(m[0].length);
       }).join("\n"), start, end);
     }
+  }
+  /** bold or italic around the selection (or an empty pair to type into); the same again takes it off */
+  function wrap(mark: string) {
+    const el = input.current;
+    if (!el) return;
+    const { selectionStart: a, selectionEnd: b } = el;
+    const v = el.value;
+    const inner = v.slice(a, b);
+    if (v.slice(a - mark.length, a) === mark && v.slice(b, b + mark.length) === mark && (mark === "**" || v.slice(a - 2, a) !== "**")) {
+      el.view.dispatch({ changes: [{ from: a - mark.length, to: a }, { from: b, to: b + mark.length }], selection: { anchor: a - mark.length, head: b - mark.length }, userEvent: "input.format" });
+    } else el.view.dispatch({ changes: { from: a, to: b, insert: mark + inner + mark }, selection: { anchor: a + mark.length, head: b + mark.length }, userEvent: "input.format" });
   }
   function linkNote(n: NoteSummary) {
     const at = input.current?.selectionEnd ?? body.length;
@@ -161,7 +206,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         sync.rememberCursor(at);
         sync.edit({body: expected});
         const el = input.current;
-        if (el && document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(at, at));
+        const done = at;
+        if (el && document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(done, done));
       }
     } catch (e) { setError((e as Error).message); }
     finally { setUploading(n => n - 1); }
@@ -171,6 +217,53 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     lines[line] = lines[line].replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/, (_, a, checked, b) => a + (checked === " " ? "x" : " ") + b);
     sync.edit({body: lines.join("\n")});
   }
+  live.current = {
+    onInput(view) {
+      const value = view.state.doc.toString();
+      const caret = view.state.selection.main.head;
+      // "[] " or "[ ] " typed at the start of a line becomes a task (- [ ] ), as in Notion
+      const task = taskShortcut(value, caret);
+      if (task) { view.dispatch({ changes: diffChange(value, task.value), selection: { anchor: task.caret }, userEvent: "input.task" }); return; }
+      const before = value.slice(0, caret);
+      if (/(?:^|\s)@$/.test(before)) {
+        noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setPick(0); setMenu("notes");
+      } else {
+        const m = before.match(/(?:^|\n)\/([^\s/]*)$/);
+        setSlash(m ? m[1] : null); setPick(0); setMenu(m ? "format" : null);
+      }
+    },
+    onKey(e) {
+      if (e.isComposing) return false;
+      if (e.key === "Escape") setMenu(null);
+      if (menu === "format" && slash !== null && shownFormats.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault(); setPick(p => (p + (e.key === "ArrowDown" ? 1 : shownFormats.length - 1)) % shownFormats.length); return true;
+        }
+        if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); format(shownFormats[Math.min(pick, shownFormats.length - 1)][1]); return true; }
+      }
+      if (e.key === "ArrowDown" && menu === "format" && !e.altKey) {
+        e.preventDefault(); formatMenu.current?.querySelector("button")?.focus(); return true;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "Digit2") { e.preventDefault(); format("## "); return true; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "i")) { e.preventDefault(); wrap(e.key === "b" ? "**" : "*"); return true; }
+      return false;
+    },
+    onPaste(e) {
+      const images = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith("image/"));
+      if (!images.length) return false;
+      e.preventDefault();
+      void pasteImages(images, input.current?.selectionEnd ?? body.length);
+      return true;
+    },
+    onLink(href, e) {
+      const ref = href.startsWith("#") ? parseEvidenceHash(href) : null;
+      const note = href.match(/^#view=notes&note=(n[0-9a-f]{20})$/);
+      if (e.ctrlKey || e.metaKey) window.open(href, "_blank", "noopener");
+      else if (ref) onOpenEvidence(ref);
+      else if (note) onOpenNote(note[1]);
+      else if (/^https?:\/\//.test(href)) window.open(href, "_blank", "noopener");
+    },
+  };
   return <div className="mt-5">
     <div className="flex flex-wrap items-center gap-1 border-y border-border py-1.5">
       {!preview && <>
@@ -187,7 +280,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       <details className="relative ml-auto">
         <summary className={btn + " inline-flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden"} title="단축키">단축키</summary>
         <dl className="absolute right-0 z-20 mt-1 grid w-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-border bg-background p-3 text-sm shadow-lg">
-          {([["/", "줄 맨 앞에서: 서식 고르기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B", "옆 패널 접기·펴기"], ["F2 · Delete", "메모 목록에서 이름 바꾸기 · 휴지통"]] as const).map(([k, v]) => (
+          {([["/", "줄 맨 앞에서: 서식 고르기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl B · Ctrl I", "굵게 · 기울임"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B (본문 밖)", "옆 패널 접기·펴기"], ["F2 · Delete", "메모 목록에서 이름 바꾸기 · 휴지통"]] as const).map(([k, v]) => (
             <div key={k} className="contents"><dt><kbd className="whitespace-nowrap rounded border border-border bg-muted px-1.5 py-0.5 text-xs">{k}</kbd></dt><dd className="break-keep text-muted-foreground">{v}</dd></div>
           ))}
         </dl>
@@ -211,47 +304,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     </div>}
     {uploading > 0 && <p role="status">캡처를 저장하고 있어요…</p>}
     {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-    <textarea hidden={preview} ref={input} value={body} onSelect={e => sync.rememberCursor(e.currentTarget.selectionEnd)} onBlur={e => sync.rememberCursor(e.currentTarget.selectionEnd)}
-      onChange={e => {
-        // "[] " or "[ ] " typed at the start of a line becomes a task (- [ ] ), as in Notion
-        const el = e.target;
-        const task = (e.nativeEvent as InputEvent).inputType === "insertText" ? taskShortcut(el.value, el.selectionEnd) : null;
-        if (task) { sync.edit({body: task.value}); sync.rememberCursor(task.caret); requestAnimationFrame(() => el.setSelectionRange(task.caret, task.caret)); return; }
-        sync.edit({body:e.target.value}); const before = e.target.value.slice(0,e.target.selectionEnd); if (/(?:^|\s)@$/.test(before)) {
-          noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setPick(0); setMenu("notes");
-        } else { const m = before.match(/(?:^|\n)\/([^\s/]*)$/); setSlash(m ? m[1] : null); setPick(0); setMenu(m ? "format" : null); } }}
-      onPaste={e => {const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/")); if (images.length) {e.preventDefault(); void pasteImages(images,e.currentTarget.selectionEnd);}}}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === "Escape") setMenu(null);
-        if (menu === "format" && slash !== null && shownFormats.length) {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault(); setPick(p => (p + (e.key === "ArrowDown" ? 1 : shownFormats.length - 1)) % shownFormats.length); return;
-          }
-          if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); format(shownFormats[Math.min(pick, shownFormats.length - 1)][1]); return; }
-        }
-        if (e.key === "ArrowDown" && menu === "format") {
-          e.preventDefault(); formatMenu.current?.querySelector("button")?.focus(); return;
-        }
-        if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
-          e.preventDefault(); moveLines(e.key === "ArrowUp" ? -1 : 1); return;
-        }
-        const el = e.currentTarget;
-        if (e.key === "Enter" && !e.shiftKey && el.selectionStart === el.selectionEnd) {
-          const before = body.slice(0, el.selectionStart);
-          const line = before.slice(before.lastIndexOf("\n") + 1);
-          const marker = line.match(/^(\s*)([-*+] )(\[[ xX]\] )?(.*)$/);
-          const fences = before.match(/^\s*(?:`{3,}|~{3,})/gm);
-          if (marker && !((fences?.length ?? 0) % 2)) {
-            e.preventDefault();
-            if (marker[4].trim()) replace("\n" + marker[1] + marker[2] + (marker[3] ? "[ ] " : ""), el.selectionEnd, el.selectionEnd);
-            else replace("", el.selectionEnd - line.length, el.selectionEnd);
-          }
-        }
-        if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "Digit2") {e.preventDefault(); format("## ");}
-      }}
-      placeholder="내용을 적으세요. / 서식 · @ 메모 연결" aria-label="본문 (Markdown)" spellCheck={false}
-      className={(preview ? "hidden" : "block") + " mt-5 min-h-80 w-full resize-none overflow-hidden bg-transparent text-base leading-8 outline-none placeholder:text-muted-foreground/70"}/>
+    <div ref={host} hidden={preview} className="mt-5 min-h-80 w-full text-base leading-8" />
     {preview && <article className="rf-note-preview">
       <Suspense fallback={<p role="status">미리보기 여는 중…</p>}><Markdown onOpenNote={onOpenNote} onOpenEvidence={onOpenEvidence} components={{
         img: ({src,alt}) => typeof src === "string" && /^\/api\/assets\/[\w-]+$/.test(src) ? <img src={src} alt={alt || "캡처"} /> : <span>{alt || "외부 이미지"}</span>,

@@ -1,0 +1,235 @@
+/**
+ * The memo editor's live preview (like Notion or Obsidian): the text stays Markdown, but while writing a heading
+ * looks like a heading, "- [ ]" is a checkbox, a link shows only its words, and a pasted capture shows the image.
+ * The marks come back where the caret is, so they can still be edited by hand.
+ */
+import { syntaxTree } from "@codemirror/language";
+import type { Range } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
+
+class Checkbox extends WidgetType {
+  constructor(readonly checked: boolean) { super(); }
+  eq(o: Checkbox) { return o.checked === this.checked; }
+  toDOM(view: EditorView) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = this.checked;
+    box.className = "cm-task-box";
+    box.setAttribute("aria-label", this.checked ? "완료한 할 일 (누르면 되돌려요)" : "할 일 (누르면 완료해요)");
+    box.addEventListener("mousedown", (e) => e.preventDefault()); // keep the caret where it is
+    box.addEventListener("click", (e) => {
+      e.preventDefault();
+      toggleTaskAt(view, view.posAtDOM(box));
+    });
+    return box;
+  }
+  ignoreEvent() { return true; }
+}
+
+class Bullet extends WidgetType {
+  eq() { return true; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-bullet";
+    s.textContent = "•";
+    return s;
+  }
+}
+
+class Rule extends WidgetType {
+  eq() { return true; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-rule";
+    return s;
+  }
+}
+
+class Picture extends WidgetType {
+  constructor(readonly src: string, readonly alt: string) { super(); }
+  eq(o: Picture) { return o.src === this.src && o.alt === this.alt; }
+  toDOM() {
+    const img = document.createElement("img");
+    img.src = this.src;
+    img.alt = this.alt || "캡처";
+    img.className = "cm-picture";
+    return img;
+  }
+}
+
+/** Tick or untick the task on the line at `pos`. */
+export function toggleTaskAt(view: EditorView, pos: number) {
+  const line = view.state.doc.lineAt(pos);
+  const m = line.text.match(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/);
+  if (!m) return;
+  const at = line.from + m[1].length;
+  view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === " " ? "x" : " " }, userEvent: "input.toggle" });
+}
+
+const hide = Decoration.replace({});
+const lineClass = (cls: string) => Decoration.line({ class: cls });
+
+function build(view: EditorView): DecorationSet {
+  const { state } = view;
+  const out: Range<Decoration>[] = [];
+  const focused = view.hasFocus;
+  // marks show where the caret (or a selection) touches; with the editor not focused, everything is rendered
+  const touches = (from: number, to: number) => focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  const lineTouched = (pos: number) => {
+    const l = state.doc.lineAt(pos);
+    return touches(l.from, l.to);
+  };
+  const doc = state.doc;
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({
+      from, to,
+      enter: (ref) => {
+        const n = ref.node;
+        const name = n.name;
+        const heading = name.match(/^ATXHeading(\d)$/);
+        if (heading) {
+          out.push(lineClass("cm-h cm-h" + heading[1]).range(doc.lineAt(n.from).from));
+          if (!lineTouched(n.from)) {
+            const mark = n.getChild("HeaderMark");
+            if (mark && mark.from === doc.lineAt(n.from).from + (doc.lineAt(n.from).text.match(/^\s*/)?.[0].length ?? 0)) {
+              const end = doc.sliceString(mark.to, mark.to + 1) === " " ? mark.to + 1 : mark.to;
+              if (end < n.to) out.push(hide.range(mark.from, end));
+            }
+          }
+          return;
+        }
+        switch (name) {
+          case "Blockquote": {
+            for (let pos = n.from; pos <= n.to; ) {
+              const l = doc.lineAt(pos);
+              out.push(lineClass("cm-quote").range(l.from));
+              const m = l.text.match(/^(\s*>+ ?)/);
+              if (m && !touches(l.from, l.to) && l.text.length > m[1].length) out.push(hide.range(l.from, l.from + m[1].length));
+              pos = l.to + 1;
+            }
+            return;
+          }
+          case "FencedCode": {
+            for (let pos = n.from; pos <= n.to; ) {
+              const l = doc.lineAt(pos);
+              out.push(lineClass("cm-codeblock").range(l.from));
+              pos = l.to + 1;
+            }
+            return false;
+          }
+          case "ListItem": {
+            const mark = n.getChild("ListMark");
+            if (!mark) return;
+            const task = n.getChild("Task")?.getChild("TaskMarker");
+            const bullet = n.parent?.name === "BulletList";
+            if (task) {
+              const end = doc.sliceString(task.to, task.to + 1) === " " ? task.to + 1 : task.to;
+              const checked = /x/i.test(doc.sliceString(task.from, task.to));
+              if (checked) out.push(lineClass("cm-task-done").range(doc.lineAt(n.from).from));
+              if (!touches(mark.from, end)) out.push(Decoration.replace({ widget: new Checkbox(checked) }).range(bullet ? mark.from : task.from, end));
+            } else if (bullet && !touches(mark.from, mark.to + 1) && doc.sliceString(mark.to, mark.to + 1) === " ") {
+              out.push(Decoration.replace({ widget: new Bullet() }).range(mark.from, mark.to + 1));
+            }
+            return;
+          }
+          case "HorizontalRule":
+            if (!lineTouched(n.from)) out.push(Decoration.replace({ widget: new Rule() }).range(n.from, n.to));
+            return false;
+          case "Emphasis": case "StrongEmphasis": case "Strikethrough": case "InlineCode": {
+            const cls = { Emphasis: "cm-em", StrongEmphasis: "cm-strong", Strikethrough: "cm-strike", InlineCode: "cm-inline-code" }[name];
+            out.push(Decoration.mark({ class: cls }).range(n.from, n.to));
+            if (!touches(n.from, n.to)) marks(n, name === "InlineCode" ? "CodeMark" : name === "Strikethrough" ? "StrikethroughMark" : "EmphasisMark").forEach((m) => out.push(hide.range(m.from, m.to)));
+            return;
+          }
+          case "Link": {
+            const lm = marks(n, "LinkMark");
+            const url = n.getChild("URL");
+            if (lm.length < 2 || lm[1].from <= lm[0].to) return false;
+            const href = url ? doc.sliceString(url.from, url.to) : "";
+            out.push(Decoration.mark({ class: "cm-link" + (/^#open=|[#&]open=/.test(href) ? " cm-evidence" : ""), attributes: href ? { "data-href": href, title: href.startsWith("#") ? "누르면 열어요" : href } : {} }).range(lm[0].to, lm[1].from));
+            if (!touches(n.from, n.to)) {
+              out.push(hide.range(lm[0].from, lm[0].to));
+              out.push(hide.range(lm[1].from, n.to));
+            }
+            return false;
+          }
+          case "Image": {
+            const url = n.getChild("URL");
+            const src = url ? doc.sliceString(url.from, url.to) : "";
+            const lm = marks(n, "LinkMark");
+            const alt = lm.length >= 2 ? doc.sliceString(lm[0].to, lm[1].from) : "";
+            if (/^\/api\/assets\/[\w-]+$/.test(src) && !touches(n.from, n.to)) out.push(Decoration.replace({ widget: new Picture(src, alt) }).range(n.from, n.to));
+            return false;
+          }
+        }
+      },
+    });
+  }
+  return Decoration.set(out, true);
+}
+
+function marks(n: SyntaxNode, name: string) {
+  const out: SyntaxNode[] = [];
+  for (let c = n.firstChild; c; c = c.nextSibling) if (c.name === name) out.push(c);
+  return out;
+}
+
+export function livePreview(onLink: (href: string, e: MouseEvent) => void) {
+  return [
+    ViewPlugin.fromClass(class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) { this.decorations = build(view); }
+      update(u: ViewUpdate) {
+        if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view);
+      }
+    }, { decorations: (v) => v.decorations }),
+    EditorView.domEventHandlers({
+      mousedown(e) {
+        const a = (e.target as HTMLElement).closest?.("[data-href]");
+        if (!a || e.button !== 0 || e.shiftKey || e.altKey) return false;
+        e.preventDefault();
+        onLink(a.getAttribute("data-href")!, e);
+        return true;
+      },
+    }),
+  ];
+}
+
+/** The smallest change that turns `a` into `b` (keeps the caret and the undo history sensible). */
+export function diffChange(a: string, b: string) {
+  let from = 0;
+  const max = Math.min(a.length, b.length);
+  while (from < max && a.charCodeAt(from) === b.charCodeAt(from)) from++;
+  let ea = a.length, eb = b.length;
+  while (ea > from && eb > from && a.charCodeAt(ea - 1) === b.charCodeAt(eb - 1)) { ea--; eb--; }
+  return { from, to: ea, insert: b.slice(from, eb) };
+}
+
+export const editorTheme = EditorView.theme({
+  "&": { fontSize: "1rem", backgroundColor: "transparent" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit", overflow: "visible" },
+  ".cm-content": { padding: "0", minHeight: "20rem", lineHeight: "2rem", fontFamily: "inherit", caretColor: "hsl(var(--foreground))" },
+  ".cm-line": { padding: "0" },
+  ".cm-placeholder": { color: "hsl(var(--muted-foreground) / .7)" },
+  ".cm-h": { fontWeight: "700", lineHeight: "1.5" },
+  ".cm-h1": { fontSize: "1.75em", paddingTop: ".6em" },
+  ".cm-h2": { fontSize: "1.4em", paddingTop: ".5em" },
+  ".cm-h3": { fontSize: "1.2em", paddingTop: ".4em" },
+  ".cm-quote": { borderLeft: "3px solid hsl(var(--border))", paddingLeft: ".9em !important", color: "hsl(var(--muted-foreground))" },
+  ".cm-codeblock": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: ".9em", backgroundColor: "hsl(var(--muted))", paddingLeft: ".75em !important" },
+  ".cm-inline-code": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: ".9em", backgroundColor: "hsl(var(--muted))", borderRadius: "4px", padding: "0 .2em" },
+  ".cm-strong": { fontWeight: "700" },
+  ".cm-em": { fontStyle: "italic" },
+  ".cm-strike": { textDecoration: "line-through" },
+  ".cm-link": { color: "hsl(var(--primary))", textDecoration: "underline", textUnderlineOffset: "3px", cursor: "pointer" },
+  ".cm-evidence": { textDecorationStyle: "dotted" },
+  ".cm-bullet": { display: "inline-block", width: "1.2em", color: "hsl(var(--muted-foreground))" },
+  ".cm-task-box": { width: "1rem", height: "1rem", margin: "0 .5em 0 .1em", verticalAlign: "-2px", cursor: "pointer", accentColor: "hsl(var(--primary))" },
+  ".cm-task-done": { color: "hsl(var(--muted-foreground))", textDecoration: "line-through" },
+  ".cm-rule": { display: "inline-block", width: "100%", borderTop: "1px solid hsl(var(--border))", verticalAlign: "middle" },
+  ".cm-picture": { display: "block", maxWidth: "100%", maxHeight: "28rem", borderRadius: "8px", margin: ".5rem 0" },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": { backgroundColor: "hsl(var(--primary) / .18) !important" },
+});
+

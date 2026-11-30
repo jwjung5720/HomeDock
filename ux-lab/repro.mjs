@@ -91,7 +91,7 @@ try {
     await p.keyboard.press("Control+k"); await p.getByRole("textbox", { name: "검색", exact: true }).fill("제1종 오류");
     await p.locator("[data-source-id]").first().click(); await p.getByRole("button", { name: "작성 중인 메모에 인용" }).click();
     await p.getByRole("textbox", { name: "본문 (Markdown)" }).waitFor();
-    const body = await p.getByRole("textbox", { name: "본문 (Markdown)" }).inputValue();
+    const body = await p.getByRole("textbox", { name: "본문 (Markdown)" }).evaluate(e => e.value);
     const quoted = (body.match(/^> (.*)$/m) || [])[1] || "";
     note("F4", quoted.length > "제1종 오류는 참인 귀무가설을 기각하는 오류이고".length + 20, `인용된 글 ${quoted.length}자: "${quoted.slice(0, 90)}…" (사용자가 범위를 고르는 단계 없음)`);
     const title = p.getByPlaceholder("제목 없음", { exact: true });
@@ -129,7 +129,7 @@ try {
         await shot("F4b-picked");
         await p.getByRole("button", { name: "작성 중인 메모에 인용" }).click();
         await p.getByRole("textbox", { name: "본문 (Markdown)" }).waitFor(); await delay(800);
-        quoted2 = ((await p.getByRole("textbox", { name: "본문 (Markdown)" }).inputValue()).match(/^> (.*)$/m) || [])[1] || "";
+        quoted2 = ((await p.getByRole("textbox", { name: "본문 (Markdown)" }).evaluate(e => e.value)).match(/^> (.*)$/m) || [])[1] || "";
       }
       note("F4b", quoted2 !== want, `끌어서 고른 부분 인용: "${quoted2}" (원한 것: "${want}")${box ? "" : " · 고를 글을 화면에서 못 찾음"}`);
     }

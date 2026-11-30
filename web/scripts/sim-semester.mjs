@@ -143,7 +143,7 @@ try {
       await p.locator("[data-source-id]").first().click();
       await p.getByRole("button", { name: "작성 중인 메모에 인용" }).click();
       await p.getByRole("textbox", { name: "본문 (Markdown)" }).waitFor();
-      await p.waitForFunction(() => document.querySelector("textarea[aria-label='본문 (Markdown)']")?.value.includes("#open="));
+      await p.waitForFunction(() => document.querySelector("[aria-label='본문 (Markdown)']")?.value.includes("#open="));
       await shot("03-인용후");
     });
     // T2: before the exam, which of my paragraphs rest on the isolation-level lecture?
