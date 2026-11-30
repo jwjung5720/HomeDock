@@ -169,7 +169,7 @@ export function LogRow({ e, onOpen }: { e: LogView; onOpen: () => void }) {
         <div className="mt-0.5 font-mono text-xs text-muted-foreground">
           {e.from}–{e.to}줄 · rev {short(e.revision)}
           {st === "changed" && ` → 지금 ${short(e.currentRevision)}`}
-          {st === "stale" && ` (그때 파일 ${short(e.staleAgainst)})`}
+          {st === "stale" && ` (그때 ${/^n[0-9a-f]{20}$/.test(e.docId) ? "메모" : "파일"} ${short(e.staleAgainst)})`}
         </div>
       </button>
     </li>

@@ -18,15 +18,18 @@ export function noteFile(title: string, body: string, ext: "txt" | "md", date = 
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const EVIDENCE = /\[([^\]\n]{0,300})\]\((#open=[^)\s]+)\)/y;
+const MEMO = /\[([^\]\n]{0,300})\]\(#view=notes&note=n[0-9a-f]{20}\)/y;
+const IN_APP = /#open=|#view=notes&note=/;
 
 /**
- * In-app evidence links ("[문서 · 4쪽](#open=…)") mean nothing outside ReFind: each real one becomes "(출처: 문서 · 4쪽)".
+ * In-app evidence links ("[문서 · 4쪽](#open=…)") mean nothing outside ReFind: each real one becomes "(출처: 문서 · 4쪽)",
+ * and a link to another memo keeps its name as "이름(ReFind 메모)".
  * Markdown code is copied as written (fenced and indented blocks, inline code), and so is a backslash-escaped
  * "\[", so an example of the link syntax in a spec or how-to note survives. Everything else stays byte for byte.
  * (Plain scanning, no Markdown library: the server runs on Node's own modules.)
  */
 export function evidenceAsText(body: string): string {
-  if (!body.includes("#open=")) return body;
+  if (!IN_APP.test(body)) return body;
   const lines = body.split(/(?<=\n)/);
   let out = "";
   let fence: { ch: string; len: number } | null = null;
@@ -75,7 +78,7 @@ export function evidenceAsText(body: string): string {
 
 /** links outside inline code and escapes */
 function inline(s: string): string {
-  if (!s.includes("#open=")) return s;
+  if (!IN_APP.test(s)) return s;
   let out = "";
   for (let i = 0; i < s.length; ) {
     const c = s[i];
@@ -109,6 +112,14 @@ function inline(s: string): string {
       if (m && !m[1].includes("`") && parseEvidenceHash(m[2])) {
         out += `(출처: ${m[1]})`;
         i += m[0].length;
+        continue;
+      }
+      // a link to another memo opens nothing outside ReFind: its name stays, marked as a memo
+      MEMO.lastIndex = i;
+      const n = MEMO.exec(s);
+      if (n && !n[1].includes("`")) {
+        out += `${n[1]}(ReFind 메모)`;
+        i += n[0].length;
         continue;
       }
     }

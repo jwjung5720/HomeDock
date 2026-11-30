@@ -46,7 +46,11 @@ const toNote = (r: Row): Note => ({
   mcp: !secretLike(r.title + "\n" + r.body),
 });
 const fold = (s: string) => s.normalize("NFC").toLowerCase();
-function snippet(line: string, at: number): string {
+function snippet(raw: string, at: number): string {
+  // a line's Markdown marks ("## ", "- [ ] ", "> ") are not what the writer wrote: the list shows the words
+  const mark = raw.match(/^\s*(?:#{1,6}\s+|>\s?|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/)?.[0] ?? "";
+  const line = raw.slice(mark.length) || raw;
+  at = Math.max(0, at - mark.length);
   if (line.length <= 160) return line;
   const s = Math.max(0, Math.min(at - 40, line.length - 160));
   return (s > 0 ? "…" : "") + line.slice(s, s + 160) + (s + 160 < line.length ? "…" : "");

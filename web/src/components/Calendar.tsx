@@ -173,20 +173,23 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
 /** what you did that day: memos written or edited, originals opened (only shown when there is something) */
 function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id: string) => void; onOpenNote?: (id: string) => void }) {
   const [a, setA] = useState<DayActivity | null>(null);
+  const [allNotes, setAllNotes] = useState(false);
   useEffect(() => {
     let live = true;
     setA(null);
+    setAllNotes(false);
     dayActivityApi(day).then((r) => live && setA(r), () => live && setA({ notes: [], opened: [] }));
     return () => { live = false; };
   }, [day]);
   if (!a || (!a.notes.length && !a.opened.length)) return null;
+  const FOLD = 12;
   const time = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
   return (
     <section aria-label="이날 한 일" className="rounded-lg border border-border bg-card px-3 py-3">
       {a.notes.length > 0 && <>
         <h3 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><NotebookPen className="h-3.5 w-3.5" />이날 쓴 메모 <span className="font-normal text-muted-foreground">{a.notes.length}</span></h3>
         <ul className="mt-1">
-          {a.notes.map((n) => (
+          {(allNotes ? a.notes : a.notes.slice(0, FOLD)).map((n) => (
             <li key={n.id}>
               <button disabled={!onOpenNote} onClick={() => onOpenNote?.(n.id)} className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60">
                 <span className="min-w-0 flex-1 truncate text-sm">{n.title || n.snippet || "제목 없는 메모"}</span>
@@ -195,6 +198,11 @@ function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id
             </li>
           ))}
         </ul>
+        {a.notes.length > FOLD && (
+          <button onClick={() => setAllNotes((v) => !v)} aria-expanded={allNotes} className="mt-1 h-8 rounded px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+            {allNotes ? "접기" : `나머지 ${a.notes.length - FOLD}개 더 보기`}
+          </button>
+        )}
       </>}
       {a.opened.length > 0 && <>
         <h3 className={`flex items-center gap-1.5 px-2 text-sm font-semibold ${a.notes.length ? "mt-3" : ""}`}><Eye className="h-3.5 w-3.5" />이날 열어 본 자료 <span className="font-normal text-muted-foreground">{a.opened.length}</span></h3>

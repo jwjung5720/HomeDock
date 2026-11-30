@@ -67,6 +67,10 @@ describe("NoteStore", () => {
     expect(t.list({ q: "캐시".normalize("NFD") }).length).toBe(2);
     expect(t.list({ q: "redis 없는말" })).toEqual([]);
     expect(t.list().length).toBe(3);
+    // the list shows the words, not the line's Markdown marks
+    const c = t.create({ title: "같은 이름", body: "## 조별 초안 범위\n- [ ] 자료 모으기\n" });
+    expect(t.list({ q: "조별" }).find((x) => x.id === c.id)?.snippet?.text).toBe("조별 초안 범위");
+    expect(t.list({ q: "모으기" }).find((x) => x.id === c.id)?.snippet?.text).toBe("자료 모으기");
   });
 
   it("moves a deleted note to the trash, where it can be restored or removed for good", () => {

@@ -23,6 +23,11 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(0);
   const formatMenu = useRef<HTMLDivElement>(null);
+  // "/" at the start of a line: the formats, narrowed by what follows ("/할"), picked with ↑ ↓ and Enter
+  // while the caret stays in the text (as in Notion); "@": the memo list, the same keys in its search box
+  const [slash, setSlash] = useState<string | null>(null);
+  const [pick, setPick] = useState(0);
+  const shownFormats = slash === null ? formats : formats.filter(([label]) => label.includes(slash));
   const noteTrigger = useRef<number | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const lines = preview ? body.split("\n") : [];
@@ -98,11 +103,15 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     const start = body.slice(0, el.selectionStart).lastIndexOf("\n") + 1;
     const end = el.selectionEnd;
     const selected = body.slice(start, end);
-    const text = selected === "/" ? "" : selected;
+    const text = /^\/[^\s/]*$/.test(selected) ? "" : selected;
     if (prefix === "```") {
       const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), m => m[0].length + 1)));
       replace(fence + "\n" + text + "\n" + fence, start, end, start + fence.length + 1 + text.length);
     } else replace(text.split("\n").map(line => prefix + line).join("\n"), start, end);
+  }
+  function linkNote(n: NoteSummary) {
+    const at = input.current?.selectionEnd ?? body.length;
+    replace("[" + noteTitle(n.title).replace(/[\[\]\\]/g, " ") + "](#view=notes&note=" + encodeURIComponent(n.id) + ")", noteTrigger.current === at - 1 && body[at - 1] === "@" ? at - 1 : at, at);
   }
   function moveLines(direction: -1 | 1) {
     const el = input.current;
@@ -149,7 +158,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   return <div className="mt-5">
     <div className="flex flex-wrap items-center gap-1 border-y border-border py-1.5">
       {!preview && <>
-        <button className={btn} aria-expanded={menu === "format"} onClick={() => setMenu(menu === "format" ? null : "format")}>서식 ▾</button>
+        <button className={btn} aria-expanded={menu === "format"} onClick={() => { setSlash(null); setMenu(menu === "format" ? null : "format"); }}>서식 ▾</button>
         <button className={btn} onClick={onSearch}>자료 인용</button>
         <button className={btn} onClick={() => filePicker.current?.click()}>이미지</button>
         <input hidden type="file" accept="image/*" multiple ref={filePicker} onChange={e => {
@@ -157,40 +166,49 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           if (files.length) void pasteImages(files, input.current?.selectionEnd ?? body.length);
           e.target.value = "";
         }}/>
-        <button className={btn} aria-expanded={menu === "notes"} onClick={() => {noteTrigger.current = null; setQuery(""); setNotes([]); setMenu(menu === "notes" ? null : "notes");}}>메모 연결</button>
+        <button className={btn} aria-expanded={menu === "notes"} onClick={() => {noteTrigger.current = null; setQuery(""); setNotes([]); setPick(0); setMenu(menu === "notes" ? null : "notes");}}>메모 연결</button>
       </>}
       <details className="relative ml-auto">
         <summary className={btn + " inline-flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden"} title="단축키">단축키</summary>
         <dl className="absolute right-0 z-20 mt-1 grid w-72 grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-border bg-background p-3 text-sm shadow-lg">
           {([["/", "줄 맨 앞에서: 서식 고르기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B", "옆 패널 접기·펴기"], ["F2 · Delete", "메모 목록에서 이름 바꾸기 · 휴지통"]] as const).map(([k, v]) => (
-            <div key={k} className="contents"><dt><kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs">{k}</kbd></dt><dd className="text-muted-foreground">{v}</dd></div>
+            <div key={k} className="contents"><dt><kbd className="whitespace-nowrap rounded border border-border bg-muted px-1.5 py-0.5 text-xs">{k}</kbd></dt><dd className="break-keep text-muted-foreground">{v}</dd></div>
           ))}
         </dl>
       </details>
       <button className={btn} aria-pressed={preview} onClick={() => {setMenu(null); setPreview(!preview);}}>{preview ? "편집" : "미리보기"}</button>
     </div>
-    {menu === "format" && <div ref={formatMenu} className="flex flex-wrap gap-1 border-b border-border py-1">{formats.map(([label, prefix]) =>
-      <button key={label} className={btn} onClick={() => format(prefix)}>{label}</button>)}
-      <button className={btn} onClick={() => moveLines(-1)}>줄 위로</button>
-      <button className={btn} onClick={() => moveLines(1)}>줄 아래로</button></div>}
+    {menu === "format" && <div ref={formatMenu} role={slash !== null ? "listbox" : undefined} aria-label="서식" className="flex flex-wrap items-center gap-1 border-b border-border py-1">{shownFormats.map(([label, prefix], i) =>
+      <button key={label} role={slash !== null ? "option" : undefined} aria-selected={slash !== null ? i === pick : undefined} className={btn + (slash !== null && i === pick ? " bg-accent" : "")} onMouseDown={e => e.preventDefault()} onClick={() => format(prefix)}>{label}</button>)}
+      {slash === null && <><button className={btn} onClick={() => moveLines(-1)}>줄 위로</button>
+      <button className={btn} onClick={() => moveLines(1)}>줄 아래로</button></>}
+      {slash !== null && (shownFormats.length ? <span className="px-1 text-xs text-muted-foreground">↑↓ 고르고 Enter · Esc 닫기</span> : <span className="px-1 text-xs text-muted-foreground">맞는 서식이 없어요</span>)}</div>}
     {menu === "notes" && <div className="rounded-md border border-border p-2">
-      <input autoFocus aria-label="연결할 메모 검색" placeholder="메모 제목이나 내용 검색" className="w-full bg-transparent p-2" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {if (e.key === "Escape") setMenu(null);}}/>
-      {notes.map(n => <button key={n.id} className={btn + " block"} onClick={() => {
-        const at = input.current?.selectionEnd ?? body.length;
-        replace("[" + noteTitle(n.title).replace(/[\[\]\\]/g, " ") + "](#view=notes&note=" + encodeURIComponent(n.id) + ")", noteTrigger.current === at - 1 && body[at - 1] === "@" ? at - 1 : at, at);
-      }}>{noteTitle(n.title)}</button>)}
+      <input autoFocus aria-label="연결할 메모 검색" placeholder="메모 제목이나 내용 검색 · ↑↓ 고르고 Enter" className="w-full bg-transparent p-2" value={query} onChange={e => { setQuery(e.target.value); setPick(0); }} onKeyDown={e => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Escape") { setMenu(null); input.current?.focus(); }
+        else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick(p => Math.max(0, Math.min(notes.length - 1, p + (e.key === "ArrowDown" ? 1 : -1)))); }
+        else if (e.key === "Enter") { e.preventDefault(); if (notes[pick]) linkNote(notes[pick]); }
+      }}/>
+      {notes.map((n, i) => <button key={n.id} aria-selected={i === pick} className={btn + " block" + (i === pick ? " bg-accent" : "")} onClick={() => linkNote(n)}>{noteTitle(n.title)}</button>)}
       {!notes.length && <p className="p-2 text-xs text-muted-foreground">표시할 메모가 없어요.</p>}
     </div>}
     {uploading > 0 && <p role="status">캡처를 저장하고 있어요…</p>}
     {error && <p role="alert" className="text-sm text-bad">{error}</p>}
     <textarea hidden={preview} ref={input} value={body} onSelect={e => sync.rememberCursor(e.currentTarget.selectionEnd)} onBlur={e => sync.rememberCursor(e.currentTarget.selectionEnd)}
       onChange={e => { sync.edit({body:e.target.value}); const before = e.target.value.slice(0,e.target.selectionEnd); if (/(?:^|\s)@$/.test(before)) {
-          noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setMenu("notes");
-        } else setMenu(/(?:^|\n)\/$/.test(before) ? "format" : null); }}
+          noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setPick(0); setMenu("notes");
+        } else { const m = before.match(/(?:^|\n)\/([^\s/]*)$/); setSlash(m ? m[1] : null); setPick(0); setMenu(m ? "format" : null); } }}
       onPaste={e => {const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith("image/")); if (images.length) {e.preventDefault(); void pasteImages(images,e.currentTarget.selectionEnd);}}}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === "Escape") setMenu(null);
+        if (menu === "format" && slash !== null && shownFormats.length) {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault(); setPick(p => (p + (e.key === "ArrowDown" ? 1 : shownFormats.length - 1)) % shownFormats.length); return;
+          }
+          if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); format(shownFormats[Math.min(pick, shownFormats.length - 1)][1]); return; }
+        }
         if (e.key === "ArrowDown" && menu === "format") {
           e.preventDefault(); formatMenu.current?.querySelector("button")?.focus(); return;
         }

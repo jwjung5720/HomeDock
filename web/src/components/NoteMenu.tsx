@@ -59,11 +59,13 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
   const [targets, setTargets] = useState<Target[] | null>(null);
+  const [memoLinks, setMemoLinks] = useState(0);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const has = (s: NoteMenuSection) => sections.includes(s);
 
   useEffect(() => {
+    if (has("export")) current(id).then(({ d }) => setMemoLinks(new Set(d.body.match(/#view=notes&note=n[0-9a-f]{20}/g) ?? []).size), () => {});
     if (has("export")) notesApi.nasTargets(id).then((r) => setTargets(r.targets), () => setTargets([]));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   // stay inside the window
@@ -125,6 +127,7 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
         <p className={head}>내 컴퓨터에 내려받기</p>
         <button role="menuitem" className={item} onClick={run("txt", async () => { const { d } = await current(id); downloadNote(d.title, d.body, "txt"); })}>텍스트 파일(.txt)로 저장</button>
         <button role="menuitem" className={item} onClick={run("md", async () => { const { d } = await current(id); downloadNote(d.title, d.body, "md"); })}>Markdown(.md)으로 저장</button>
+        {memoLinks > 0 && <p className="px-2.5 pb-1 text-[11px] leading-snug text-muted-foreground">이 메모가 가리키는 다른 메모 {memoLinks}개는 파일에 이름만 남아요. 내용까지 보내려면 그 메모도 따로 내보내 주세요.</p>}
         <p className={head}>NAS에 저장</p>
         {targets === null && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">NAS 확인 중…</p>}
         {targets?.length === 0 && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">연결된 NAS가 없어요</p>}

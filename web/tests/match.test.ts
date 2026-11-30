@@ -128,3 +128,13 @@ describe("passagePlace", () => {
     expect(passagePlace(text, { page: 1, segs: [{ t: "없는 문장", hit: true }] })).toBeNull();
   });
 });
+
+describe("short terms", () => {
+  it("highlights a number only as a whole number", () => {
+    const segs = highlightAll("과제 3 제출 기한: 11월 17일 23:59", "과제 3");
+    expect(segs.filter((x) => x.hit).map((x) => x.t)).toEqual(["과제", "3"]);
+  });
+  it("keeps a two-letter Latin term out of longer words", () => {
+    expect(highlightAll("DB와 DBMS", "DB").filter((x) => x.hit).map((x) => x.t)).toEqual(["DB"]);
+  });
+});

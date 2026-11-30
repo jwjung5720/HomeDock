@@ -28,6 +28,9 @@ export function terms(query: string): string[] {
 export function termRegex(term: string): RegExp {
   const chars = [...term];
   const body = chars.map(escapeRe).join("\\s*");
+  // a number is a whole number ("3" is not the 3 in "23:59"); Latin words don't match inside longer words
+  if (/^\d+$/.test(term)) return new RegExp(`(?<!\\d)${body}(?!\\d)`, "giu");
+  if (/^[A-Za-z]{1,2}$/.test(term)) return new RegExp(`(?<![A-Za-z])${body}(?![A-Za-z])`, "giu");
   return new RegExp(body, "giu");
 }
 

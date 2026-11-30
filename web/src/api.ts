@@ -92,7 +92,8 @@ export class SaveError extends Error {
 export const notesApi = {
   list: (q = "", opts: { project?: string | null; limit?: number; signal?: AbortSignal } = {}) =>
     fetch(`/api/notes?q=${encodeURIComponent(q)}${opts.project ? "&project=" + encodeURIComponent(opts.project) : ""}${opts.limit ? "&limit=" + opts.limit : ""}`, { signal: opts.signal }).then((r) => j<NoteList>(r)),
-  create: (c: Partial<NoteContent> = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)),
+  // lists of memos refresh on "refind:notes-changed" (a new memo is not a save, so they would not hear of it)
+  create: (c: Partial<NoteContent> = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)).then((n) => (dispatchEvent(new Event("refind:notes-changed")), n)),
   get: async (id: string): Promise<Note | null> => {
     const r = await fetch(`/api/notes/${encodeURIComponent(id)}`, { cache: "no-store" });
     if (r.status === 404) return null;

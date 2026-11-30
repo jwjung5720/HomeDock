@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteFile } from "../shared/noteFile.ts";
+import { evidenceAsText, noteFile } from "../shared/noteFile.ts";
 
 describe("noteFile", () => {
   const day = new Date("2026-11-29T10:00:00+09:00");
@@ -59,5 +59,13 @@ describe("noteFile", () => {
     expect(md).toContain("    " + link);
     expect(md).toContain("홑 ` 다음 (출처: 문서 · 2쪽)");
     expect(md).toContain("``이어진\n" + link + "``");
+  });
+});
+
+describe("links to other memos in an export", () => {
+  it("keep the memo's name instead of an in-app address, except in code", () => {
+    const id = "n" + "a".repeat(20);
+    expect(evidenceAsText(`참고: [인터뷰 방법](#view=notes&note=${id})\n\`[예](#view=notes&note=${id})\``))
+      .toBe(`참고: 인터뷰 방법(ReFind 메모)\n\`[예](#view=notes&note=${id})\``);
   });
 });
