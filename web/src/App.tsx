@@ -185,41 +185,83 @@ export default function App() {
   }, [searching]);
   const qRef = useRef<HTMLInputElement>(null);
   const [hint, setHint] = useState<OpenHint | null>(init.hint);
-  // the control that opened the viewer: "돌아가기" puts keyboard focus back on it
+  // the control / origin that opened the viewer: "돌아가기" restores palette (when opened from desk Ctrl+K) or list focus & scroll
   const opener = useRef<HTMLElement | null>(null);
+  const openOrigin = useRef<
+    | { kind: "palette"; query: string; itemId: string }
+    | { kind: "list"; el: HTMLElement | null; scrollBox: HTMLElement | null; scrollTop: number }
+    | null
+  >(null);
+  const paletteFocusId = useRef<string | null>(null);
   const pendingCitation = useRef<AbortController | null>(null);
   useEffect(() => () => pendingCitation.current?.abort(), []);
   const closeDetail = useCallback(() => {
     pendingCitation.current?.abort();
     opener.current = null;
+    openOrigin.current = null;
     setOpen(null);
     setPlace(null);
     setHint(null);
     setNotice(null);
   }, []);
   /** Open an item from a list; `at` is where the word search found it, `p` an exact place. */
-  const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null }) => {
+  const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null; fromPalette?: string | null }) => {
     pendingCitation.current?.abort();
     const el = document.activeElement;
-    if (el instanceof HTMLElement && el !== document.body) opener.current = el;
+    if (at?.fromPalette) {
+      opener.current = null;
+      openOrigin.current = { kind: "palette", query: at.fromPalette, itemId: id };
+    } else {
+      const target = el instanceof HTMLElement && el !== document.body ? el : null;
+      opener.current = target;
+      const scrollBox = target?.closest<HTMLElement>(".scroll-thin") ?? null;
+      openOrigin.current = { kind: "list", el: target, scrollBox, scrollTop: scrollBox?.scrollTop ?? 0 };
+    }
     setPlace(at?.place ?? null);
     setHint(at?.hint ?? null);
     setNotice(null);
     setSourceOnly(false);
     setOpen(id);
   }, []);
-  const [returning, setReturning] = useState<HTMLElement | null>(null);
+  const [returning, setReturning] = useState<{ el: HTMLElement | null; scrollBox: HTMLElement | null; scrollTop: number } | null>(null);
   const back = useCallback(() => {
+    const origin = openOrigin.current;
     const el = opener.current;
     closeDetail();
-    setReturning(el);
+    if (origin?.kind === "palette") {
+      paletteFocusId.current = origin.itemId;
+      setInput(origin.query);
+      setSearching(true);
+      return;
+    }
+    if (origin?.kind === "list") setReturning({ el: origin.el, scrollBox: origin.scrollBox, scrollTop: origin.scrollTop });
+    else if (el) setReturning({ el, scrollBox: null, scrollTop: 0 });
   }, [closeDetail]);
-  // after the lists are shown again (scroll restored first, in a layout effect), focus the result that was opened
+  // after the lists are shown again, restore scroll and focus the result that was opened
   useEffect(() => {
     if (!returning) return;
     setReturning(null);
-    if (returning.isConnected && returning.getClientRects().length) returning.focus({ preventScroll: true });
+    if (returning.scrollBox?.isConnected) returning.scrollBox.scrollTop = returning.scrollTop;
+    if (returning.el?.isConnected && returning.el.getClientRects().length) returning.el.focus({ preventScroll: true });
   }, [returning]);
+  // when returning from an original opened via desk Ctrl+K palette, move focus back to that candidate once it renders
+  useEffect(() => {
+    if (!searching || !paletteFocusId.current) return;
+    const targetId = paletteFocusId.current;
+    let tries = 0;
+    const tick = () => {
+      const btn = document.querySelector<HTMLElement>(`[role=dialog][aria-label="검색"] [data-source-id="${CSS.escape(targetId)}"]`);
+      if (btn) {
+        paletteFocusId.current = null;
+        btn.focus({ preventScroll: true });
+        return;
+      }
+      if (++tries < 25) timer = setTimeout(tick, 40);
+      else paletteFocusId.current = null;
+    };
+    let timer = setTimeout(tick, 40);
+    return () => clearTimeout(timer);
+  }, [searching]);
 
   const [noteId, setNoteIdRaw] = useState<string | null>(init.note);
   const [noteSearch, setNoteSearch] = useState(false);
@@ -1103,7 +1145,7 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
+            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"

@@ -468,6 +468,20 @@ try{
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
         assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("open"),pdf.id);
         await p.goto(url+"/#view=home");await deskTitle.waitFor();assert.equal(await deskTitle.inputValue(),"");assert.equal(await quick.inputValue(),"");
+        // C1: desk -> Ctrl+K -> original -> back restores the palette with the same query and candidate focus
+        if(width===1920){
+          const qWord=pdf.title.split(/[_ .]/)[0];
+          await p.keyboard.press("Control+k");
+          const c1q=p.getByRole("textbox",{name:"검색",exact:true});
+          await c1q.fill(qWord);
+          const c1row=p.locator(`[data-source-id="${pdf.id}"]`);await c1row.waitFor();await c1row.click();
+          await p.locator("iframe").first().waitFor();
+          await p.getByRole("button",{name:"돌아가기",exact:true}).click();
+          await p.locator('[role=dialog][aria-label="검색"]').waitFor();
+          assert.equal(await c1q.inputValue(),qWord,"C1 palette query not restored");
+          await p.waitForFunction(pid=>document.activeElement?.getAttribute("data-source-id")===pid,pdf.id);
+          await p.keyboard.press("Escape");
+        }
         // B3: quoting into an open empty memo places caret below the quote, without "> " shown on line 1
         if(width===1280){
           const emptyNote=await fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"B3 빈 메모",body:""})}).then(r=>r.json());
