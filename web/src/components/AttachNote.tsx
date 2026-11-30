@@ -107,7 +107,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
   };
 
   const toDesk = async () => {
-    if (!desk) return;
+    if (!desk || busy) return;
     setBusy(true);
     setErr("");
     try {

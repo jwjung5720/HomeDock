@@ -237,13 +237,12 @@ export class NoteSync {
     try { this.deps.drafts?.setItem("refind-note-cursor:" + this.id, String(at)); } catch { /* storage unavailable */ }
   }
 
-  /** Add Markdown at the end of the body (evidence from a document), loading the note first if needed. */
-  async append(md: string, atCursor = false) {
-    await this.load();
+  /** Synchronously insert Markdown into the already-loaded draft (used by append and desk handoff). */
+  stageAppend(md: string, atCursor = false, suggest = true) {
     const d = this.state.draft;
     if (!d) throw new Error("메모가 없어요");
     // a memo with no title gets one from its first line or the source quoted, instead of staying "제목 없음"
-    const title = d.title.trim() ? {} : { title: suggestTitle(d.body, md) };
+    const title = !suggest || d.title.trim() ? {} : { title: suggestTitle(d.body, md) };
     if (atCursor && this.cursor !== null) {
       // after the line the caret is on, so the sentence being written is not cut in two, with blank lines
       // around it (a Markdown quote swallows the line right after it); the caret stays where the writer was
@@ -255,11 +254,16 @@ export class NoteSync {
       // into an empty memo: go on writing below the quote (the caret on the quote line shows its "> " mark)
       this.rememberCursor(before ? Math.min(caret, before.length) : body.length);
       this.edit({ ...title, body });
-      await this.flush();
       return;
     }
     const body = d.body.replace(/\s+$/, "");
     this.edit({ ...title, body: (body ? body + "\n\n" : "") + md + "\n" });
+  }
+
+  /** Add Markdown at the end of the body (evidence from a document), loading the note first if needed. */
+  async append(md: string, atCursor = false) {
+    await this.load();
+    this.stageAppend(md, atCursor);
     await this.flush();
   }
 

@@ -404,12 +404,30 @@ try{
           await quick.press("Control+Home");await quick.press("End"); // back to the end of the first line
         }
         let lead=firstLine;
-        if(width===1280){ // the memo is slow to be made: what is typed on the desk meanwhile is kept
-          let release;const held=new Promise(r=>release=r);
-          await p.route("**/api/notes",async r=>{if(r.request().method()!=="POST")return r.fallback();await held;return r.fallback();});
-          await cite.click();await quick.press("End");await quick.pressSequentially(" + 마지막 메모");lead=firstLine+" + 마지막 메모";
+        if(width===1280){ // A3: both POST and PUT are slow; typing during POST and during PUT all lands in the one memo, desk stays empty
+          let releasePost,releasePut,putSeen;
+          const heldPost=new Promise(r=>releasePost=r),heldPut=new Promise(r=>releasePut=r),waitPut=new Promise(r=>putSeen=r);
+          let failFirstPut=true;
+          await p.route("**/api/notes",async r=>{if(r.request().method()!=="POST")return r.fallback();await heldPost;return r.fallback();});
+          await p.route("**/api/notes/*",async r=>{
+            if(r.request().method()!=="PUT")return r.fallback();
+            putSeen();
+            if(failFirstPut){failFirstPut=false;await heldPut;return r.fulfill({status:503,json:{error:"PUT 일시 실패"}});}
+            return r.fallback();
+          });
+          await cite.click();await quick.press("End");await quick.pressSequentially(" + POST단계");lead=firstLine+" + POST단계";
           assert(await cite.isDisabled(),"the button can be pressed twice while waiting");
-          release();await p.unroute("**/api/notes");
+          releasePost();await p.unroute("**/api/notes");
+          // as soon as POST returns, the editor opens on the new memo while PUT is still in flight
+          const newEd=p.getByRole("textbox",{name:"본문 (Markdown)"});await newEd.waitFor();await waitPut;
+          await newEd.click();await p.keyboard.press("Control+Home");await p.keyboard.press("End");await p.keyboard.type(" + PUT단계");lead+=" + PUT단계";
+          releasePut();
+          await p.locator("[data-save=error]").waitFor();
+          await p.unroute("**/api/notes/*");
+          await p.getByRole("button",{name:"다시 시도"}).click();
+          await p.locator("[data-save=saved]").waitFor();
+          await newEd.click();await p.keyboard.press("Control+Home");await p.keyboard.press("End");
+          for(let i=problems.length-1;i>=0;i--)if(/status of 503/.test(problems[i]))problems.splice(i,1);
         } else await cite.dblclick(); // a double click still makes one memo
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
         await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("note"));

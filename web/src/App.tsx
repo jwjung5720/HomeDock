@@ -403,19 +403,24 @@ export default function App() {
     // no title on the desk: name it after the first line or the source, not "제목 없음" (it can be renamed)
     const named = first.title.trim() || suggestTitle(first.body, md);
     const n = await notesApi.create({ title: named, body: first.body });
-    // the desk stays editable while the memo is made: what was typed meanwhile goes into the memo too
+    // hand off to the memo's NoteSync immediately once the id exists so any typing while PUT is in flight
+    // goes into the same save queue (and never splits across the desk and the memo)
     const d = deskDraft();
     clearDeskDraft();
     const s = syncs.get(n.id);
     s.seed(n);
-    if (d.title !== first.title || d.body !== first.body) s.edit({ title: d.title.trim() || named, body: d.body });
+    if (d.title !== first.title || d.body !== first.body) {
+      const nextTitle = d.title !== first.title ? d.title.trim() : (d.title.trim() || named);
+      s.edit({ title: nextTitle, body: d.body });
+    }
     s.rememberCursor(d.caret);
-    await s.append(md, true);
+    s.stageAppend(md, true, d.title === first.title);
     focusNewNote(n.id);
     deskBecameNote.current(n.id);
     setNoteSearch(false);
     setNoteId(n.id);
     setView("notes");
+    await s.flush();
     return n.id;
   }, [setNoteId]);
   const deskBecameNote = useRef((_id: string) => {});
