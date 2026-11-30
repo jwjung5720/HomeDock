@@ -244,8 +244,8 @@ export class NoteSync {
   stageAppend(md: string, atCursor = false, suggest = true) {
     const d = this.state.draft;
     if (!d) throw new Error("메모가 없어요");
-    // a memo with no title gets one from its first line or the source quoted, instead of staying "제목 없음"
-    const title = !suggest || d.title.trim() ? {} : { title: suggestTitle(d.body, md) };
+    // suggest a title only when starting an empty memo with a quote (never override a title the user cleared)
+    const title = !suggest || d.title.trim() || d.body.trim() ? {} : { title: suggestTitle(d.body, md) };
     if (atCursor && this.cursor !== null) {
       // after the line the caret is on, so the sentence being written is not cut in two, with blank lines
       // around it (a Markdown quote swallows the line right after it); the caret stays where the writer was

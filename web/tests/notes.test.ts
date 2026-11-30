@@ -710,6 +710,22 @@ describe("save queue (NoteSync)", () => {
     expect(s.state.draft?.body).toBe("정상 복원");
   });
 
+  it("suggests a title only when appending to an empty memo, preserving an intentionally cleared title (B4)", async () => {
+    const empty = (await call("POST", "/api/notes", { title: "", body: "" })).body as Note;
+    const s1 = new NoteSync(empty.id, { api: httpApi, drafts: memory(), delay: 1 });
+    await s1.append("> 인용 문장\n> — [강의노트 · 2쪽](#open=abc&at=1-5&rev=r1)");
+    expect(s1.state.draft?.title).toBe("강의노트 메모");
+
+    const written = (await call("POST", "/api/notes", { title: "원래 제목", body: "이미 쓴 본문" })).body as Note;
+    const s2 = new NoteSync(written.id, { api: httpApi, drafts: memory(), delay: 1 });
+    await s2.load();
+    s2.edit({ title: "" });
+    await s2.flush();
+    await s2.append("> 추가 인용\n> — [강의노트 · 3쪽](#open=abc&at=6-10&rev=r1)");
+    expect(s2.state.draft?.title).toBe("");
+    expect((await call("GET", `/api/notes/${written.id}`)).body.title).toBe("");
+  });
+
   it("appending evidence goes through the same queue as typing", async () => {
     const n = (await call("POST", "/api/notes", { title: "근거" })).body as Note;
     const all = new NoteSyncs({ api: httpApi, drafts: memory(), delay: 1 });
