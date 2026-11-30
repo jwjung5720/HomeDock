@@ -6,6 +6,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
 import { diffChange, editorTheme, linkAt, livePreview } from "../livePreview.ts";
+import { citeMargin } from "../citeMargin.ts";
 import { classifyNoteLink } from "../../shared/noteLink.ts";
 import { notesApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
@@ -64,6 +65,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   // a small bar of formats over selected text (bold, italic, heading, list, task, quote)
   const [bubble, setBubble] = useState<{ x: number; y: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  /** note where the caret's line sits on screen (see the ResizeObserver below) */
+  const notePlace = useRef(() => {});
   useLayoutEffect(() => {
     if (!host.current) return;
     const view = new EditorView({
@@ -84,6 +87,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           placeholder("내용을 적으세요. / 서식 · @ 메모 연결 · [] 할 일"),
           EditorView.contentAttributes.of({ "aria-label": "본문 (Markdown)", spellcheck: "false", "aria-multiline": "true" }),
           livePreview((href, e) => live.current.onLink(href, e)),
+          // beside a paragraph that cites an original: its short name and place; opens it like the link does
+          citeMargin((href) => live.current.onLink(href, { ctrlKey: false, metaKey: false } as MouseEvent)),
           editorTheme,
           EditorView.updateListener.of((u) => {
             const isExternal = u.transactions.some((t) => t.annotation(external));
@@ -93,6 +98,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
             }
             if (!isExternal && (u.selectionSet || u.docChanged || (u.focusChanged && !u.view.hasFocus))) sync.rememberCursor(u.state.selection.main.head);
             if (u.selectionSet || u.focusChanged || u.docChanged) live.current.onSelect(u.view);
+            if (u.selectionSet || u.docChanged) notePlace.current();
           }),
         ],
       }),
@@ -105,7 +111,50 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       try { sessionStorage.setItem("refind-note-scroll:" + sync.id, String(box?.scrollTop ?? 0)); } catch {}
     };
     box?.addEventListener("scroll", saveScroll);
+    // the side panel opening or closing changes the text's width and so where every line falls: keep the caret's
+    // line (or, with the caret out of sight, the first line in sight) at the same height on screen
+    let anchor: { pos: number; top: number } | null = null;
+    let width = host.current.clientWidth;
+    let resizing = false;
+    const remember = () => {
+      if (!box) return;
+      const top = box.getBoundingClientRect().top;
+      const head = view.state.selection.main.head;
+      const c = view.coordsAtPos(head);
+      if (c && c.top >= top && c.bottom <= top + box.clientHeight) anchor = { pos: head, top: c.top - top };
+      else {
+        const pos = view.posAtCoords({ x: view.contentDOM.getBoundingClientRect().left + 1, y: Math.max(top + 1, view.contentDOM.getBoundingClientRect().top + 1) });
+        const at = pos === null ? null : view.coordsAtPos(pos);
+        anchor = pos === null || !at ? null : { pos, top: at.top - top };
+      }
+    };
+    const onScroll = () => { if (!resizing) remember(); };
+    box?.addEventListener("scroll", onScroll, { passive: true });
+    const keep = new ResizeObserver(() => {
+      const w = host.current?.clientWidth ?? width;
+      if (!w || w === width || !box) return;
+      width = w;
+      const a = anchor;
+      if (!a) return;
+      resizing = true;
+      view.requestMeasure({
+        read: () => view.coordsAtPos(Math.min(a.pos, view.state.doc.length)),
+        write: (c) => {
+          if (c) box.scrollTop += c.top - box.getBoundingClientRect().top - a.top;
+          requestAnimationFrame(() => { resizing = false; remember(); });
+        },
+      });
+    });
+    keep.observe(host.current);
+    const settle = setTimeout(remember, 50);
+    let queued = 0;
+    notePlace.current = () => { if (!queued && !resizing) queued = requestAnimationFrame(() => { queued = 0; remember(); }); };
     return () => {
+      clearTimeout(settle);
+      cancelAnimationFrame(queued);
+      notePlace.current = () => {};
+      keep.disconnect();
+      box?.removeEventListener("scroll", onScroll);
       box?.removeEventListener("scroll", saveScroll);
       if (input.current === el) input.current = null;
       view.destroy();

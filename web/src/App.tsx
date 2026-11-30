@@ -5,6 +5,7 @@ import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } f
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
+import type { BodyEditor } from "./bodyEditor.ts";
 import Notes, { focusNewNote, NoteHits, NoteLinks, NoteReads, showNoteLine } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
 import HomeHub from "./components/HomeHub";
@@ -483,10 +484,25 @@ export default function App() {
   const [tagFilter,setTagFilter] = useState("");
   const dockOriginal = wideEditor && !!open && !restoring;
   // beside a memo: one panel with three tabs (the original being quoted, the memo's quotes, what Claude read)
-  const [notePanel, setNotePanel] = useState(() => { try { return localStorage.getItem("refind-note-panel") !== "off"; } catch { return true; } });
+  // Writing starts as one full-width page: the panel comes with an original (a citation, "/ 자료 인용", Ctrl K) or
+  // when asked for with its button, and only for this memo while it is open. Nothing is remembered across visits,
+  // so an empty panel never comes back by itself (the old "refind-note-panel" setting is dropped).
+  const [notePanel, setNotePanel] = useState(false);
+  useEffect(() => { try { localStorage.removeItem("refind-note-panel"); } catch {} }, []);
+  useEffect(() => { setNotePanel(false); }, [noteId]);
   const [noteTab, setNoteTab] = useState<"source" | "links" | "reads">("source");
-  useEffect(() => { if (open) setNoteTab("source"); }, [open]);
-  const toggleNotePanel = () => setNotePanel((v) => { try { localStorage.setItem("refind-note-panel", v ? "off" : "on"); } catch {} return !v; });
+  // an original opening shows it; with it closed and the panel kept open, the panel shows the memo's links instead of an empty 원문 tab
+  useEffect(() => { setNoteTab((t) => (open ? "source" : t === "source" ? "links" : t)); }, [open]);
+  /** close the panel (and the original in it) and go on writing where the caret and selection were */
+  const closeNotePanel = () => {
+    setNotePanel(false);
+    if (open) closeDetail();
+    requestAnimationFrame(() => {
+      const view = document.querySelector<BodyEditor>("main .cm-content")?.view;
+      view?.focus(); // also puts the page's caret back where the editor's state has it
+    });
+  };
+  const openNotePanel = () => { setNotePanel(true); if (!open) setNoteTab((t) => (t === "source" ? "links" : t)); };
   // the note's search panel stays mounted while an original is open over it, so going back keeps
   // its query, results (no reload), scroll position and the result that had focus
   const noteSearchOpen = view === "notes" && !!noteId && noteSearch;
@@ -815,7 +831,7 @@ export default function App() {
           ) : view === "folders" ? (
             <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
           ) : view === "notes" ? (
-            <Notes panel={showRight} onPanel={wideEditor ? () => { if (showRight && open) { setNotePanel(false); back(); } else toggleNotePanel(); } : undefined} onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
+            <Notes panel={showRight} onPanel={wideEditor ? () => (showRight ? closeNotePanel() : openNotePanel()) : undefined} onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
           ) : view === "projects" ? (
             <Projects open={projectDoc} />
           ) : view === "all" && q && mode === "sentence" ? (
@@ -1006,7 +1022,7 @@ export default function App() {
               <button key={k} role="tab" aria-selected={noteTab===k} onClick={()=>setNoteTab(k)}>{l}</button>)}
             <span className="flex-1"/>
             {noteTab==="source"&&open&&<button className="rf-icon" onClick={()=>setSourceOnly(!sourceOnly)} title={sourceOnly?"분할 보기":"원문만 크게 보기"} aria-label={sourceOnly?"분할 보기":"탭 전체로 보기"}>{sourceOnly?<Columns2 size={15}/>:<Maximize2 size={15}/>}</button>}
-            <button className="rf-icon" aria-label="옆 패널 닫기" title="옆 패널 닫기" onClick={()=>{setNotePanel(false);try{localStorage.setItem("refind-note-panel","off")}catch{}if(open)back();}}><X size={16}/></button>
+            <button className="rf-icon" aria-label="옆 패널 닫기" title="옆 패널 닫기" onClick={closeNotePanel}><X size={16}/></button>
           </div> : dockOriginal ? <div className="desk-source-head"><span>참고 원문</span><button onClick={()=>setSourceOnly(!sourceOnly)}>{sourceOnly?<Columns2 size={14}/>:<Maximize2 size={14}/>} {sourceOnly?"분할 보기":"탭 전체로 보기"}</button></div> : null}
           {showRight && noteTab==="links" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteLinks id={noteId!} onOpenItem={(id)=>openItem(id)} onOpenNote={openNote} onOpenEvidence={(r)=>void openRef(r,"note")} onFindSentence={(text)=>{setMode("sentence");setInput(text);setQ(text);setNoteSearch(true);}} onMap={(id)=>{closeDetail();setMapFocus("note:"+id);navigate("map");}}/></div> : null}
           {showRight && noteTab==="reads" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteReads id={noteId!}/></div> : null}
