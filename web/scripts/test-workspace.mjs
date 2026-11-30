@@ -144,7 +144,7 @@ try{
         // theme lives under settings at the foot of the sidebar
         await side().getByRole("button",{name:"설정"}).click();await p.getByRole("menuitemradio",{name:"어두운 화면"}).click();
         assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),"dark");
-        if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-library.png")});
+        if(width===1440)await p.screenshot({path:join(shots,"workspace-dark-map.png")});
       }
       let calendarNote="";
       if(width===1440){
