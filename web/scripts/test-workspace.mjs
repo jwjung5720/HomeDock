@@ -534,6 +534,13 @@ try{
         }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
+      // home: a failed AI-log load says so and offers a retry (not "nothing read today"); once loaded and empty it is one quiet line
+      {await p.route("**/api/mcp/log*",r=>r.fulfill({status:503,body:"down"}));await p.goto(url+"/#view=home");await p.reload(); // a hash-only goto would not refetch
+      const fail=p.getByText("AI 읽기 기록을 불러오지 못했어요.");await fail.waitFor();
+      assert.equal(await p.getByText(/Claude가 읽은 문서/).count(),0,"a failed AI-log load was shown as no activity");
+      await p.unroute("**/api/mcp/log*");await fail.getByRole("button",{name:"다시 시도"}).click();await fail.waitFor({state:"detached"});
+      await p.getByRole("heading",{name:"AI가 읽은 기록"}).or(p.getByText(/Claude가 읽은 문서/)).first().waitFor();
+      for(let i=problems.length-1;i>=0;i--)if(/status of 503/.test(problems[i]))problems.splice(i,1);}
       assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map → original OK; "+calendarNote:""));
     }finally{await context.close()}
   }

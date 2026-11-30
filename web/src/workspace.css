@@ -131,6 +131,11 @@
 .rf-home-side{display:flex;flex-direction:column;gap:14px;padding-top:62px}
 .rf-panel{border:1px solid hsl(var(--border));border-radius:16px;padding:18px 18px 12px}
 .rf-panel section{margin-top:0}
+.rf-failed button{margin-left:4px;font-weight:650;color:hsl(var(--primary));text-decoration:underline;text-underline-offset:3px}
+.rf-scope{margin:-6px 0 10px}
+.rf-side-quiet{font-size:13px;color:hsl(var(--muted-foreground));line-height:1.55;padding:0 4px}
+.rf-side-quiet button{display:inline;margin-left:.3em;font-weight:650;color:hsl(var(--primary))}
+.rf-side-quiet button:hover{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:1099px){.rf-home{grid-template-columns:minmax(0,1fr);padding:28px 24px 60px}.rf-home-side{padding-top:0}}
 @media(max-width:767px){.rf-home{padding:20px 16px 40px}.rf-home h1{font-size:24px}.rf-cards{grid-template-columns:1fr}.rf-card{min-height:0}}
 
