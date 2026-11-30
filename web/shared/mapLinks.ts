@@ -33,3 +33,21 @@ export function alsoTied(seeds: string[], links: Map<string, MapLink[]>, listed:
   }
   return [...best.values()].sort((x, y) => strength(y.link) - strength(x.link)).slice(0, limit);
 }
+
+/**
+ * What the memo's connection picture shows: the originals it quotes (at most `draw` of them drawn) and documents
+ * tied to any of them that the memo does not quote yet. Every quoted original — drawn or not — and the memo itself
+ * stay out of the "not quoted yet" list; a tie found through an original that is not drawn has `from: null`
+ * (it is drawn from the memo instead).
+ */
+export function memoTies<N extends { id: string }>(memoId: string, cited: string[], byId: Map<string, N>, links: Map<string, MapLink[]>, opts: { draw?: number; min?: number; limit?: number } = {}) {
+  const { draw = 6, min = 0.25, limit = 6 } = opts;
+  const all = [...new Set(cited)].filter((id) => id !== memoId).map((id) => byId.get(id)).filter((n): n is N => !!n);
+  const inner = all.slice(0, draw);
+  const drawn = new Set(inner.map((n) => n.id));
+  const listed = new Set([memoId, ...cited]);
+  const related = alsoTied(all.map((n) => n.id), links, listed, { min, limit })
+    .map((r) => ({ ...r, from: drawn.has(r.from) ? r.from : null, node: byId.get(r.id) }))
+    .filter((r): r is typeof r & { node: N } => !!r.node);
+  return { inner, related };
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NotebookPen } from "lucide-react";
 import type { MapData, MapNode } from "../../shared/types.ts";
-import { alsoTied, mapConnections, why } from "../../shared/mapLinks.ts";
+import { mapConnections, memoTies, why } from "../../shared/mapLinks.ts";
 import { mapApi } from "../api.ts";
 import { KIND } from "./ui.tsx";
 
@@ -32,15 +32,8 @@ export default function NoteGraph({ noteId, cited, onOpenItem, onOpenNote }: { n
   const view = useMemo(() => {
     if (!map) return null;
     const byId = new Map(map.nodes.map((n) => [n.id, n]));
-    const links = mapConnections(map);
-    const me = "note:" + noteId;
-    const inner = [...new Set(cited)].map((id) => byId.get(id)).filter((n): n is MapNode => !!n).slice(0, 6);
-    // other memos quoting the same originals count as ties too
-    const listed = new Set([me, ...inner.map((n) => n.id)]);
-    const related = alsoTied(inner.map((n) => n.id), links, listed, { min: 0.25, limit: 6 })
-      .map((r) => ({ ...r, node: byId.get(r.id) }))
-      .filter((r): r is typeof r & { node: MapNode } => !!r.node);
-    return { inner, related };
+    // other memos quoting the same originals count as ties too; none of the quoted originals is listed as "not quoted"
+    return memoTies("note:" + noteId, cited, byId, mapConnections(map));
   }, [map, noteId, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = (id: string) => (id.startsWith("note:") ? onOpenNote(id.slice(5)) : onOpenItem(id));
   if (err) return <p className="rf-quiet">연결 그림을 불러오지 못했어요.</p>;
