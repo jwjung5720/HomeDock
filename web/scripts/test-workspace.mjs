@@ -83,6 +83,9 @@ try{
         await p.reload();const frame2=p.locator("iframe").first();await frame2.waitFor();assert.equal(await frame2.getAttribute("src"),src0);
       }
       if(width>=1000){
+        // B5: two tasks have distinct accessible names (line text), and Ctrl+Enter on an evidence link opens the original
+        assert.equal(await p.getByRole("checkbox",{name:/원문과 대조하기/}).count(),1,"B5 distinct checkbox label 1");
+        assert.equal(await p.getByRole("checkbox",{name:/인터뷰 질문 보완하기/}).count(),1,"B5 distinct checkbox label 2");
         // the original is a source tab after the "원문" divider; below 1440 the side panel steps aside for the memo
         assert.equal(await p.locator(".desk-tab[data-source][data-active=true]").count(),1);
         if(width<1440){assert.equal(await p.getByRole("separator",{name:"파일 탐색 너비"}).count(),0);assert((await editor.boundingBox()).width>=440,"memo too narrow beside the original")}
@@ -474,6 +477,14 @@ try{
           await p.keyboard.type("인용 아래 이어쓰기");await b3TypePut;
           const b3Saved=(await fetch(url+"/api/notes/"+emptyNote.id).then(r=>r.json())).body;
           assert(b3Saved.endsWith("\n인용 아래 이어쓰기"),"B3 typing did not land below the quote: "+JSON.stringify(b3Saved));
+          // B5: keyboard Ctrl+Enter inside an evidence link opens the original
+          await p.getByRole("button",{name:"돌아가기",exact:true}).click();
+          const linkPos=b3Saved.indexOf("](#open=");
+          assert(linkPos>0,"B5 evidence link missing");
+          await emptyEd.click();
+          await emptyEd.evaluate((el,pos)=>{el.setSelectionRange(pos,pos);},linkPos-1);
+          await p.keyboard.press("Control+Enter");
+          await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("open"));
           await fetch(url+"/api/notes/"+emptyNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});

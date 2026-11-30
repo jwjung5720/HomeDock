@@ -5,8 +5,8 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
-import { diffChange, editorTheme, livePreview } from "../livePreview.ts";
-import { parseEvidenceHash } from "../../shared/evidence.ts";
+import { diffChange, editorTheme, linkAt, livePreview } from "../livePreview.ts";
+import { classifyNoteLink } from "../../shared/noteLink.ts";
 import { notesApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
 import type { NoteSync } from "../noteSync.ts";
@@ -247,6 +247,15 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       if (e.key === "ArrowDown" && menu === "format" && !e.altKey) {
         e.preventDefault(); formatMenu.current?.querySelector("button")?.focus(); return true;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        const view = input.current?.view;
+        const href = view ? linkAt(view, view.state.selection.main.head) : null;
+        if (href) {
+          e.preventDefault();
+          live.current.onLink(href, { ctrlKey: false, metaKey: false } as MouseEvent);
+          return true;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "Digit2") { e.preventDefault(); format("## "); return true; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "i")) { e.preventDefault(); wrap(e.key === "b" ? "**" : "*"); return true; }
       return false;
@@ -259,12 +268,12 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       return true;
     },
     onLink(href, e) {
-      const ref = href.startsWith("#") ? parseEvidenceHash(href) : null;
-      const note = href.match(/^#view=notes&note=(n[0-9a-f]{20})$/);
-      if (e.ctrlKey || e.metaKey) window.open(href, "_blank", "noopener");
-      else if (ref) onOpenEvidence(ref);
-      else if (note) onOpenNote(note[1]);
-      else if (/^https?:\/\//.test(href)) window.open(href, "_blank", "noopener");
+      const target = classifyNoteLink(href);
+      if (!target) return;
+      if (target.kind === "external") window.open(target.href, "_blank", "noopener");
+      else if (e.ctrlKey || e.metaKey) window.open(target.href, "_blank", "noopener");
+      else if (target.kind === "evidence") onOpenEvidence(target.ref);
+      else onOpenNote(target.id);
     },
   };
   return <div className="mt-5">

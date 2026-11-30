@@ -9,14 +9,14 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import type { SyntaxNode } from "@lezer/common";
 
 class Checkbox extends WidgetType {
-  constructor(readonly checked: boolean) { super(); }
-  eq(o: Checkbox) { return o.checked === this.checked; }
+  constructor(readonly checked: boolean, readonly label = "") { super(); }
+  eq(o: Checkbox) { return o.checked === this.checked && o.label === this.label; }
   toDOM(view: EditorView) {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = this.checked;
     box.className = "cm-task-box";
-    box.setAttribute("aria-label", this.checked ? "완료한 할 일 (누르면 되돌려요)" : "할 일 (누르면 완료해요)");
+    box.setAttribute("aria-label", this.label ? `${this.label} (${this.checked ? "완료됨" : "할 일"})` : (this.checked ? "완료한 할 일 (누르면 되돌려요)" : "할 일 (누르면 완료해요)"));
     box.addEventListener("mousedown", (e) => e.preventDefault()); // keep the caret where it is
     box.addEventListener("click", (e) => {
       e.preventDefault();
@@ -131,8 +131,10 @@ function build(view: EditorView): DecorationSet {
             if (task) {
               const end = doc.sliceString(task.to, task.to + 1) === " " ? task.to + 1 : task.to;
               const checked = /x/i.test(doc.sliceString(task.from, task.to));
-              if (checked) out.push(lineClass("cm-task-done").range(doc.lineAt(n.from).from));
-              if (!touches(mark.from, end)) pushReplace(bullet ? mark.from : task.from, end, Decoration.replace({ widget: new Checkbox(checked) }));
+              const line = doc.lineAt(n.from);
+              const label = doc.sliceString(end, line.to).trim();
+              if (checked) out.push(lineClass("cm-task-done").range(line.from));
+              if (!touches(mark.from, end)) pushReplace(bullet ? mark.from : task.from, end, Decoration.replace({ widget: new Checkbox(checked, label) }));
             } else if (bullet && !touches(mark.from, mark.to + 1) && doc.sliceString(mark.to, mark.to + 1) === " ") {
               pushReplace(mark.from, mark.to + 1, Decoration.replace({ widget: new Bullet() }));
             }
@@ -181,6 +183,18 @@ function marks(n: SyntaxNode, name: string) {
   const out: SyntaxNode[] = [];
   for (let c = n.firstChild; c; c = c.nextSibling) if (c.name === name) out.push(c);
   return out;
+}
+
+/** Return the Markdown link href at `pos` (for keyboard Ctrl+Enter activation), or null. */
+export function linkAt(view: EditorView, pos: number): string | null {
+  let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(pos, -1);
+  while (node && node.name !== "Link") node = node.parent;
+  if (!node) {
+    node = syntaxTree(view.state).resolveInner(pos, 1);
+    while (node && node.name !== "Link") node = node.parent;
+  }
+  const url = node?.getChild("URL");
+  return url ? view.state.doc.sliceString(url.from, url.to) : null;
 }
 
 export function livePreview(onLink: (href: string, e: MouseEvent) => void) {
