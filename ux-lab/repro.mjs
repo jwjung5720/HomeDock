@@ -69,7 +69,11 @@ try {
     // F2: lectures about 정규화 that don't use the word
     const all = await api("/api/ask?q=" + encodeURIComponent("정규화"));
     const has6 = all.items.some((i) => /06주차/.test(i.title));
-    note("F2", !has6, `"정규화" 결과 ${all.items.length}건, 6주차(이행 종속과 분해) 포함 ${has6 ? "예" : "아니오"} — 6주차 글에는 '정규화'라는 낱말이 없음`);
+    // since r3 the results end with what the top results are tied to on the map: is 6주차 shown there?
+    const tied = await p.evaluate(() => [...document.querySelectorAll('[aria-label="검색어는 없지만 이어진 자료"] li')].map((li) => li.textContent?.trim() ?? ""));
+    const tied6 = tied.some((t) => /06주차/.test(t));
+    const head = await p.evaluate(() => document.querySelector("h1")?.parentElement?.querySelector("span")?.textContent ?? "");
+    note("F2", !has6 && !tied6, `"정규화" 결과 ${all.items.length}건, 6주차(이행 종속과 분해) 낱말 결과 포함 ${has6 ? "예" : "아니오"}, "검색어는 없지만 이어진 자료"에 ${tied6 ? "있음" : "없음"} (${tied.length}건) · 머리 "${head}" — 6주차 글에는 '정규화'라는 낱말이 없음`);
   }
   // B8: the 비교 button in the detail column
   {
@@ -99,8 +103,11 @@ try {
     const status = await p.getByText(/에 붙였어요/).first().textContent().catch(() => "");
     note("B4", /제목 없음/.test(status), `원문 쪽 문구: "${status}" (메모 제목은 '통계 시험 정리')`);
     // F5: the raw link in the editor
-    const linkChars = (body.match(/\]\(#open=[^)]*\)/) || [""])[0].length;
-    note("F5", linkChars > 150, `편집 칸에 보이는 근거 링크 주소 ${linkChars}자`);
+    // what the editor shows, not what it stores: since r3 a link shows only its words away from the caret
+    await title.click(); await delay(300);
+    const shown = await p.getByRole("textbox", { name: "본문 (Markdown)" }).evaluate((e) => e.innerText);
+    const linkChars = (shown.match(/\]\(#open=[^)]*\)|#open=\S*/) || [""])[0].length;
+    note("F5", linkChars > 150, `편집 칸에 보이는 근거 링크 주소 ${linkChars}자 (저장된 주소 ${(body.match(/\]\(#open=[^)]*\)/) || [""])[0].length}자) · 보이는 줄: "${shown.split("\n").find((l) => /—/.test(l)) ?? ""}"`);
     // F4b: dragging over part of the shown quote quotes only that part (a real mouse drag over the words)
     {
       const want = "제1종 오류는 참인 귀무가설을 기각하는 오류";
@@ -139,7 +146,7 @@ try {
     const n = await fetch(url + "/api/notes", { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ title: "목록 시험", body: "LRU가 보통 낫다.\n할 일\n- [ ] 복습하기" }) }).then((r) => r.json());
     await p.goto(url + "/#view=notes&note=" + n.id); const ed = p.getByRole("textbox", { name: "본문 (Markdown)" }); await ed.waitFor();
     await ed.click(); await p.keyboard.press("Control+End"); await p.keyboard.type("\n고립 수준 네 가지"); await delay(300);
-    const v = await ed.inputValue();
+    const v = await ed.evaluate((e) => e.value);
     note("B3", /- \[ \] 고립 수준/.test(v), `입력 "\\n고립 수준 네 가지" → 마지막 줄 "${v.split("\n").pop()}" (목록 이어쓰기)`);
     await p.getByRole("button", { name: "미리보기", exact: true }).click(); await delay(500); await shot("F6-preview");
     const joined = await p.evaluate(() => [...document.querySelectorAll(".rf-note-preview p")].some((e) => /낫다\.[ \t]*할 일/.test(e.innerText ?? e.textContent ?? ""))); // innerText: a <br> is a line break

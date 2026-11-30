@@ -8,7 +8,7 @@
 //    another tab's save never clears it. Text a closed tab left behind is restored when it is based on the
 //    current version, and otherwise offered next to the note ("others") for the user to look at and pick
 //  - failed saves (offline, server error) are retried with growing pauses, and can be retried by hand
-import { sameContent, type Note, type NoteContent } from "../shared/notes.ts";
+import { sameContent, suggestTitle, type Note, type NoteContent } from "../shared/notes.ts";
 
 export type SaveStatus = "loading" | "saved" | "pending" | "saving" | "error" | "conflict" | "missing";
 export interface SyncState {
@@ -242,6 +242,8 @@ export class NoteSync {
     await this.load();
     const d = this.state.draft;
     if (!d) throw new Error("메모가 없어요");
+    // a memo with no title gets one from its first line or the source quoted, instead of staying "제목 없음"
+    const title = d.title.trim() ? {} : { title: suggestTitle(d.body, md) };
     if (atCursor && this.cursor !== null) {
       // after the line the caret is on, so the sentence being written is not cut in two, with blank lines
       // around it (a Markdown quote swallows the line right after it); the caret stays where the writer was
@@ -251,12 +253,12 @@ export class NoteSync {
       const after = d.body.slice(before.length).replace(/^\n+/, "");
       const body = (before ? before + "\n\n" : "") + md + (after ? "\n\n" + after : "\n");
       this.rememberCursor(Math.min(caret, before.length));
-      this.edit({body});
+      this.edit({ ...title, body });
       await this.flush();
       return;
     }
     const body = d.body.replace(/\s+$/, "");
-    this.edit({ body: (body ? body + "\n\n" : "") + md + "\n" });
+    this.edit({ ...title, body: (body ? body + "\n\n" : "") + md + "\n" });
     await this.flush();
   }
 

@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { NOTE_ID_RE, type Note } from "../shared/notes.ts";
+import { NOTE_ID_RE, suggestTitle, type Note } from "../shared/notes.ts";
 import { logState } from "../shared/projects.ts";
 import { createMcp } from "../server/mcpcore.ts";
 import { AccessLog } from "../server/mcplog.ts";
@@ -681,5 +681,22 @@ describe("save queue (NoteSync)", () => {
     await all.get(n.id).append("> 인용\n> — [문서 · 3쪽](#open=abc&at=1-3&rev=kk%3A1)");
     await until(() => s.state.status === "saved");
     expect((await call("GET", `/api/notes/${n.id}`)).body.body).toBe("타이핑 중\n\n> 인용\n> — [문서 · 3쪽](#open=abc&at=1-3&rev=kk%3A1)\n");
+  });
+});
+
+describe("suggestTitle", () => {
+  it("takes the first written line, without its Markdown marks", () => {
+    expect(suggestTitle("\n## 정규화 정리\n본문")).toBe("정규화 정리");
+    expect(suggestTitle("- [ ] **과제** 내기")).toBe("과제 내기");
+  });
+  it("cuts a long line", () => {
+    expect(suggestTitle("가".repeat(60))).toBe("가".repeat(39) + "…");
+  });
+  it("else names the quoted source", () => {
+    expect(suggestTitle("", "> 문장\n> — [07주차_가설_검정.md · 4줄](#open=x)")).toBe("07주차_가설_검정 메모");
+    expect(suggestTitle("  \n", "> 문장\n> — [브랜드 자산 · 3쪽](#open=x)")).toBe("브랜드 자산 메모");
+  });
+  it("is empty with nothing to go by", () => {
+    expect(suggestTitle("", "")).toBe("");
   });
 });

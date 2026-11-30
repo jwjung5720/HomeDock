@@ -74,3 +74,14 @@ export const sameContent = (a: NoteContent, b: NoteContent) => a.title === b.tit
 export type VersionReason = "time" | "cut" | "restore" | "replace";
 /** an earlier version of a note kept in notes.db (its own text; the MCP read log never holds text) */
 export interface NoteVersionInfo { id: number; at: string; reason: VersionReason; title: string; lines: number; chars: number }
+
+/**
+ * A title for a memo that has none when it is made: the first line written, else the name of the source it quotes
+ * ("…  메모"), so a quote does not leave a "제목 없음" in the list. Empty when there is nothing to go by.
+ */
+export function suggestTitle(body: string, quote = ""): string {
+  const line = body.split("\n").map((l) => l.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~]/g, "").trim()).find(Boolean);
+  if (line) return line.length > 40 ? line.slice(0, 39).trimEnd() + "…" : line;
+  const source = quote.match(/— \[([^\]]+?)(?: · \d+(?:쪽|줄))?\]\(/)?.[1]?.replace(/\.(md|txt|pdf|docx?|hwpx?|pptx?)$/i, "").trim();
+  return source ? `${source} 메모`.slice(0, 200) : "";
+}

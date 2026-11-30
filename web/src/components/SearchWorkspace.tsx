@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Evidence, Item, Kind, MapData, MapNode } from "../../shared/types.ts";
 import type { OpenHint } from "./Detail.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why } from "./mapShared.ts";
+import { alsoTied } from "../../shared/mapLinks.ts";
 import { quoteForPlace } from "../../shared/match.ts";
 import { ResultRow } from "./ResultCard.tsx";
 import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark } from "./ui.tsx";
@@ -32,6 +33,8 @@ type Props = {
   onEditSearch: () => void;
   /** the question's reading, answer and memo matches, shown above the results */
   head?: React.ReactNode;
+  /** memos that match (listed in the head), counted beside the documents */
+  memos?: number;
 };
 
 /**
@@ -56,6 +59,14 @@ export default function SearchWorkspace(p: Props) {
   const nodes = useMemo(() => new Map((map?.nodes ?? []).map((n) => [n.id, n])), [map]);
   const links = useMemo(() => (map ? mapConnections(map) : new Map()), [map]);
   const marked = useMemo(() => shown.map((i) => i.id).filter((id) => nodes.has(id)), [shown, nodes]);
+  // what the top results are tied to on the map but the words did not find (a page about "3NF" for "정규화")
+  const tied = useMemo(() => {
+    if (!map || !shown.length) return [];
+    const listed = new Set((items ?? []).map((i) => i.id));
+    return alsoTied(shown.slice(0, 3).map((i) => i.id), links, listed, { keep: (id) => nodes.has(id) && !id.startsWith("note:") && (!p.kind || nodes.get(id)!.kind === p.kind) })
+      .map((t) => ({ ...t, node: nodes.get(t.id)!, fromTitle: shown.find((i) => i.id === t.from)?.title ?? "" }));
+  }, [map, shown, items, links, nodes, p.kind]);
+  const dark = useDark();
 
   // a new set of results: keep the selection if it is among them, else (on a desk) the first result, on a phone none
   const key = items ? shown.map((i) => i.id).join("\n") : null;
@@ -103,6 +114,28 @@ export default function SearchWorkspace(p: Props) {
             const line = e?.line ?? null;
             return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={p.tells.get(it.id)} selected={sel === it.id} onOpen={() => setSel(it.id)} />;
           })}
+          {!!tied.length && (
+            <section aria-label="검색어는 없지만 이어진 자료" className="mt-6">
+              <h3 className="flex items-baseline justify-between gap-2 border-b border-border pb-2 text-sm font-semibold text-muted-foreground">
+                <span>검색어는 없지만 이어진 자료 {tied.length}</span>
+                <button onClick={p.onFullMap} className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-primary hover:underline"><Orbit className="h-3.5 w-3.5" />지도에서 연결 보기</button>
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">위 결과와 내용이 비슷해서 지도에서 이어진 자료예요. 찾는 내용이 다른 말로 쓰여 있을 수 있어요.</p>
+              <ul className="-mx-2 mt-1">
+                {tied.map((t) => (
+                  <li key={t.id}>
+                    <button onClick={() => setSel(t.id)} aria-current={sel === t.id || undefined} className={`flex min-h-11 w-full min-w-0 items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-accent ${sel === t.id ? "bg-accent" : ""}`}>
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: KIND_COLOR[dark ? "dark" : "light"][t.node.kind] }} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-base">{t.node.title}</span>
+                        <span className="block truncate text-sm text-muted-foreground">{why(t.link)} · ‘{t.fromTitle}’과</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {p.more && <p role="note" data-more className="px-1 py-4 text-sm leading-relaxed text-muted-foreground">관련도 높은 {items?.length}개까지만 보여요. 더 찾으려면 검색어를 구체적으로 쓰거나 종류로 좁혀 보세요.</p>}
         </div>
       )}
@@ -115,7 +148,7 @@ export default function SearchWorkspace(p: Props) {
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">
           <button onClick={p.onEditSearch} title="검색어 바꾸기" className="max-w-full truncate rounded text-left hover:text-primary">{p.q}</button>
         </h1>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{items ? `자료 ${shown.length}${p.more ? "+" : ""}` : "찾는 중"}</span>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{items ? `${p.memos ? `메모 ${p.memos} · ` : ""}자료 ${shown.length}${p.more ? "+" : ""}${tied.length ? ` · 이어진 자료 ${tied.length}` : ""}` : "찾는 중"}</span>
       </div>
       <div role="group" aria-label="종류" className="mt-2.5 flex flex-wrap gap-1.5">
         {KINDS.map((k) => (
@@ -170,6 +203,9 @@ function Narrow({ header, results, mapPane, inspector, sel, setSel, onFullMap }:
   useEffect(() => {
     if (sel && inspector) sheet.current?.scrollTo({ top: 0 });
   }, [sel, !!inspector]);
+  // narrow because an original is open beside it on a wide screen: a lower sheet, so the list stays in view
+  const beside = innerWidth >= 1000;
+  const open = !!(sel && inspector);
   return (
     <div className="relative flex h-full min-h-0 flex-col" onKeyDown={(e) => { if (e.key === "Escape" && sel && !(e.target as HTMLElement).matches("input,select,textarea")) setSel(null); }}>
       {header}
@@ -195,9 +231,9 @@ function Narrow({ header, results, mapPane, inspector, sel, setSel, onFullMap }:
         <button onClick={onFullMap} className="ml-auto inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"><Orbit className="h-4 w-4" />전체 지도</button>
       </div>
       <div id="ws-tabpanel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`} className="relative min-h-0 flex-1">
-        {tab === "list" ? <div className="scroll-thin h-full overflow-auto px-2 pb-24 pt-1">{results}</div> : <div className="absolute inset-0">{mapPane}</div>}
+        {tab === "list" ? <div className={`scroll-thin h-full overflow-auto px-2 pt-1 ${open ? (beside ? "pb-[46vh]" : "pb-[70vh]") : "pb-24"}`}>{results}</div> : <div className="absolute inset-0">{mapPane}</div>}
         {sel && inspector && (
-          <section ref={sheet} aria-label="선택한 자료" className="scroll-thin absolute inset-x-0 bottom-0 z-20 max-h-[68%] overflow-auto rounded-t-lg border-t border-border bg-background shadow-[0_-8px_24px_rgba(0,0,0,0.18)]">
+          <section ref={sheet} aria-label="선택한 자료" className={`scroll-thin absolute inset-x-0 bottom-0 z-20 ${beside ? "max-h-[42%]" : "max-h-[68%]"} overflow-auto rounded-t-lg border-t border-border bg-background shadow-[0_-8px_24px_rgba(0,0,0,0.18)]`}>
             <div className="sticky top-0 z-10 flex justify-end bg-background/95 px-2 pt-1 backdrop-blur-sm">
               <button ref={closeRef} onClick={() => setSel(null)} aria-label="선택 닫기" title="닫기 (Esc)" className="grid h-9 w-9 place-items-center rounded hover:bg-accent"><X className="h-4 w-4" /></button>
             </div>

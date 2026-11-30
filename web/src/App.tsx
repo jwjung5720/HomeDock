@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
-import { NOTE_ID_RE } from "../shared/notes.ts";
+import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
 import Notes, { focusNewNote, NoteHits, showNoteLine, SidebarNotes } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
@@ -145,6 +145,7 @@ export default function App() {
     } catch {}
   };
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
+  const [memoHits, setMemoHits] = useState(0); // memos the full results list, counted in its head
   // closing the search window puts focus back where it was opened from
   // (remembered on every focus outside a modal window, because the search box takes focus as the window opens)
   const searchOpener = useRef<HTMLElement | null>(null);
@@ -388,13 +389,15 @@ export default function App() {
   // searched leaves nothing behind), the quote goes after the line the caret was on, and writing goes on in that memo
   const citeFromDesk = useCallback(async (md: string) => {
     const first = deskDraft();
-    const n = await notesApi.create({ title: first.title, body: first.body });
+    // no title on the desk: name it after the first line or the source, not "제목 없음" (it can be renamed)
+    const named = first.title.trim() || suggestTitle(first.body, md);
+    const n = await notesApi.create({ title: named, body: first.body });
     // the desk stays editable while the memo is made: what was typed meanwhile goes into the memo too
     const d = deskDraft();
     clearDeskDraft();
     const s = syncs.get(n.id);
     s.seed(n);
-    if (d.title !== first.title || d.body !== first.body) s.edit({ title: d.title, body: d.body });
+    if (d.title !== first.title || d.body !== first.body) s.edit({ title: d.title.trim() || named, body: d.body });
     s.rememberCursor(d.caret);
     await s.append(md, true);
     focusNewNote(n.id);
@@ -805,10 +808,17 @@ export default function App() {
               onCompare={(a, b) => setCompare({ a, b })}
               onFullMap={() => { closeDetail(); if (!mapFocus && shown[0]) setMapFocus(shown[0].id); setView("map"); }}
               onEditSearch={() => setSearching(true)}
+              memos={memoHits}
               head={
                 <>
                   {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
-                  {filters}<NoteHits q={q} onOpen={openNote} /><DocHits q={q} onOpen={(d) => { setProjectDoc({ ...d, at: Date.now() }); navigate("projects"); }} />
+                  {/기한|마감|제출|언제|일정|날짜|시험|며칠/.test(q) && (
+                    <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                      <CalendarDays className="h-4 w-4 shrink-0" />파일 속 날짜(기한·시험)는 캘린더에 모여 있어요.
+                      <button onClick={() => navigate("calendar")} className="font-medium text-primary underline-offset-4 hover:underline">캘린더에서 보기</button>
+                    </p>
+                  )}
+                  {filters}<NoteHits q={q} onOpen={openNote} onCount={setMemoHits} /><DocHits q={q} onOpen={(d) => { setProjectDoc({ ...d, at: Date.now() }); navigate("projects"); }} />
                 </>
               }
             />
@@ -914,7 +924,7 @@ export default function App() {
           <section data-note-search role={wideEditor ? "complementary" : "dialog"} aria-modal={wideEditor ? undefined : true} aria-label="자료 검색 결과" className={`${wideEditor ? "w-[min(42vw,600px)] shrink-0 border-l border-border" : "fixed inset-0 z-40"} ${showNoteSearch ? "flex" : "hidden"} min-h-0 flex-col bg-background`}>
             <div className="flex items-center gap-2 border-b border-border px-3 py-2.5 sm:px-4">
               <div className="min-w-0 flex-1">
-                <h2 className="truncate text-sm font-semibold">자료 검색</h2>
+                <h2 className="truncate text-sm font-semibold">자료 검색 <span className="font-normal text-muted-foreground">· 쓰던 메모 옆에서</span></h2>
                 {q && <p className="truncate text-xs text-muted-foreground" title={q}>“{q}”{mode === "word" && items ? ` · ${items.length}개` : ""}</p>}
               </div>
               <select aria-label="검색 방식" value={mode} onChange={(e) => setMode(e.target.value === "sentence" ? "sentence" : "word")} className="h-9 rounded-lg border border-border bg-background px-2 text-sm">
@@ -1070,7 +1080,7 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
+            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null}})}}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"

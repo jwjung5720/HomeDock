@@ -7,7 +7,7 @@ import { KIND, Segs } from "./ui";
 
 type Store="자료"|"메모"|"프로젝트 문서";
 
-export default function QuickResults({query,openNote,openItem,openDoc}:{query:string;openNote:(id:string)=>void;openItem:(it:Item)=>void;openDoc:(d:ProjectHit)=>void}) {
+export default function QuickResults({query,openNote,openItem,openDoc,besideNote}:{query:string;openNote:(id:string)=>void;openItem:(it:Item)=>void;openDoc:(d:ProjectHit)=>void;besideNote?:boolean}) {
   // which of the three stores could not be searched: "no results" is only said when all three answered
   const [result,setResult]=useState<{query:string;items:Item[];notes:NoteSummary[];docs:ProjectHit[];failed:Store[]}|null>(null);
   const [attempt,setAttempt]=useState(0);
@@ -40,6 +40,6 @@ export default function QuickResults({query,openNote,openItem,openDoc}:{query:st
       <button type="button" disabled={retrying} onClick={()=>{setRetrying(true);setAttempt(a=>a+1)}}>{retrying?"다시 찾는 중…":"다시 시도"}</button>
     </p>}
     {!result.failed.length&&!result.items.length&&!result.notes.length&&!result.docs.length&&<p>일치하는 자료가 없어요.</p>}
-    <button type="submit" data-recent className="desk-quick-all"><Search size={16}/><span><b>모든 결과 보기</b><small>결과 목록·지도·원문을 한 탭에서 · Enter</small></span></button>
+    <button type="submit" data-recent className="desk-quick-all"><Search size={16}/><span><b>모든 결과 보기</b><small>{besideNote?"쓰던 메모 옆에 결과 목록을 열어요 · Enter":"결과 목록·지도·원문을 한 탭에서 · Enter"}</small></span></button>
   </div>;
 }

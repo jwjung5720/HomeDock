@@ -897,8 +897,10 @@ function ReadsPanel({ id, title }: { id: string; title: string }) {
 
 /** Home: write a note right away, or reopen a recent one. */
 /** Notes matching the header search, shown above the other results. */
-export function NoteHits({ q, onOpen }: { q: string; onOpen: (id: string) => void }) {
+export function NoteHits({ q, onOpen, onCount }: { q: string; onOpen: (id: string) => void; onCount?: (n: number) => void }) {
   const { list } = useNoteList(q, null, 5);
+  const n = list?.length ?? 0;
+  useEffect(() => onCount?.(n), [n, onCount]);
   if (!list?.length) return null;
   return (
     <section aria-label="메모 검색 결과" className="mt-8">
