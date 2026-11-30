@@ -279,13 +279,13 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
   }, []);
   useEffect(() => { scene.current?.setTheme(THEME[tone]); }, [tone, failed]);
   const lastFirst = useRef(first);
-  const wallKey = showShelves ? "s:" + shelfPage.map((g) => g.id).join() : page.map((n) => n.id + (matches && !matches.has(n.id) ? "-" : "")).join();
+  const wallKey = showShelves ? "s:" + shelfPage.map((g) => g.id).join() : page.map((n) => n.id + (matches ? (matches.has(n.id) ? "+" : "-") : "")).join();
   useEffect(() => {
     const dir = first > lastFirst.current ? 1 : first < lastFirst.current ? -1 : 0;
     lastFirst.current = first;
     scene.current?.setWall(showShelves
       ? shelfPage.map((g) => ({ id: "shelf:" + g.id, color: shelfColor.get(g.id)!, dim: !!matches && !shelfMatches.get(g.id) }))
-      : page.map((n) => ({ id: n.id, color: kindColor(n.kind), dim: !!matches && !matches.has(n.id) })), grid, dir as -1 | 0 | 1);
+      : page.map((n) => ({ id: n.id, color: kindColor(n.kind), dim: !!matches && !matches.has(n.id), hit: !!matches?.has(n.id) })), grid, dir as -1 | 0 | 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallKey, grid.cols, grid.rows, tone, failed]);
   useEffect(() => {

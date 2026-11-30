@@ -5,7 +5,8 @@ import * as THREE from "three";
 import type { MapLink } from "../../shared/types.ts";
 import { CARD_H, CARD_W, WALL_RADIUS, wallSlots, type Grid } from "../../shared/mapStructure.ts";
 
-export type SceneCard = { id: string; color: string; dim: boolean };
+/** `hit`: a search match, lit a little where it stands; `dim`: searched for and not a match */
+export type SceneCard = { id: string; color: string; dim: boolean; hit?: boolean };
 export type CardRect = { x: number; y: number; w: number; h: number };
 /** room the floating bars take at the edges of the view, in CSS pixels */
 export type Margins = { top: number; bottom: number; side: number };
@@ -74,7 +75,7 @@ type Slot = {
   mesh: THREE.Mesh; mat: THREE.ShaderMaterial; shadow: THREE.ShaderMaterial; mirror: THREE.Mesh; mirrorMat: THREE.ShaderMaterial;
   id: string | null; row: number;
   pos: THREE.Vector3; goal: THREE.Vector3; yaw: number; goalYaw: number; tilt: THREE.Vector2; scale: number; opacity: number; goalOpacity: number;
-  hover: number; focus: number; dim: number; goalDim: number;
+  hover: number; focus: number; dim: number; goalDim: number; hit: boolean;
 };
 
 export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | null)[], ids: (string | null)[]) => void) {
@@ -116,7 +117,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
     scene.add(mirror);
     return {
       mesh, mat, shadow, mirror, mirrorMat, id: null, row: 0, pos: new THREE.Vector3(), goal: new THREE.Vector3(), yaw: 0, goalYaw: 0, tilt: new THREE.Vector2(),
-      scale: 1, opacity: 0, goalOpacity: 0, hover: 0, focus: 0, dim: 0, goalDim: 0,
+      scale: 1, opacity: 0, goalOpacity: 0, hover: 0, focus: 0, dim: 0, goalDim: 0, hit: false,
     };
   };
   const slots = Array.from({ length: POOL }, slotFor);
@@ -245,10 +246,11 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       s.scale = ease(s.scale, big, k);
       s.opacity = ease(s.opacity, s.goalOpacity, k);
       s.hover = ease(s.hover, isHov ? 1 : 0, k);
-      s.focus = ease(s.focus, isSel ? 1 : isHov ? 0.45 : 0, k);
+      const glow = isSel ? 1 : isHov ? 0.45 : s.hit ? 0.4 : 0;
+      s.focus = ease(s.focus, glow, k);
       s.dim = ease(s.dim, s.goalDim, k);
       if (!near(s.pos.x, gx) || !near(s.pos.y, gy) || !near(s.pos.z, gz) || !near(s.mesh.rotation.x, tx, 1e-4) || !near(s.yaw, s.goalYaw + ty, 1e-4)
-        || !near(s.scale, big, 1e-4) || !near(s.opacity, s.goalOpacity) || !near(s.hover, isHov ? 1 : 0) || !near(s.dim, s.goalDim)) moving = true;
+        || !near(s.scale, big, 1e-4) || !near(s.opacity, s.goalOpacity) || !near(s.hover, isHov ? 1 : 0) || !near(s.focus, glow) || !near(s.dim, s.goalDim)) moving = true;
       if (s.goalOpacity === 0 && s.opacity < 0.01) { s.mesh.visible = false; s.mirror.visible = false; s.id = null; continue; }
       s.mesh.position.copy(s.pos);
       s.mesh.scale.setScalar(s.scale);
@@ -369,6 +371,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
         s.goalYaw = p.yaw;
         s.goalOpacity = 1;
         s.goalDim = c.dim ? 1 : 0;
+        s.hit = !!c.hit;
         s.mesh.visible = true;
         s.mirror.visible = p.row === rows - 1;
         s.mat.uniforms.uRim.value.set(c.color);

@@ -97,8 +97,8 @@ kbd{font-family:inherit}
 .rf-mcard[aria-pressed=true] .rf-mcard-title{font-size:17px;line-height:23px}
 .rf-mcard-sum{flex:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--s-edge);font-size:13px;line-height:19px;color:var(--s-card-sub);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines,3);overflow:hidden;overflow-wrap:anywhere}
 .rf-mcard[data-lines="0"] .rf-mcard-sum{display:none}
-.rf-mcard-list{display:flex;flex-direction:column;gap:0;max-height:calc(var(--lines,3) * 19px + 9px)}
-.rf-mcard-list span{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rf-mcard-list{display:flex;flex-direction:column;gap:0;overflow:hidden;max-height:calc(var(--lines,3) * 19px + 9px)}
+.rf-mcard-list span{flex:none;height:19px;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rf-mcard-list i{flex:none;width:6px;height:6px;border-radius:99px}
 .rf-mcard-foot{position:absolute;left:0;right:0;bottom:0;height:var(--foot,36px);display:flex;align-items:center;gap:7px;padding:0 calc(var(--p,16px) * 1.1);font-size:12px;color:var(--s-card-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rf-mcard-foot i{flex:none;width:7px;height:7px;border-radius:99px}
