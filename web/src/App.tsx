@@ -495,6 +495,7 @@ export default function App() {
       const n = await notesApi.create({ body, title: title.trim() || suggestTitle(body), folderId }); // no title: its first line, not "제목 없음"
       syncs.get(n.id).seed(n);
       if (!body.trim() && !title.trim()) freshNotes.current.add(n.id);
+      pinNextTab.current = true; // a memo you just made is not a preview
       focusNewNote(n.id);
       openNote(n.id);
       return true;
@@ -883,7 +884,17 @@ export default function App() {
         ? [...prev, {key:memoKey,view:"notes",note:noteId,source:null,label:viewNames.notes}]
         : prev;
       const old = withMemo.find((t) => t.key === tabKey);
-      if (!old) return [...withMemo,row];
+      if (!old) {
+        // a one-click open replaces the current preview tab in place (VS Code); a new memo or a pinned open adds a tab
+        const fresh = { ...row, preview: !pinNextTab.current };
+        pinNextTab.current = false;
+        const at = withMemo.findIndex((t) => t.preview && t.key !== memoKey);
+        if (at < 0 || !fresh.preview) return [...withMemo, fresh];
+        const next = [...withMemo];
+        historyByTab.current.delete(next[at].key);
+        next[at] = { ...fresh, group: next[at].group };
+        return next;
+      }
       const nextLabel = row.source && label !== "원문" ? label : old.label;
       const nextKind = row.kind ?? old.kind;
       if (old.label === nextLabel && old.kind === nextKind && old.note === noteId && old.view === view) return withMemo;
@@ -923,6 +934,8 @@ export default function App() {
     const instance=tabs.find(item=>item.key===key)?.instance;
     setTabCopy(instance?{base:"source:"+target.open,token:instance}:null);
   };
+  const pinNextTab = useRef(false);
+  const pinTab = useCallback((key:string) => setTabs((old) => old.some((t) => t.key === key && t.preview) ? old.map((t) => t.key === key ? {...t, preview:false} : t) : old), []);
   const closeTab=(key:string)=>{
     const index=tabs.findIndex(t=>t.key===key);
     const remaining=tabs.filter(t=>t.key!==key);
@@ -1047,7 +1060,7 @@ export default function App() {
         {!sideShown && !phone && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
         {tabKey && <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
-          select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} duplicate={duplicateTab} rememberLabel={rememberLabel}
+          select={selectTab} close={closeTab} pin={pinTab} reorder={reorder} attach={attachTab} duplicate={duplicateTab} rememberLabel={rememberLabel}
           groupTab={groupTab} createGroup={createGroup} editGroup={editGroup} removeGroup={removeGroup}
           create={() => void newNote()} search={() => setSearching(true)} sessions={()=>setWorkflowDialog("sessions")} compactLeft={!sideShown} />}
         <div className="desk-panes flex min-h-0 flex-1">

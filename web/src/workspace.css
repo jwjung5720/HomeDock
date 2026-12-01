@@ -661,3 +661,6 @@
 :root[data-theme=dark] .rf-pdf-page canvas{filter:brightness(.9)}
 .rf-pdf-msg{margin:auto;padding:24px;font-size:14px;color:hsl(var(--muted-foreground));text-align:center}
 .rf-copies{font-style:normal;color:hsl(var(--muted-foreground))}
+/* phone: while typing, the bottom bar and the AI button make room for the keyboard */
+@media (max-width:767px){html[data-typing] .rf-bottom,html[data-typing] .rf-chat-launch{display:none!important}}
+.desk-tab button[role=tab][data-preview] span{font-style:italic}

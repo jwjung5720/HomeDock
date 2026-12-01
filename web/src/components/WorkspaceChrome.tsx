@@ -20,23 +20,27 @@ function Cited({ note, source }: { note: string; source: string }) {
 
 export const viewNames = { activity: "최근 활동", home: "홈", notes: "메모", folders: "NAS", projects: "프로젝트 문서", calendar: "일정", map: "지도", all: "자료함" };
 export type WorkspaceView = keyof typeof viewNames;
-export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string; instance?: string };
+export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string; instance?: string;
+  /** opened with one click and not touched yet: the next one-click open takes its place (VS Code preview tab) */
+  preview?: boolean };
 
-function NoteLabel({ id, tabKey, label, remember }: { id: string; tabKey:string; label: string; remember: (key: string, title: string) => void }) {
+function NoteLabel({ id, tabKey, label, remember, onEdit }: { id: string; tabKey:string; label: string; remember: (key: string, title: string) => void; onEdit?: () => void }) {
   const store = syncs.get(id);
   const state = useSyncExternalStore(f => store.subscribe(f), () => store.state);
   const title = state.draft ? state.draft.title.trim() || state.draft.body.trim().split("\n")[0] || "제목 없는 메모" : null;
   // The editor loads the body when chosen. A restored background tab only needs its saved label.
   useEffect(() => { if (title && title !== label) remember(tabKey, title); }, [tabKey,label,remember,title]);
   useEffect(() => { if (state.status === "missing") dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); }, [state.status, id]);
+  // writing in a memo keeps its tab (a preview tab becomes a fixed one)
+  useEffect(() => { if (state.status === "pending" || state.status === "saving") onEdit?.(); }, [state.status, onEdit]);
   return <>{title || label}{["pending","saving","error","conflict"].includes(state.status) && <span aria-label={state.status === "conflict" ? "저장 충돌" : "저장 대기"}> ●</span>}</>;
 }
 
 type TabMenu = { kind:"tab" | "new" | "group"; id:string; x:number; y:number };
 
-export function TabStrip({ tabs, active, memo, groups, select, close, reorder, attach, duplicate, rememberLabel, groupTab, createGroup, editGroup, removeGroup, create, search, sessions, compactLeft }: {
+export function TabStrip({ tabs, active, memo, groups, select, close, reorder, attach, duplicate, rememberLabel, groupTab, createGroup, editGroup, removeGroup, create, search, sessions, compactLeft, pin }: {
   tabs:DeskTab[]; active:string; memo:string|null; groups:TabGroup[];
-  select:(key:string)=>void; close:(key:string)=>void; attach:(key:string)=>void; reorder:(from:string,to:string)=>void;
+  select:(key:string)=>void; close:(key:string)=>void; pin:(key:string)=>void; attach:(key:string)=>void; reorder:(from:string,to:string)=>void;
   duplicate:(key:string)=>void;
   rememberLabel:(key:string,title:string)=>void; groupTab:(key:string,id?:string)=>void; createGroup:(key:string,name:string,color:TabColor)=>void;
   editGroup:(id:string,changes:Partial<Omit<TabGroup,"id">>)=>void; removeGroup:(id:string)=>void;
@@ -87,7 +91,7 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
       onDragStart={(e) => { e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/refind-tab",t.key); }}
       onDragOver={(e) => { if(e.dataTransfer.types.includes("text/refind-tab")) e.preventDefault(); }}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); reorder(e.dataTransfer.getData("text/refind-tab"),t.key); }}>
-      <button role="tab" aria-selected={active === t.key} onClick={() => select(t.key)}
+      <button role="tab" aria-selected={active === t.key} onClick={() => select(t.key)} onDoubleClick={() => pin(t.key)} data-preview={t.preview || undefined}
         onKeyDown={(e) => {
           if (e.key === "Delete") { e.preventDefault(); close(t.key); return; }
           if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;
@@ -97,8 +101,8 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
           if (e.altKey) reorder(t.key,visible[index].key);
           else { select(visible[index].key); strip.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[index]?.focus(); }
         }}
-        title={t.source ? t.label : undefined}>
-        <Icon size={14} aria-hidden /><span>{t.note && !t.source && t.view === "notes" ? <NoteLabel id={t.note} tabKey={t.key} label={t.label} remember={rememberLabel}/> : t.source ? middle(t.label) : t.label}</span>
+        title={t.preview ? `${t.label} · 미리보기 탭 (다음에 여는 것이 이 자리를 써요. 두 번 누르면 고정)` : t.source ? t.label : undefined}>
+        <Icon size={14} aria-hidden /><span>{t.note && !t.source && t.view === "notes" ? <NoteLabel id={t.note} tabKey={t.key} label={t.label} remember={rememberLabel} onEdit={t.preview ? () => pin(t.key) : undefined}/> : t.source ? middle(t.label) : t.label}</span>
         {t.source && memo && <Cited note={memo} source={t.source}/>}
       </button>
       <button type="button" aria-label={t.label+" 탭 닫기"} title="닫기 (우클릭: 나란히 열기·그룹)" className="desk-close desk-tab-x" onClick={() => close(t.key)}><X size={13}/></button>

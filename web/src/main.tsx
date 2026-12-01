@@ -26,3 +26,15 @@ createRoot(document.getElementById("root")!).render(
     </ErrorBoundary>
   </StrictMode>,
 );
+
+// On a phone the bottom bar and the AI button sit right above the on-screen keyboard and cover the text being
+// written: while a text field has focus AND the keyboard is up (the visible area shrank) they step aside.
+const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  const field = !!el && (el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|button|submit|file|range|color)$/.test((el as HTMLInputElement).type)));
+  const keyboard = !!window.visualViewport && window.visualViewport.height < window.innerHeight * 0.75;
+  if (field && keyboard) document.documentElement.dataset.typing = ""; else delete document.documentElement.dataset.typing;
+};
+addEventListener("focusin", typing);
+addEventListener("focusout", () => setTimeout(typing, 0));
+window.visualViewport?.addEventListener("resize", typing);
