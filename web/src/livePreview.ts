@@ -7,6 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { openingMark } from "./inlineMarks.ts";
 
 class Checkbox extends WidgetType {
   constructor(readonly checked: boolean, readonly label = "") { super(); }
@@ -62,7 +63,7 @@ class Picture extends WidgetType {
 export function toggleTaskAt(view: EditorView, pos: number) {
   const line = view.state.doc.lineAt(pos);
   const m = line.text.match(/^(\s*(?:>+\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/);
-  if (!m) return;
+  if (!m || view.state.readOnly) return;
   const at = line.from + m[1].length;
   view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === " " ? "x" : " " }, userEvent: "input.toggle" });
 }
@@ -87,6 +88,7 @@ function build(view: EditorView): DecorationSet {
     if (a < b && sameLine(a, b)) out.push(deco.range(a, b));
   };
   for (const { from, to } of view.visibleRanges) {
+    const inline: { mark: NonNullable<ReturnType<typeof openingMark>>; from: number; to: number }[] = [];
     syntaxTree(state).iterate({
       from, to,
       enter: (ref) => {
@@ -105,6 +107,26 @@ function build(view: EditorView): DecorationSet {
           return;
         }
         switch (name) {
+          case "HTMLTag": {
+            const raw = doc.sliceString(n.from, n.to);
+            const mark = openingMark(raw);
+            if (mark) {
+              inline.push({ mark, from: n.from, to: n.to });
+              return false;
+            }
+            const start = inline.at(-1);
+            if (start && raw === `</${start.mark.name}>`) {
+              inline.pop();
+              if (sameLine(start.from, n.to) && start.to < n.from) {
+                out.push(Decoration.mark({ class: start.mark.className! }).range(start.to, n.from));
+                if (!touches(start.from, n.to)) {
+                  pushReplace(start.from, start.to);
+                  pushReplace(n.from, n.to);
+                }
+              }
+            }
+            return false;
+          }
           case "Blockquote": {
             for (let pos = n.from; pos <= n.to; ) {
               const l = doc.lineAt(pos);

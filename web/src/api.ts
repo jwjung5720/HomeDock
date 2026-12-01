@@ -16,7 +16,7 @@ export const api = {
   library: (options: { q: string; kind: string; tag: string; sort: string; cursor: string }, signal?: AbortSignal) =>
     fetch(`/api/library?${new URLSearchParams(options)}`, { signal }).then((r) => j<{ items: Item[]; next: string | null }>(r)),
   updateText: (id: string, text: string, revision: string) =>
-    fetch(`/api/text/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, revision }) }).then((r) => j<{ ok: true }>(r)),
+    fetch(`/api/text/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, revision }) }).then((r) => j<{ ok: true; revision: string }>(r)),
   item: (id: string, q: string) =>
     fetch(`/api/items/${id}?q=${encodeURIComponent(q)}`).then((r) => j<ItemDetail>(r)),
   jobs: () => fetch("/api/jobs").then((r) => j<Job[]>(r)),

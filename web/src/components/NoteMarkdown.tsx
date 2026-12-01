@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ComponentProps } from "react";
 import Markdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkInlineMarks } from "../inlineMarks.ts";
 import { parseEvidenceHash, type EvidenceRef } from "../../shared/evidence.ts";
 import CitationContext from "./CitationContext.tsx";
 
@@ -51,6 +52,6 @@ function lineBreaks() {
 
 export default function NoteMarkdown({onOpenNote, onOpenEvidence, components, ...props}: Options & Navigation) {
   return <NoteNavigation.Provider value={{onOpenNote,onOpenEvidence}}>
-    <Markdown {...props} components={{...components, a: NoteLink}} remarkPlugins={[remarkGfm, lineBreaks]} />
+    <Markdown {...props} components={{...components, a: NoteLink}} remarkPlugins={[remarkGfm, lineBreaks, remarkInlineMarks]} />
   </NoteNavigation.Provider>;
 }

@@ -22,13 +22,14 @@ function placeOf(text: string | null, hit: { start: number; quote: string; line?
   return { start: r.start, end: r.end, quote: hit.quote.slice(from, from + r.end - r.start), line: (hit.line ?? 1) + (hit.quote.slice(0, from).match(/\n/g)?.length ?? 0), page: hit.page ?? null };
 }
 
-export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote, desk, pickFrom, pickText }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void;
+export default function AttachNote({ itemId, title, revision, hit, activeNoteId, onOpenNote, desk, pickFrom, pickText, editorPick }: { itemId: string; title: string; revision: string; hit: { start: number; end: number; quote: string; page?: number | null; line?: number }; activeNoteId?: string | null; onOpenNote?: (id: string) => void;
   /** the desk draft beside the source: quoting saves it as a memo (once) with the quote at its caret; gives the memo id */
   desk?: (md: string) => Promise<string>;
   /** the shown quote: dragging over part of it quotes only that part */
   pickFrom?: RefObject<HTMLElement | null>;
   /** the original's text on screen and its raw text: dragging over any part of it quotes that part */
-  pickText?: { box: RefObject<HTMLElement | null>; text: string } }) {
+  pickText?: { box: RefObject<HTMLElement | null>; text: string };
+  editorPick?: { text: string; range: { start: number; end: number } } }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<NoteSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,7 +80,8 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
     );
   }, [open]);
 
-  const use = picked ? placeOf(pickText?.text ?? null, hit, picked) : { start: hit.start, end: hit.end, quote: hit.quote, line: hit.line ?? 1, page: hit.page ?? null };
+  const selection = picked ?? editorPick?.range;
+  const use = selection ? placeOf(pickText?.text ?? editorPick?.text ?? null, hit, selection) : { start: hit.start, end: hit.end, quote: hit.quote, line: hit.line ?? 1, page: hit.page ?? null };
   const md = evidenceMarkdown({ itemId, title, revision, hit: use });
   const keep = (e: React.MouseEvent) => e.preventDefault(); // pressing a button keeps the dragged part selected
   const attach = async (id: string | null) => {
@@ -161,7 +163,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
       )}
       {pickFrom && !done && (
         <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-          {picked ? `고른 부분만 인용해요 · ${use.quote.length}자` : hit.quote.length > 60 ? `일부만 인용하려면 ${pickText ? "원문에서" : "위 글에서"} 그 부분을 드래그하세요` : ""}
+          {selection ? `고른 부분만 인용해요 · ${use.quote.length}자` : hit.quote.length > 60 ? `일부만 인용하려면 ${pickText ? "원문에서" : "위 글에서"} 그 부분을 드래그하세요` : ""}
         </p>
       )}
       {err && <p className="mt-1 text-xs text-bad">{err}</p>}

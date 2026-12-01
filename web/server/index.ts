@@ -440,13 +440,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         return send(res, 403, { error: "자료함에 저장한 MD·TXT 파일만 편집할 수 있어요" });
       }
       const revision = "kk:" + (previous.modifiedAt || previous.createdAt);
-      if (revision !== x.revision) return send(res, 409, { error: "다른 곳에서 본문이 바뀌었어요. 내 내용은 편집창에 남아 있어요. 복사한 후 자료를 다시 열어 주세요" });
+      if (revision !== x.revision) return send(res, 409, { error: "다른 곳에서 본문이 바뀌었어요. 내 초안을 복사하거나 최신 본문과 비교해 주세요" });
       if (previous.content.text !== x.text) {
-        await kk(c, path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: x.text }) });
+        const updated = await kkJson(c, path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: x.text }) });
         store.forgetUploadsOf(id);
         mapCache = null;
+        return send(res, 200, { ok: true, revision: "kk:" + (updated.modifiedAt || updated.createdAt) });
       }
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, revision });
     } finally {
       textWrites.delete(id);
     }

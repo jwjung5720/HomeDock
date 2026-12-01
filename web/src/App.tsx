@@ -131,6 +131,7 @@ export default function App() {
   const [input, setInput] = useState(init.q);
   const [kind, setKind] = useState<Kind | null>(init.kind);
   const [open, setOpen] = useState<string | null>(init.open);
+  const [deskReference, setDeskReference] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
@@ -201,12 +202,13 @@ export default function App() {
     opener.current = null;
     openOrigin.current = null;
     setOpen(null);
+    setDeskReference(false);
     setPlace(null);
     setHint(null);
     setNotice(null);
   }, []);
   /** Open an item from a list; `at` is where the word search found it, `p` an exact place. */
-  const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null; fromPalette?: string | null }) => {
+  const openItem = useCallback((id: string, at?: { place?: Place | null; hint?: OpenHint | null; fromPalette?: string | null; besideDesk?: boolean }) => {
     pendingCitation.current?.abort();
     const el = document.activeElement;
     if (at?.fromPalette) {
@@ -222,6 +224,7 @@ export default function App() {
     setHint(at?.hint ?? null);
     setNotice(null);
     setSourceOnly(false);
+    setDeskReference(!!at?.besideDesk);
     setOpen(id);
   }, []);
   const [returning, setReturning] = useState<{ el: HTMLElement | null; scrollBox: HTMLElement | null; scrollTop: number } | null>(null);
@@ -345,6 +348,7 @@ export default function App() {
     setNoteSearch(false);
     setSearching(false);
     setView(h.view);
+    setDeskReference(false);
     setDay(h.day);
     setMode(h.mode);
     setMapFocus(h.focus);
@@ -380,6 +384,7 @@ export default function App() {
     const controller = new AbortController();
     pendingCitation.current = controller;
     const label = from === "note" ? "메모의 근거 링크" : "주소의 위치";
+    setDeskReference(false);
     const el = document.activeElement;
     opener.current = from === "note" && el instanceof HTMLElement && el !== document.body ? el : null;
     setHint(null);
@@ -479,8 +484,9 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem("refind-panel-width", String(panelWidth)); localStorage.setItem("refind-source-width", String(sourceWidth)); } catch {} }, [panelWidth, sourceWidth]);
   const [sourceFilter,setSourceFilter] = useState("");
   const [tagFilter,setTagFilter] = useState("");
-  const fullOriginal = !!open && !restoring && (view === "all" || view === "folders");
-  const dockOriginal = wideEditor && !!open && !restoring && !fullOriginal;
+  const writingContext = (view === "notes" && !!noteId) || (view === "home" && deskReference);
+  const fullOriginal = !!open && !restoring && !writingContext;
+  const dockOriginal = wideEditor && !!open && !restoring && writingContext;
   // beside a memo: one panel with three tabs (the original being quoted, the memo's quotes, what Claude read)
   // Writing starts as one full-width page: the panel comes with an original (a citation, "/ 자료 인용", Ctrl K) or
   // when asked for with its button, and only for this memo while it is open. Nothing is remembered across visits,
@@ -715,7 +721,7 @@ export default function App() {
   const memoKey = resourceTabKey(view === "notes" ? noteId : null, null);
   const tabKey = resourceTabKey(view === "notes" ? noteId : null, open);
   const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : viewNames.notes;
-  const snapshot = {view,day,mode,globalResults,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
+  const snapshot = {view,day,mode,globalResults,deskReference,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
   const historyByTab = useRef(new Map<string, typeof snapshot>((saved?.snaps ?? []) as [string, typeof snapshot][]));
   // saved right away when the set of tabs changes, a moment later for what a tab shows, and when the page goes away
   const saveTabs = useRef(() => {});
@@ -755,7 +761,7 @@ export default function App() {
   const selectTab = (key:string) => {
     const t=historyByTab.current.get(key);
     if(!t || key===tabKey)return;
-    pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(views.includes(t.view) ? t.view : "all");setDay(t.day);setMode(t.mode);setGlobalResults(!!t.globalResults);
+    pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(views.includes(t.view) ? t.view : "all");setDay(t.day);setMode(t.mode);setGlobalResults(!!t.globalResults);setDeskReference(!!t.deskReference);
     setPlace(t.place);setMapFocus(t.mapFocus);setLoc(t.loc);setQ(t.q);setInput(t.q);setKind(t.kind);setOpen(t.open);
     setNoteId(t.noteId);setHint(t.hint);setNotice(t.notice);setNoteSearch(t.noteSearch);setSourceOnly(t.sourceOnly);setLead(t.lead);
     setSourceFilter(t.sourceFilter);setTagFilter(t.tagFilter);
@@ -822,6 +828,13 @@ export default function App() {
     setSection(next);
     if(rail)toggleSide();
     if(crowded)setMapPanel(true);
+  };
+  const openPaletteItem = (item: Item, match: OpenHint) => {
+    const fromHome = view === "home";
+    const draft = fromHome && item.kind !== "text" ? deskDraft() : null;
+    setSearching(false);
+    openItem(item.id, { hint: match, fromPalette: fromHome ? input.trim() : null,
+      besideDesk: !!(draft && (draft.title || draft.body.trim())) });
   };
   const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>{
     setGlobalResults(false);setMode("word");setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
@@ -927,6 +940,7 @@ export default function App() {
           id={open}
           docked={fullOriginal || showRight || dockOriginal}
           onCopyToNote={(text, title) => newNote(text, title)}
+          onOpenEvidence={(ref) => void openRef(ref, view === "notes" ? "note" : "link")}
           activeNoteId={view === "notes" ? noteId : null}
           deskCite={view === "home" ? citeFromDesk : undefined}
           onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
@@ -938,7 +952,7 @@ export default function App() {
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}
           onOpenNote={openNote}
           onClose={back}
-          onMap={fullOriginal ? undefined : (id) => {
+          onMap={view === "all" || view === "folders" ? undefined : (id) => {
             closeDetail();
             setView("map");
             setMapFocus(id);
@@ -1054,7 +1068,10 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}} ai={!!health?.ai} openEvidence={e=>{setSearching(false);openItem(e.item.id,{hint:{page:e.page,line:e.line},fromPalette:view==="home"?input.trim():null})}}/>}
+            {mode === "word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId}
+              query={input.trim()} openNote={(id) => { setSearching(false); openNote(id); }}
+              openItem={(item) => openPaletteItem(item, { query: input.trim(), page: item.passage?.page ?? null, line: null })}
+              ai={!!health?.ai} openEvidence={({ item, page, line }) => openPaletteItem(item, { page, line })}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"
