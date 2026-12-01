@@ -44,10 +44,14 @@ if (!c.key) {
   process.exit(1);
 }
 const port = Number(process.env.PORT || 5180);
-const jobs = new Jobs(c, join(root, "server/data/jobs.json"));
-const store = new Store(join(root, "server/data/refind.db"));
+// every file the server keeps lives in one data folder (REFIND_DATA_DIR, else server/data): the store with the NAS
+// index, the job list, thumbnails, projects, the MCP read log and the notes. A copy of the app started with the real
+// data folder must find the real NAS index, or it rescans the NAS and pushes every file into Karakeep again.
+const projPaths = dataPaths({ ...process.env, REFIND_DATA_DIR: process.env.REFIND_DATA_DIR || join(root, "server/data") });
+const jobs = new Jobs(c, join(projPaths.dataDir, "jobs.json"));
+const store = new Store(join(projPaths.dataDir, "refind.db"));
 jobs.onDone = (id) => void scanItem(c, store, id).catch((e) => console.error("scan", id, e.message));
-const nas = new Nas(store.db, c, parseRoots(process.env.NAS_ROOTS), join(root, "server/data"));
+const nas = new Nas(store.db, c, parseRoots(process.env.NAS_ROOTS), projPaths.dataDir);
 nas.onIndexed = (docId, name, text, savedAt) => {
   for (const f of findTodos(text, savedAt)) store.addSuggestion({ itemId: "nas:" + docId, itemTitle: name, ...f });
 };
@@ -57,8 +61,6 @@ if (nas.configured()) {
   setInterval(tick, Number(process.env.NAS_SCAN_MINUTES || 10) * 60_000);
 }
 backfill(c, store, (id) => nas.chunkMap([id]).size > 0).then((n) => n && console.log(`자료에서 할 일 후보 ${n}개 찾음`), (e) => console.error("backfill", e.message));
-// project Markdown + MCP read log (shared with the stdio MCP server through server/data)
-const projPaths = dataPaths({ ...process.env, REFIND_DATA_DIR: process.env.REFIND_DATA_DIR || join(root, "server/data") });
 const docIndex = new DocIndex(projPaths.projectsFile, { dataDir: projPaths.dataDir });
 const mcpLog = new AccessLog(projPaths.logFile);
 // notes written in ReFind (own file; the only thing the notes API writes)

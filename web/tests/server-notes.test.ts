@@ -189,7 +189,8 @@ describe("ReFind server with notes", () => {
 
   it("writes only to its temporary data folder and never prints note text", () => {
     expect(existsSync(join(dataDir, "notes.db"))).toBe(true);
-    expect(existsSync(join(cwd, "server", "data", "refind.db"))).toBe(true); // the existing store, in the temporary app folder
+    expect(existsSync(join(dataDir, "refind.db"))).toBe(true); // the store and NAS index follow REFIND_DATA_DIR too
+    expect(existsSync(join(cwd, "server", "data", "refind.db"))).toBe(false);
     expect(output).not.toContain(BODY_MARK);
     expect(output).not.toContain(QUOTE);
   });
