@@ -1,5 +1,8 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import CitedIn from "./CitedIn.tsx";
+import PdfReader from "./PdfReader.tsx";
+import { findPdfSelection } from "../../shared/pdfQuote.ts";
+import { hitAt } from "../../shared/locate.ts";
 import AiSummaryBox from "./AiSummary.tsx";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -355,13 +358,22 @@ export default function Detail({
       {d.where.state === "ok" && (
         <>
           {d.kind === "image" && d.original && <img src={d.original} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />}
-          {d.kind === "pdf" && d.original && <iframe key={openHref} title={d.title} src={openHref!} className="h-full w-full rounded bg-white shadow-sm ring-1 ring-black/10" />}
-          {d.kind === "link" &&
-            (d.thumb ? (
-              <img src={d.thumb} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />
-            ) : (
-              <p className="text-sm text-muted-foreground">페이지 화면이 아직 없어요</p>
-            ))}
+          {d.kind === "pdf" && d.original && <PdfReader url={d.original} page={page} onPick={pickPdf} />}
+          {d.kind === "link" && (d.text ? (
+            // reading mode first: the saved article text, with the page picture as a small header
+            <div ref={textRef} className="scroll-thin relative h-full w-full overflow-auto px-5 py-6 sm:px-9">
+              <article className="rf-web-reader">
+                {d.thumb && <img src={d.thumb} alt="" className="rf-web-shot" />}
+                {d.site && <p className="rf-web-site">{d.site}</p>}
+                <h1>{d.title}</h1>
+                <div className="rf-resource-document whitespace-pre-wrap break-words"><Segs segs={segs} /></div>
+              </article>
+            </div>
+          ) : d.thumb ? (
+            <img src={d.thumb} alt={d.title} className="max-h-full max-w-full rounded object-contain shadow-lg ring-1 ring-black/10" />
+          ) : (
+            <p className="text-sm text-muted-foreground">{d.processing ? "페이지를 읽는 중이에요" : "저장된 본문이 없어요. ‘웹에서 열기’로 원래 페이지를 보세요."}</p>
+          ))}
           {d.kind === "file" && <p className="text-sm text-muted-foreground">이 형식은 아직 미리 볼 수 없어요. ‘원본 열기’로 열어 보세요.</p>}
           {d.kind === "text" && (editable && typeof raw?.text === "string" ?
             <ResourceTextEditor id={id} source={{text: raw.text, revision: raw.revision}} isMarkdown={format === "markdown"} plain={plain} target={editorTarget} onSelection={setEditorSelection}
@@ -441,7 +453,7 @@ export default function Detail({
       {!passive && onOpenRelated && <DuplicateReview id={d.id} onOpen={onOpenRelated}/>}
       {!passive && <SourceWatch id={d.id} web={d.where.type==="web"}/>}
       {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
-      {d.kind !== "text" && (
+      {d.kind !== "text" && !(d.kind === "link" && d.text) && (
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted-foreground">{d.textSource ? SOURCE_LABEL[d.textSource] : "읽어낸 글자"}</div>
           {d.text ? (
@@ -475,6 +487,16 @@ export default function Detail({
     const quote = range ? raw.text?.slice(range.start,end) || null : null;
     if (!quote && !(d.original && (d.kind==="pdf"||d.kind==="image"))) {toast("본문에서 근거로 저장할 문장을 먼저 선택해 주세요.");return;}
     onEvidenceBoard({itemId:d.id,start:range?.start??0,end,quote,revision:raw.revision,page});
+  }
+
+  // a passage chosen on the PDF page becomes the "고른 원문" (with its quote buttons), at its exact place in the text
+  function pickPdf(selected: string, onPage: number) {
+    if (!raw?.text) { toast("이 PDF의 글자를 아직 읽지 못해서 인용할 수 없어요."); return; }
+    const r = findPdfSelection(raw.text, selected, onPage);
+    if (!r) { toast("고른 글을 원문에서 한 곳으로 찾지 못했어요. 조금 더 길게 골라 보세요."); return; }
+    const h = hitAt(raw.text, r.start, r.end);
+    setStale(false);
+    setActive({ start: r.start, end: r.end, quote: raw.text.slice(r.start, r.end), line: h.line, page: r.page });
   }
 
   const hasPlace = !!(notice || stale || active || passage || needsOcr || (d?.kind === "pdf" && page !== null));
@@ -528,7 +550,7 @@ export default function Detail({
       )}
       {d && split && (
         <div className="flex min-h-0 flex-1">
-          <div className={`relative flex min-w-0 flex-1 items-center justify-center ${d.kind === "text" ? "bg-background" : "bg-page p-6 xl:p-8"}`}>{viewer}</div>
+          <div className={`relative flex min-w-0 flex-1 items-center justify-center ${(d.kind === "text" || (d.kind === "link" && !!d.text)) ? "bg-background" : "bg-page p-6 xl:p-8"}`}>{viewer}</div>
           <aside className="scroll-thin w-[380px] shrink-0 overflow-auto border-l border-border">
             <div className="space-y-6 p-5">
               <div>
@@ -546,7 +568,7 @@ export default function Detail({
       {d && !split && (
         <>
           {hasPlace && <div className="scroll-thin max-h-[38%] shrink-0 space-y-2 overflow-auto border-b border-border bg-background px-3 py-2.5" data-place-bar>{place_(true)}</div>}
-          <div className={`relative flex min-h-0 flex-1 items-center justify-center ${d.kind === "text" ? "bg-background" : d.kind === "pdf" ? "bg-page p-1.5 sm:p-3" : "bg-page p-4"}`}>{viewer}</div>
+          <div className={`relative flex min-h-0 flex-1 items-center justify-center ${(d.kind === "text" || (d.kind === "link" && !!d.text)) ? "bg-background" : d.kind === "pdf" ? "bg-page p-1.5 sm:p-3" : "bg-page p-4"}`}>{viewer}</div>
           <details onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="shrink-0 border-t border-border bg-background">
             <summary className="cursor-pointer px-4 py-2.5 text-sm text-muted-foreground">
               자료 정보와 도구
