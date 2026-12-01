@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, CalendarDays, Orbit, RotateCcw, Search, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Orbit, RotateCcw, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MapLink, MapNode } from "../../shared/types.ts";
 import { api, notesApi } from "../api.ts";
 import { kindName, mapConnections, strength } from "./mapShared.ts";
 import { useMap } from "./useMap.ts";
-import TemporalScene, { type TimeLayer } from "./TemporalScene.tsx";
+import { useDark } from "./ui.tsx";
+import TemporalScene, { LAYER_SLOTS, type TimeLayer } from "./TemporalScene.tsx";
 import "./floatingMap.css";
 
 type Match = { excerpt: string; page: number | null; line: number | null };
@@ -20,10 +21,12 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   onOpenItem: (id: string, hint?: OpenHint) => void; onOpenNote: (id: string, line?: number | null) => void;
 }) {
   const { map, error, retry } = useMap();
+  const dark = useDark();
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ query: string; matches: Map<string, Match> } | null>(null);
   const [period, setPeriod] = useState(0);
+  const [page, setPage] = useState(0);
   const [reset, setReset] = useState(0);
   const [trail, setTrail] = useState<{ period: number; id: string | null }[]>([]);
   const { layers, byId, locations, links } = useMemo(() => {
@@ -86,12 +89,14 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     if (selected?.id === id) return;
     remember();
     setPeriod(locations.get(id) ?? active);
+    setPage(0);
     onSelect(id);
   };
   const move = (i: number) => {
     if (i === active && !selected) return;
     remember();
     setPeriod(Math.min(Math.max(i, 0), layers.length - 1));
+    setPage(0);
     onSelect(null);
   };
   const back = () => {
@@ -99,8 +104,11 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     if (!last) return;
     setTrail((previous) => previous.slice(0, -1));
     setPeriod(last.period);
+    setPage(0);
     onSelect(last.id);
   };
+  const pageCount = Math.max(1, Math.ceil((activeLayer?.nodes.length ?? 0) / LAYER_SLOTS));
+  const safePage = Math.min(page, pageCount - 1);
   const hit = selected && matches?.get(selected.id);
   const open = (node: MapNode) => {
     if (node.kind === "note") return onOpenNote(node.id.slice(5), hit?.line);
@@ -117,7 +125,7 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     {error ? <p role="alert">자료 지도를 불러오지 못했어요. <button onClick={retry}>다시 시도</button></p>
       : !map ? <p role="status">자료 지도를 불러오는 중…</p>
       : !layers.length ? <p>지도에 표시할 자료가 아직 없어요.</p>
-      : <div className="rf-float-content rf-time-content">
+      : <div className="rf-float-content rf-time-content" data-has-selection={selected ? "" : undefined}>
         <nav className="rf-time-sidebar" aria-label="검색과 시기 이동">
           <form className="rf-float-search" role="search" onSubmit={(event) => { event.preventDefault(); setQuery(input.trim()); }}>
             <Search size={16} aria-hidden />
@@ -145,39 +153,48 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
           </div>
         </nav>
         <div className="rf-float-stage rf-time-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
-          <TemporalScene layers={layers} active={active} selected={selected?.id ?? null} matching={matching} ties={edges} reset={reset} onPick={select}
+          <TemporalScene layers={layers} active={active} page={safePage} selected={selected?.id ?? null} matching={matching} ties={edges} reset={reset} dark={dark} onPick={select}
             onMove={(delta) => { if (active + delta >= 0 && active + delta < layers.length) move(active + delta); }} />
           <div className="rf-time-stage-title">
-            <small>{active + 1} / {layers.length}</small>
+            <small>{active + 1} / {layers.length}{pageCount > 1 ? ` · 묶음 ${safePage + 1}/${pageCount}` : ""}</small>
             <h2>{query ? `“${query}”의 자료` : activeLayer.label}</h2>
           </div>
           <div className="rf-graph-tools">
+            {pageCount > 1 && <>
+              <button type="button" aria-label="이전 묶음" title="이 시기 이전 자료" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><ChevronLeft size={16} /></button>
+              <button type="button" aria-label="다음 묶음" title="이 시기 다음 자료" disabled={safePage + 1 >= pageCount} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}><ChevronRight size={16} /></button>
+            </>}
             <button type="button" aria-label="시점 초기화" title="시점 초기화" onClick={() => setReset((n) => n + 1)}><RotateCcw size={16} /></button>
             <button type="button" aria-label="최근 시기로" title="최근 시기로" disabled={active === 0} onClick={() => move(active - 1)}><ArrowUp size={16} /></button>
             <button type="button" aria-label="이전 시기로" title="이전 시기로" disabled={active + 1 === layers.length} onClick={() => move(active + 1)}><ArrowDown size={16} /></button>
           </div>
           <div className="rf-graph-guide">드래그로 회전 · 휠로 시기 이동</div>
+          {!selected && <aside className="rf-graph-inspector rf-graph-inspector-idle" aria-label="중심 자료 미리보기">
+            <h2>자료를 골라 보세요</h2>
+            <p className="rf-graph-place">선택하면 본문 미리보기와 연결된 자료가 표시됩니다.</p>
+          </aside>}
         </div>
-        <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
-          {trail.length > 0 && <button type="button" className="rf-graph-back" onClick={back}><ArrowLeft size={15} /> 이전 자료</button>}
-          {selected ? <>
-            <div className="rf-graph-inspector-top">
-              <small>{kindName(selected.kind)} · {monthTitle(monthOf(selected.date))}</small>
-              <h2>{selected.title}</h2>
-              <p className="rf-graph-place">{selected.where.detail || selected.where.label}{hit?.page ? ` · ${hit.page}쪽` : hit?.line ? ` · ${hit.line}줄` : ""}</p>
-              {(hit?.excerpt || selected.preview) && <blockquote>{hit?.excerpt || selected.preview}</blockquote>}
-              <button type="button" className="rf-float-open" onClick={() => open(selected)}>{selected.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} /></button>
-            </div>
-            <div className="rf-graph-filters">
-              <h3>{details.length ? `연결된 자료 ${details.length}개` : "연결된 자료 없음"}</h3>
-              <ul className="rf-time-related" aria-label="연결된 자료">{details.map(({ node, link }) => <li key={node.id}>
-                <button type="button" aria-label={`${node.title} 중심으로 보기`} onClick={() => select(node.id)}>
-                  <strong>{node.title}</strong><small>{monthTitle(monthOf(node.date))} · {tieTitle(link, selected.id)}</small>
-                </button>
-              </li>)}</ul>
-            </div>
-          </> : <div className="rf-graph-inspector-top"><h2>자료를 골라 보세요</h2><p className="rf-graph-place">선택하면 본문 미리보기와 연결된 자료가 표시됩니다.</p></div>}
-        </aside>
+        {selected && <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
+          <div className="rf-graph-inspector-head">
+            {trail.length > 0 ? <button type="button" className="rf-graph-back" onClick={back}><ArrowLeft size={15} /> 이전 자료</button> : <span />}
+            <button type="button" className="rf-graph-close" aria-label="미리보기 닫기" title="미리보기 닫기" onClick={() => onSelect(null)}><X size={15} /></button>
+          </div>
+          <div className="rf-graph-inspector-top">
+            <small>{kindName(selected.kind)} · {monthTitle(monthOf(selected.date))}</small>
+            <h2>{selected.title}</h2>
+            <p className="rf-graph-place">{selected.where.detail || selected.where.label}{hit?.page ? ` · ${hit.page}쪽` : hit?.line ? ` · ${hit.line}줄` : ""}</p>
+            {(hit?.excerpt || selected.preview) && <blockquote>{hit?.excerpt || selected.preview}</blockquote>}
+            <button type="button" className="rf-float-open" onClick={() => open(selected)}>{selected.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} /></button>
+          </div>
+          <div className="rf-graph-filters">
+            <h3>{details.length ? `연결된 자료 ${details.length}개` : "연결된 자료 없음"}</h3>
+            <ul className="rf-time-related" aria-label="연결된 자료">{details.map(({ node, link }) => <li key={node.id}>
+              <button type="button" aria-label={`${node.title} 중심으로 보기`} onClick={() => select(node.id)}>
+                <strong>{node.title}</strong><small>{monthTitle(monthOf(node.date))} · {tieTitle(link, selected.id)}</small>
+              </button>
+            </li>)}</ul>
+          </div>
+        </aside>}
       </div>}
   </section>;
 }

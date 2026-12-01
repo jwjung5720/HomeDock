@@ -5,11 +5,17 @@ import type { MapNode, MapLink } from "../../shared/types.ts";
 
 export type TimeLayer = { key: string; label: string; nodes: MapNode[] };
 const GAP = 11;
-const columns = [[-3.6,1.6],[0,-.8],[3.6,1.05],[-3.35,-1.25],[.1,1.8],[3.3,-1.4]];
+export const LAYER_SLOTS = 12;
+const columns = [
+  [-3.8, 1.75, 0], [0, 1.9, 0], [3.8, 1.65, 0],
+  [-3.5, -1.15, 0.3], [0.1, -0.95, 0.3], [3.5, -1.25, 0.3],
+  [-5.1, 0.35, -2.1], [-1.85, 0.45, -2.2], [1.9, 0.35, -2.2], [5.1, 0.25, -2.1],
+  [-1.95, -2.05, -2.4], [2.0, -2.05, -2.4],
+] as const;
 
-export default function TemporalScene({ layers, active, selected, matching, ties, reset, onPick, onMove }: {
-  layers: TimeLayer[]; active: number; selected: string | null; matching: Set<string> | null; ties: MapLink[];
-  reset: number; onPick: (id: string) => void; onMove: (delta: number) => void;
+export default function TemporalScene({ layers, active, page, selected, matching, ties, reset, dark, onPick, onMove }: {
+  layers: TimeLayer[]; active: number; page: number; selected: string | null; matching: Set<string> | null; ties: MapLink[];
+  reset: number; dark: boolean; onPick: (id: string) => void; onMove: (delta: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ onPick, onMove });
@@ -17,7 +23,7 @@ export default function TemporalScene({ layers, active, selected, matching, ties
   const labels = useRef(new Map<string, HTMLButtonElement>());
   const [unavailable, setUnavailable] = useState(false);
   const api = useRef<{
-    load: (groups: TimeLayer[], index: number, id: string | null, hits: Set<string> | null, edges: MapLink[]) => void;
+    load: (groups: TimeLayer[], index: number, pageIndex: number, id: string | null, hits: Set<string> | null, edges: MapLink[], isDark: boolean) => void;
     focus: (index: number, id: string | null) => void;
   } | null>(null);
 
@@ -26,17 +32,18 @@ export default function TemporalScene({ layers, active, selected, matching, ties
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" }); }
     catch { setUnavailable(true); return; }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     const canvas = renderer.domElement;
     canvas.setAttribute("aria-label", "회전 가능한 3D 지도");
     el.prepend(canvas);
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x101b25, 20, 67);
-    scene.add(new THREE.HemisphereLight(0xe5fff4, 0x213a51, 2.5));
-    const light = new THREE.DirectionalLight(0xe2eeff, 2.2);
-    light.position.set(-4, 7, 11);
+    scene.fog = new THREE.Fog(0x181715, 22, 70);
+    const hemi = new THREE.HemisphereLight(0xfffbf2, 0x3a3630, 2.2);
+    scene.add(hemi);
+    const light = new THREE.DirectionalLight(0xfffaf0, 2.0);
+    light.position.set(-4, 8, 12);
     scene.add(light);
-    const camera = new THREE.PerspectiveCamera(48, 1, .1, 135);
+    const camera = new THREE.PerspectiveCamera(46, 1, .1, 135);
     const controls = new OrbitControls(camera, canvas);
     controls.enableZoom = false;
     controls.enablePan = false;
@@ -48,7 +55,7 @@ export default function TemporalScene({ layers, active, selected, matching, ties
 
     const objects = new THREE.Group();
     scene.add(objects);
-    const ceiling = 4.25, floor = -3.6, wall = 6.55;
+    const ceiling = 4.35, floor = -3.65, wall = 6.75;
     const books = new Map<string, THREE.Mesh>();
     const projected = new THREE.Vector3();
     const ray = new THREE.Raycaster();
@@ -74,6 +81,13 @@ export default function TemporalScene({ layers, active, selected, matching, ties
       const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(coords, 3));
       return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, opacity, transparent: true }));
     };
+    const arcLine = (a: THREE.Vector3, b: THREE.Vector3, color: number, opacity: number) => {
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      mid.y += Math.max(1.35, a.distanceTo(b) * 0.22);
+      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+      const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, opacity, transparent: true }));
+    };
     const draw = () => {
       renderer.render(scene, camera);
       for (const [id, label] of labels.current) {
@@ -88,8 +102,8 @@ export default function TemporalScene({ layers, active, selected, matching, ties
         label.style.visibility = shown ? "visible" : "hidden";
         if (shown) {
           const left = Math.max(4, Math.min(w - label.offsetWidth - 4, x - label.offsetWidth / 2));
-          label.style.transform = `translate(${left}px,${y}px)`;
-          label.style.zIndex = id === chosen ? "30" : "1";
+          label.style.transform = `translate(${Math.round(left)}px,${Math.round(y)}px)`;
+          label.style.zIndex = id === chosen ? "30" : String(Math.max(1, Math.round((1 - projected.z) * 20)));
         }
       }
     };
@@ -98,8 +112,8 @@ export default function TemporalScene({ layers, active, selected, matching, ties
       layer = index;
       chosen = id;
       const point = id ? books.get(id)?.position : null;
-      worldTarget.set(point?.x ?? 0, point?.y ?? .35, point?.z ?? -index * GAP);
-      eye.copy(worldTarget).add(new THREE.Vector3(point ? .65 : 0, point ? 1 : .8, 12.7 * Math.max(1, .96 / camera.aspect)));
+      worldTarget.set(point?.x ?? 0, point?.y ?? .25, point?.z ?? -index * GAP);
+      eye.copy(worldTarget).add(new THREE.Vector3(point ? .55 : 0, point ? .95 : .75, 13.2 * Math.max(1, .96 / camera.aspect)));
       cancel();
       if (reduce.matches || document.hidden) {
         camera.position.copy(eye); controls.target.copy(worldTarget); controls.update(); draw(); return;
@@ -107,7 +121,7 @@ export default function TemporalScene({ layers, active, selected, matching, ties
       const from = camera.position.clone(), lookFrom = controls.target.clone();
       const start = performance.now();
       const animate = (now: number) => {
-        const p = Math.min(1, (now - start) / 520);
+        const p = Math.min(1, (now - start) / 480);
         const e = 1 - (1 - p) ** 3;
         camera.position.lerpVectors(from, eye, e);
         controls.target.lerpVectors(lookFrom, worldTarget, e);
@@ -117,43 +131,62 @@ export default function TemporalScene({ layers, active, selected, matching, ties
       };
       frame = requestAnimationFrame(animate);
     };
-    const load = (groups: TimeLayer[], index: number, id: string | null, hits: Set<string> | null, edges: MapLink[]) => {
+    const load = (groups: TimeLayer[], index: number, pageIndex: number, id: string | null, hits: Set<string> | null, edges: MapLink[], isDark: boolean) => {
       clear();
+      // Harmonize WebGL fog, corridor, and warm paper/ink slab palette with the rest of ReFind
+      scene.fog = new THREE.Fog(isDark ? 0x181715 : 0xf2f0ea, 22, 70);
+      hemi.color.setHex(isDark ? 0xfffaf0 : 0xffffff);
+      hemi.groundColor.setHex(isDark ? 0x38342e : 0xd8d3c8);
+      hemi.intensity = isDark ? 2.1 : 2.5;
+      light.intensity = isDark ? 1.9 : 1.7;
+      const frameColor = isDark ? 0x706a60 : 0xb4aea2;
+      const strokeColor = isDark ? 0x2a2722 : 0x575249;
+      const mutedColor = isDark ? 0x35322d : 0xdcd8ce;
+      const mutedStroke = isDark ? 0x524e47 : 0xb2aca0;
+      const selectedColor = isDark ? 0xe5be68 : 0xf2cf72;
+
       visible = new Set();
       const connected = new Set(edges.flatMap((edge) => [edge.a, edge.b]));
       groups.forEach((group, i) => {
         if (Math.abs(index - i) > 3) return;
         const z = -i * GAP;
-        const alpha = i === index ? .77 : .31;
+        const alpha = i === index ? (isDark ? .52 : .62) : (isDark ? .20 : .26);
         const frame = [-wall,floor,z,wall,floor,z,wall,floor,z,wall,ceiling,z,wall,ceiling,z,-wall,ceiling,z,-wall,ceiling,z,-wall,floor,z];
         for (const x of [-wall, -3.3, 0, 3.3, wall]) frame.push(x, floor, z + GAP / 2, x, floor, z - GAP / 2);
         for (const x of [-wall, wall]) frame.push(x, ceiling, z + GAP / 2, x, ceiling, z - GAP / 2);
-        objects.add(line(frame, 0x79bcb8, alpha));
-        // Keep the period being viewed clear of documents behind the camera's destination.
+        objects.add(line(frame, frameColor, alpha));
         if (i < index) return;
-        const included = [...group.nodes].sort((a,b) => Number(b.id === id) - Number(a.id === id)
-          || Number(connected.has(b.id) || hits?.has(b.id)) - Number(connected.has(a.id) || hits?.has(a.id))).slice(0, columns.length);
+        const sorted = [...group.nodes].sort((a,b) => Number(b.id === id) - Number(a.id === id)
+          || Number(connected.has(b.id) || hits?.has(b.id)) - Number(connected.has(a.id) || hits?.has(a.id)));
+        const offset = i === index ? pageIndex * LAYER_SLOTS : 0;
+        const included = sorted.slice(offset, offset + LAYER_SLOTS);
         included.forEach((node, j) => {
-          const [x, y] = columns[j];
+          const [x, y, dz] = columns[j];
           const lit = node.id === id || connected.has(node.id) || hits?.has(node.id);
           const muted = !!hits && !lit;
-          const tone = node.id === id ? 0xf4cd87 : node.kind === "note" ? 0x73c9b2 : node.kind === "pdf" ? 0x83a3c4 : 0x9e9cc8;
-          const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.34, 2.08, .28),
-            new THREE.MeshStandardMaterial({ color: muted ? 0x31434d : tone, roughness: .62 }));
-          mesh.position.set(x, y, z - (j % 2) * 1.8);
+          const tone = node.id === id ? selectedColor
+            : node.kind === "note" ? (isDark ? 0x6ba68c : 0x89c2a8)
+            : node.kind === "pdf" ? (isDark ? 0xc48b66 : 0xdba784)
+            : (isDark ? 0x9b9589 : 0xc2bcb0);
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.94, .24),
+            new THREE.MeshStandardMaterial({ color: muted ? mutedColor : tone, roughness: .68, metalness: .04 }));
+          mesh.position.set(x, y, z + dz);
           mesh.userData.id = node.id;
           const strokes: number[] = [];
-          for (const [k, end] of [.38,.44,.26].entries()) strokes.push(-.43,.45-k*.24,.146,end,.45-k*.24,.146);
-          mesh.add(line(strokes, muted ? 0x54656e : 0x19414d, .85));
+          for (const [k, end] of [.34,.40,.24].entries()) strokes.push(-.40,.42-k*.23,.126,end,.42-k*.23,.126);
+          mesh.add(line(strokes, muted ? mutedStroke : strokeColor, .75));
           objects.add(mesh); books.set(node.id, mesh);
           if (i === index || lit) visible.add(node.id);
         });
       });
       for (const edge of edges) {
         const a = books.get(edge.a), b = books.get(edge.b);
-        if (a && b) objects.add(line([...a.position.toArray(), ...b.position.toArray()], edge.type === "evidence" ? 0x80e0c9 : 0xb5b2f3, .8));
+        if (a && b) {
+          const arcCol = edge.type === "evidence" ? (isDark ? 0x73c9a6 : 0x2b7a58) : (isDark ? 0xd4b678 : 0x9c7b38);
+          objects.add(arcLine(a.position, b.position, arcCol, .88));
+        }
       }
-      const next = `${index}:${id ?? ""}`;
+      const next = `${index}:${pageIndex}:${id ?? ""}`;
       if (next !== fingerprint) { fingerprint = next; focus(index, id); }
       else draw();
     };
@@ -193,7 +226,7 @@ export default function TemporalScene({ layers, active, selected, matching, ties
     resize();
     return () => { cancel(); ro.disconnect(); controls.dispose(); clear(); renderer.dispose(); canvas.remove(); api.current = null; };
   }, []);
-  useEffect(() => { api.current?.load(layers, active, selected, matching, ties); }, [layers, active, selected, matching, ties]);
+  useEffect(() => { api.current?.load(layers, active, page, selected, matching, ties, dark); }, [layers, active, page, selected, matching, ties, dark]);
   useEffect(() => { if (reset) api.current?.focus(active, selected); }, [reset]); // Reset is an explicit command, independent of selection.
   const overlay = layers.flatMap((group, i) => Math.abs(i - active) <= 3 ? group.nodes : []);
   return <div ref={host} className="rf-graph-viewport rf-time-viewport" data-unavailable={unavailable || undefined}>
