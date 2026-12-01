@@ -80,7 +80,7 @@ const emptyTrash = () => { try { const n = noteStore.purgeTrash(); if (n) consol
 emptyTrash();
 setInterval(emptyTrash, 6 * 3_600_000).unref();
 const projects = projectRoutes(docIndex, mcpLog, noteStore);
-// notes can be saved as files into "<NAS root>/ReFind 메모/" — the only place ReFind writes on the NAS
+// Exported notes are saved separately from files explicitly uploaded in the NAS browser.
 const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -806,7 +806,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (p === "/api/jobs") return send(res, 200, jobs.list());
 
-  // ---- NAS (read-only, in place)
+  // ---- NAS (existing originals are read in place; upload creates new files only)
+  if (p === "/api/nas/upload" && req.method === "POST") {
+    if (typeof req.headers["x-file-name"] !== "string") throw new UserError("업로드할 파일이 필요해요");
+    let name: string;
+    try { name = decodeURIComponent(req.headers["x-file-name"]); }
+    catch { throw new UserError("파일 이름을 읽을 수 없어요"); }
+    const bytes = await body(req, MAX_BYTES);
+    await nas.upload(u.searchParams.get("root") || "", u.searchParams.get("dir") || "", name, bytes);
+    nas.scanAfterUpload();
+    libraryCache = null;
+    return send(res, 201, { ok: true });
+  }
   if (p === "/api/nas/search" && req.method === "GET") {
     const query = (u.searchParams.get("q") ?? "").trim().slice(0, 300);
     const results = query ? nas.searchLocal(query, 101) : [];
@@ -829,7 +840,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (p === "/api/folders") {
     const r = u.searchParams.get("root") || "";
     if (!nas.status().roots.some((x) => x.name === r)) return send(res, 404, { error: "없는 폴더" });
-    return send(res, 200, { ...nas.folder(r, u.searchParams.get("dir") || ""), tree: nas.tree(r) });
+    return send(res, 200, await nas.browse(r, u.searchParams.get("dir") || ""));
   }
   m = p.match(/^\/api\/nas\/(file|thumb)\/([\w-]+)$/);
   if (m && req.method === "GET") {

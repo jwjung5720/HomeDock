@@ -1,0 +1,76 @@
+// A real browser and a disposable NAS verify the two different drop destinations.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright-core";
+
+const work = await mkdtemp(join(tmpdir(), "refind-drag-"));
+const share = join(work, "nas");
+const port = process.env.TEST_PORT || "15229";
+const url = "http://127.0.0.1:" + port;
+const file = { name: "강의 자료.md", mimeType: "text/markdown", buffer: Buffer.from("# 새 강의 자료") };
+let browser;
+let server;
+try {
+  await mkdir(join(share, "빈 폴더"), { recursive: true });
+  await symlink(resolve("dist"), join(work, "dist"));
+  if (await fetch(url).then(() => true, () => false)) throw new Error("테스트 포트가 사용 중입니다");
+  server = spawn(process.execPath, [resolve("build/server/index.js")], {
+    cwd: work,
+    env: { ...process.env, NODE_ENV: "production", HOST: "127.0.0.1", PORT: port,
+      NAS_ROOTS: "테스트NAS=" + share, REFIND_DATA_DIR: join(work, "data"),
+      KARAKEEP_API_KEY: "test", KARAKEEP_URL: "http://127.0.0.1:9" },
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 60; i++) {
+    const status = await fetch(url + "/api/nas/status").then(r => r.json(), () => null);
+    if (status?.roots[0]?.online) break;
+    if (i === 59 || server.exitCode !== null) throw new Error("테스트 NAS가 준비되지 않았습니다");
+    await delay(100);
+  }
+  const created = await fetch(url + "/api/notes", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "폴더로 옮길 메모", body: "본문은 유지합니다." }) });
+  assert.equal(created.status, 201);
+  const note = await created.json();
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(8000);
+  await page.goto(url);
+  const side = page.getByRole("complementary", { name: "사이드바" });
+  await side.getByRole("button", { name: "메모 폴더 만들기" }).click();
+  const folderName = side.getByRole("textbox", { name: "폴더 이름" });
+  await folderName.fill("회의 노트");
+  await folderName.press("Enter");
+  const folder = side.locator(".rf-note-folder").filter({ hasText: "회의 노트" });
+  const row = side.getByRole("button", { name: "폴더로 옮길 메모", exact: true });
+  await row.dragTo(folder.getByRole("button", { name: /^회의 노트/ }).first());
+  await folder.getByRole("button", { name: "폴더로 옮길 메모", exact: true }).waitFor();
+  const moved = await fetch(url + "/api/notes/" + note.id).then(r => r.json());
+  assert.ok(moved.folderId);
+  assert.equal(moved.body, note.body);
+  await page.reload();
+  await folder.getByRole("button", { name: /^회의 노트/ }).first().click();
+  await folder.getByRole("button", { name: "폴더로 옮길 메모", exact: true }).waitFor();
+  console.log("PASS: create note folder, drag note, reload and confirm membership");
+
+  await side.getByRole("button", { name: /^NAS/ }).click();
+  const nas = page.getByLabel("NAS 파일 탐색기");
+  await nas.getByRole("button", { name: /^빈 폴더/ }).first().click();
+  const drop = nas.locator(".folder-main");
+  await drop.drop({ files: file });
+  await nas.getByRole("status").filter({ hasText: "1개 저장했어요" }).waitFor();
+  await nas.getByRole("button", { name: /^강의 자료\.md/ }).waitFor();
+  assert.deepEqual(await readFile(join(share, "빈 폴더", file.name)), file.buffer);
+  await drop.drop({ files: { ...file, buffer: Buffer.from("덮어쓰면 안 됩니다") } });
+  await nas.getByRole("alert").filter({ hasText: "같은 이름의 파일이 이미 있어요" }).waitFor();
+  assert.deepEqual(await readFile(join(share, "빈 폴더", file.name)), file.buffer);
+  console.log("PASS: drop in empty nested NAS folder, list saved file, prevent same-name overwrite");
+} finally {
+  await browser?.close();
+  if (server && server.exitCode === null) { const exited = once(server, "exit"); server.kill(); await exited; }
+  await rm(work, { recursive: true, force: true });
+}

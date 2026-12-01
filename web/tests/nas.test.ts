@@ -270,3 +270,28 @@ describe("page of a match in a long, chunked PDF", () => {
     expect(nas.item("d1", "해파리무늬", chunk, 19)!.passage!.page).toBe(35);
   });
 });
+
+describe("NAS file upload", () => {
+  it("saves a new file in the chosen folder, shows it after indexing, and preserves an existing file", async () => {
+    const { nas, share } = setup();
+    const bytes = Buffer.from("새 파일의 본문");
+    await nas.upload("학교NAS", "학교/3주차", "실습.md", bytes);
+    expect(readFileSync(join(share, "학교/3주차/실습.md"))).toEqual(bytes);
+    await expect(nas.upload("학교NAS", "학교/3주차", "실습.md", Buffer.from("덮어쓰기"))).rejects.toMatchObject({ status: 409 });
+    expect(readFileSync(join(share, "학교/3주차/실습.md"))).toEqual(bytes);
+    await nas.scanAll();
+    expect(nas.folder("학교NAS", "학교/3주차").files.map((file) => file.name)).toContain("실습.md");
+  });
+
+  it("rejects unsafe paths and linked folders, and resolves decomposed Hangul on disk", async () => {
+    const { nas, dir, share } = setup();
+    const { symlink } = await import("node:fs/promises");
+    await symlink(dir, join(share, "링크"));
+    await expect(nas.upload("학교NAS", "링크", "a.txt", Buffer.alloc(0))).rejects.toMatchObject({ status: 404 });
+    await expect(nas.upload("학교NAS", "../share", "a.txt", Buffer.alloc(0))).rejects.toMatchObject({ status: 400 });
+    await expect(nas.upload("학교NAS", "", "다른폴더\\a.txt", Buffer.alloc(0))).rejects.toMatchObject({ status: 400 });
+    mkdirSync(join(share, "한글".normalize("NFD")));
+    await nas.upload("학교NAS", "한글", "자료.txt", Buffer.from("ok"));
+    expect(readFileSync(join(share, "한글".normalize("NFD"), "자료.txt"), "utf8")).toBe("ok");
+  });
+});

@@ -4,7 +4,7 @@ import NoteGraph from "./NoteGraph";
 import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { checkEvidence, findEvidence, relinkEvidence, type EvidenceRef } from "../../shared/evidence.ts";
 import { NOTE_FOLDER_NAME_MAX, noteTitle, type NoteFolder, type NoteContent, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
 import type { ProjectInfo } from "../../shared/projects.ts";
@@ -136,6 +136,7 @@ export const projectColor = (name: string | null) => {
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return ["#7C5CC4", "#D9480F", "#0F8A7E", "#2563EB", "#B45309", "#BE185D", "#4D7C0F"][h % 7];
 };
+const NOTE_DRAG_TYPE = "application/x-refind-note";
 
 export function SidebarNotes({ activeId, onPick, byProject = false, createFolder = 0, onNewInFolder, creatingNote }: {
   activeId:string|null; onPick:(id:string,newTab?:boolean)=>void; byProject?:boolean;
@@ -187,6 +188,30 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
     return () => clearTimeout(t);
   }, [input]);
   const { list, err, reload } = useNoteList(q, null, 500, activeId);
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  const moving = useRef(new Set<string>());
+  const moveByDrop = async (event: DragEvent, folder: NoteFolder) => {
+    if (!event.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropFolder(null);
+    const id = event.dataTransfer.getData(NOTE_DRAG_TYPE);
+    const note = list?.find((entry) => entry.id === id);
+    if (!note || note.folderId === folder.id || moving.current.has(id)) return;
+    moving.current.add(id);
+    setFolderError("");
+    try {
+      await noteFoldersApi.move(id, folder.id);
+      setExpanded((old) => ({ ...old, [folder.id]: true }));
+      reload();
+      dispatchEvent(new Event("refind:notes-changed"));
+      toast(`메모를 ‘${folder.name}’ 폴더로 옮겼어요`);
+    } catch (error) {
+      setFolderError((error as Error).message);
+    } finally {
+      moving.current.delete(id);
+    }
+  };
   const [menu, setMenu] = useState<{ id: string; title: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // picking several memos at once: move them to a project, or to the trash
@@ -267,6 +292,7 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
       </label>
     </li>
   ) : <SideNoteRow key={n.id} n={n} on={n.id === activeId} onPick={() => onPick(n.id)} now={now}
+    canDrag={!!folders.length && !q} onDragFinished={() => setDropFolder(null)}
     twin={!n.title.trim() || (seen.get(n.title.trim().toLowerCase()) ?? 0) > 1}
     renaming={renaming === n.id} onRenamed={() => setRenaming(null)} onRename={() => setRenaming(n.id)}
     onMenu={(title, at) => setMenu({ id: n.id, title, at })} />;
@@ -328,7 +354,19 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
         const members = (list ?? []).filter((n) => n.folderId === folder.id);
         const show = expanded[folder.id] ?? members.some((n) => n.id === activeId);
         return <div className="rf-note-folder" key={folder.id}>
-          <div className="rf-note-folder-head">
+          <div className={`rf-note-folder-head ${dropFolder === folder.id ? "rounded bg-accent ring-1 ring-primary" : ""}`}
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes(NOTE_DRAG_TYPE)) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              setDropFolder(folder.id);
+            }}
+            onDragLeave={(event) => {
+              const next = event.relatedTarget;
+              if (!(next instanceof Node) || !event.currentTarget.contains(next))
+                setDropFolder((old) => old === folder.id ? null : old);
+            }}
+            onDrop={(event) => void moveByDrop(event, folder)}>
             <button type="button" aria-expanded={show} title={folder.name} onClick={() => setExpanded((old) => ({...old,[folder.id]:!show}))}>
               <ChevronRight size={13} aria-hidden/><Folder size={15} aria-hidden/><span>{folder.name}</span><small>{members.length}</small>
             </button>
@@ -396,8 +434,9 @@ function Trash({ refresh, onOpen }: { refresh: number; onOpen: (id: string) => v
   );
 }
 
-function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu, twin, now }: {
+function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu, twin, now, canDrag, onDragFinished }: {
   n: NoteSummary; on: boolean; onPick: () => void; renaming: boolean; onRename: () => void; onRenamed: () => void; twin: boolean; now: number;
+  canDrag: boolean; onDragFinished: () => void;
   onMenu: (title: string, at: { x: number; y: number }) => void;
 }) {
   const live = useLiveTitle(n.id, n.title).trim();
@@ -435,6 +474,10 @@ function SideNoteRow({ n, on, onPick, renaming, onRename, onRenamed, onMenu, twi
   return (
     <li className="group/row relative">
       <button onClick={onPick} aria-current={on ? "page" : undefined} title={title}
+        draggable={canDrag} onDragStart={(event) => {
+          event.dataTransfer.setData(NOTE_DRAG_TYPE, n.id);
+          event.dataTransfer.effectAllowed = "move";
+        }} onDragEnd={onDragFinished}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY); }}
         onKeyDown={(e) => {
           if (e.key === "F2") { e.preventDefault(); onRename(); }

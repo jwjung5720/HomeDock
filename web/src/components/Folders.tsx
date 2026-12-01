@@ -1,4 +1,4 @@
-import { ChevronRight, File, FileText, Folder, FolderOpen, HardDrive, Image as ImageIcon, Lock, NotebookText, RefreshCw, Search } from "lucide-react";
+import { ChevronRight, File, FileText, Folder, FolderOpen, HardDrive, Image as ImageIcon, NotebookText, RefreshCw, Search, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FolderFile, FolderView, Item, NasStatus } from "../../shared/types.ts";
 import { nasApi } from "../api.ts";
@@ -14,10 +14,17 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).t
 export default function Folders({ status, statusError, refreshStatus, loc, setLoc, onOpen }: { status: NasStatus | null; statusError: string; refreshStatus: () => void; loc: { root: string; dir: string } | null; setLoc: (l: { root: string; dir: string }) => void; onOpen: (id: string, match?: { query: string; page: number | null }) => void }) {
   const roots = status?.roots || [];
   const cur = loc && roots.some((r) => r.name === loc.root) ? loc : roots[0] ? { root: roots[0].name, dir: "" } : null;
-  const [view, setView] = useState<(FolderView & { tree: string[] }) | null>(null);
+  const [view, setView] = useState<(FolderView & { tree: string[]; writable?: boolean }) | null>(null);
   const [err, setErr] = useState("");
   const [scanError, setScanError] = useState("");
   const [startingScan, setStartingScan] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState("");
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [uploadRevision, setUploadRevision] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const uploading = useRef(false);
   const [filter, setFilter] = useState("");
   const request = useRef(0);
   const wasScanning = useRef(false);
@@ -47,7 +54,7 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
       (e) => { if (pending === request.current) setErr(e.message); },
     );
   }, [cur?.root, cur?.dir]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setErr(""); load(); }, [load]);
+  useEffect(() => { setErr(""); load(); }, [load, uploadRevision]);
   const scanning = !!status?.working;
   useEffect(() => {
     const finished = wasScanning.current && !scanning;
@@ -91,6 +98,36 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
   const matchesName = (name: string) => name.normalize("NFC").toLowerCase().includes(nameQuery);
   const dirs = folder?.dirs.filter((dir) => matchesName(dir.name)) ?? [];
   const files = folder?.files.filter((file) => matchesName(file.name)) ?? [];
+  const folderLabel = [cur.root, ...crumbs].join(" / ");
+  const canUpload = rs.online && folder?.writable === true && scope === "folder" && !uploadProgress;
+  const uploadFiles = async (selected: File[]) => {
+    if (!canUpload || uploading.current || !selected.length) return;
+    uploading.current = true;
+    setUploadMessage("");
+    setUploadErrors([]);
+    let saved = 0;
+    const failures: string[] = [];
+    try {
+      for (const [index, file] of selected.entries()) {
+        setUploadProgress(`${folderLabel} · ${index + 1}/${selected.length} 올리는 중…`);
+        try {
+          await nasApi.upload(cur.root, cur.dir, file);
+          saved++;
+        } catch (error) {
+          failures.push(`${file.name} · ${(error as Error).message}`);
+        }
+      }
+      if (saved) {
+        setUploadMessage(`${folderLabel}에 ${saved}개 저장했어요. 목록에 새 파일을 반영하는 중이에요.`);
+        refreshStatus();
+        setUploadRevision((revision) => revision + 1);
+      }
+      setUploadErrors(failures);
+    } finally {
+      uploading.current = false;
+      setUploadProgress("");
+    }
+  };
 
   return (
     <div className="folders flex h-full min-h-0" aria-label="NAS 파일 탐색기">
@@ -114,7 +151,34 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
         ))}
       </nav>
 
-      <section className="folder-main flex min-w-0 flex-1 flex-col bg-background">
+      <section className="folder-main relative flex min-w-0 flex-1 flex-col bg-background"
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = canUpload ? "copy" : "none";
+          setDraggingFiles(canUpload);
+        }}
+        onDragLeave={(event) => {
+          const next = event.relatedTarget;
+          if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDraggingFiles(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDraggingFiles(false);
+          if (!canUpload) return;
+          if (Array.from(event.dataTransfer.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+            setUploadMessage("");
+            setUploadErrors(["폴더를 열고 그 안의 파일을 선택해 올려 주세요."]);
+            return;
+          }
+          void uploadFiles(Array.from(event.dataTransfer.files));
+        }}>
+        {draggingFiles && <div className="pointer-events-none absolute inset-2 z-20 grid place-content-center gap-2 rounded-lg border-2 border-dashed border-primary bg-background/95 px-5 text-center">
+          <Upload className="mx-auto h-7 w-7 text-primary" aria-hidden="true" />
+          <p className="font-semibold">이 폴더에 파일 놓기</p>
+          <p className="break-all text-sm text-muted-foreground">{folderLabel}</p>
+        </div>}
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-3 text-sm">
           <nav className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label="경로">
             <button onClick={() => setLoc({ root: cur.root, dir: "" })} className={`shrink-0 truncate rounded px-1.5 py-1 ${crumbs.length ? "text-muted-foreground hover:bg-accent" : "font-medium"}`}>
@@ -129,10 +193,17 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
               </span>
             ))}
           </nav>
-          <span className="hidden shrink-0 items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground sm:inline-flex" title="원본을 옮기거나 고치거나 지우지 않아요">
-            <Lock className="h-3 w-3" />
-            읽기 전용
-          </span>
+          <input type="file" multiple hidden ref={fileInput} onChange={(event) => {
+            const selected = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            void uploadFiles(selected);
+          }} />
+          {folder?.writable === false ?
+            <span className="shrink-0 px-2 text-xs text-muted-foreground">읽기 전용 폴더</span> :
+            <button type="button" className="rf-chip-btn flex shrink-0 items-center gap-1.5" disabled={!canUpload}
+              title="현재 NAS 폴더에 새 파일 추가" onClick={() => fileInput.current?.click()}>
+              <Upload size={14} aria-hidden="true" />파일 넣기
+            </button>}
           <button onClick={() => void scan()} disabled={startingScan || !!status.working} title="지금 다시 읽기" aria-label="지금 다시 읽기" className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent">
             <RefreshCw className={`h-4 w-4 ${startingScan || status.working ? "animate-spin" : ""}`} />
           </button>
@@ -173,6 +244,10 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
         {statusError && <LoadFailed className="m-3" what="NAS 연결 상태를" err={statusError} onRetry={refreshStatus}/>}
         {scanError && <LoadFailed className="m-3" what="NAS 새로고침을" err={scanError} onRetry={() => void scan()}/>}
         {err && <LoadFailed className="m-3" what="폴더를" err={err} onRetry={load}/>}
+        {(uploadProgress || uploadMessage) && <p role="status" className="border-b border-border px-4 py-2 text-xs">{uploadProgress || uploadMessage}</p>}
+        {!!uploadErrors.length && <ul role="alert" className="max-h-28 overflow-auto border-b border-border px-4 py-2 text-xs text-bad">
+          {uploadErrors.map((error, index) => <li key={index}>{error}</li>)}
+        </ul>}
 
         {query && scope === "nas" ? <div className="scroll-thin min-h-0 flex-1 overflow-auto p-4" aria-label="전체 NAS 검색 결과">
           <h2 className="mb-3 text-sm font-semibold">“{query}” · 전체 NAS</h2>

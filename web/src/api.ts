@@ -60,11 +60,15 @@ export const todosApi = {
 };
 
 export const nasApi = {
+  upload: (root: string, dir: string, file: File) =>
+    fetch("/api/nas/upload?" + new URLSearchParams({ root, dir }), {
+      method: "POST", headers: { "x-file-name": encodeURIComponent(file.name) }, body: file,
+    }).then((r) => j<{ ok: true }>(r)),
   search: (q: string, signal?: AbortSignal) => fetch("/api/nas/search?q=" + encodeURIComponent(q), { signal }).then((r) => j<{ items: Item[]; more: boolean }>(r)),
   status: () => fetch("/api/nas/status").then((r) => j<NasStatus>(r)),
   scan: () => send("POST", "/api/nas/scan").then((r) => j<NasStatus>(r)),
   folder: (root: string, dir: string) =>
-    fetch(`/api/folders?root=${encodeURIComponent(root)}&dir=${encodeURIComponent(dir)}`).then((r) => j<FolderView & { tree: string[] }>(r)),
+    fetch(`/api/folders?root=${encodeURIComponent(root)}&dir=${encodeURIComponent(dir)}`).then((r) => j<FolderView & { tree: string[]; writable?: boolean }>(r)),
 };
 
 export const askApi = (q: string, generate = false) => (

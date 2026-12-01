@@ -1,8 +1,8 @@
-// NAS in-place indexing (decided 2026-11-19): originals stay on the NAS and are only read.
+// NAS indexing reads in place. Explicit browser uploads can add new files.
 // ReFind keeps path ↔ document id ↔ Karakeep items; Karakeep only receives extracted text.
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync } from "node:fs";
-import { lstat, opendir, realpath, stat } from "node:fs/promises";
+import { constants, createReadStream, existsSync, mkdirSync } from "node:fs";
+import { access, copyFile, lstat, opendir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanText, findPassage } from "../shared/match.ts";
@@ -63,6 +63,7 @@ export class Nas {
   private roots: Root[];
   private dataDir: string;
   private busy = false;
+  private uploadScanQueued = false;
   private progress = { done: 0, total: 0, current: null as string | null };
   /** called with the document id when a file's text is ready (to look for to-dos) */
   onIndexed: ((docId: string, name: string, text: string, savedAt: Date) => void) | null = null;
@@ -110,6 +111,64 @@ export class Nas {
     } finally {
       this.busy = false;
       this.progress = { done: 0, total: 0, current: null };
+      if (this.uploadScanQueued) {
+        this.uploadScanQueued = false;
+        this.scanAfterUpload();
+      }
+    }
+  }
+
+  scanAfterUpload() {
+    if (this.busy) {
+      this.uploadScanQueued = true;
+      return;
+    }
+    void this.scanAll().catch((error) => console.error("nas upload scan", error));
+  }
+
+  private async resolveDirectory(root: string, dir: string) {
+    const configured = this.rootOf(root);
+    if (!configured) throw new NasError(404, "등록되지 않은 NAS 저장소예요");
+    const parts = dir ? dir.split("/") : [];
+    if (parts.some((part) => !part || part.startsWith(".") || SKIP.has(part) || /[\\\x00]/.test(part)))
+      throw new NasError(400, "올바른 NAS 폴더를 선택해 주세요");
+    const base = await realpath(configured.path).catch(() => {
+      throw new NasError(503, "NAS 연결을 확인해 주세요");
+    });
+    let target = base;
+    for (const part of parts) {
+      const entries = await readdir(target, { withFileTypes: true });
+      const matches = entries.filter((entry) => entry.name.normalize("NFC") === part.normalize("NFC"));
+      if (matches.length !== 1 || !matches[0].isDirectory()) throw new NasError(404, "NAS 폴더를 찾을 수 없어요");
+      target = join(target, matches[0].name);
+    }
+    if (await realpath(target) !== target) throw new NasError(400, "올바른 NAS 폴더를 선택해 주세요");
+    return target;
+  }
+
+  async upload(root: string, dir: string, name: string, bytes: Uint8Array) {
+    const filename = name.normalize("NFC");
+    if (!filename || filename.startsWith(".") || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(filename) || Buffer.byteLength(filename) > 255)
+      throw new NasError(400, "NAS에 저장할 수 없는 파일 이름이에요");
+    const target = await this.resolveDirectory(root, dir).catch((error) => {
+      if (error instanceof NasError) throw error;
+      throw new NasError(503, "NAS 폴더 연결과 쓰기 권한을 확인해 주세요");
+    });
+    const temporary = join(target, ".refind-upload-" + randomUUID());
+    try {
+      const names = await readdir(target);
+      if (names.some((existing) => existing.normalize("NFC") === filename))
+        throw new NasError(409, "같은 이름의 파일이 이미 있어요");
+      await writeFile(temporary, bytes, { flag: "wx" });
+      await copyFile(temporary, join(target, filename), constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (error instanceof NasError) throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") throw new NasError(409, "같은 이름의 파일이 이미 있어요");
+      if (code === "ENOSPC" || code === "EDQUOT") throw new NasError(507, "NAS에 남은 저장 공간이 부족해요");
+      throw new NasError(503, "NAS 폴더 연결과 쓰기 권한을 확인해 주세요");
+    } finally {
+      await rm(temporary, { force: true }).catch(() => {});
     }
   }
 
@@ -358,6 +417,29 @@ export class Nas {
       dirs: [...dirs.entries()].sort((a, b) => a[0].localeCompare(b[0], "ko")).map(([name, count]) => ({ name, path: prefix + name, count })),
       files,
     };
+  }
+
+  async browse(root: string, dir: string) {
+    const folder = this.folder(root, dir);
+    const tree = new Set(this.tree(root));
+    let writable = false;
+    if (folder.online) {
+      const target = await this.resolveDirectory(root, dir).catch(() => null);
+      writable = !!target && await access(target, constants.W_OK | constants.X_OK).then(() => true, () => false);
+      const entries = target ? await readdir(target, { withFileTypes: true }).catch(() => []) : [];
+      const known = new Set(folder.dirs.map(({ name }) => name));
+      for (const entry of entries) {
+        const name = entry.name.normalize("NFC");
+        if (!entry.isDirectory() || name.startsWith(".") || SKIP.has(name) || known.has(name)) continue;
+        const path = dir ? `${dir}/${name}` : name;
+        folder.dirs.push({ name, path, count: 0 });
+        known.add(name);
+        tree.add(path);
+      }
+      if (dir) tree.add(dir);
+      folder.dirs.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    }
+    return { ...folder, writable, tree: [...tree].sort((a, b) => a.localeCompare(b, "ko")) };
   }
 
   tree(root: string): string[] {
