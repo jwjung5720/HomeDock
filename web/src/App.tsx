@@ -11,7 +11,7 @@ import type { BodyEditor } from "./bodyEditor.ts";
 import Notes, { focusNewNote, NoteHits, NoteLinks, NoteReads, showNoteLine } from "./components/Notes.tsx";
 import QuickResults from "./components/QuickResults";
 import HomeHub from "./components/HomeHub";
-import Toaster from "./components/Toast";
+import Toaster, { toast } from "./components/Toast";
 import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import Sidebar, { BottomBar } from "./components/Sidebar";
 import "./workspace.css";
@@ -869,6 +869,13 @@ export default function App() {
     openItem(item.id, { hint: match, fromPalette: fromHome ? input.trim() : null,
       besideDesk: !!(draft && (draft.title || draft.body.trim())) });
   };
+  // a tab (often one restored from the last visit) whose item is gone: close it and land somewhere real
+  const sourceGone=()=>{
+    toast("열려던 자료가 지워졌거나 없어서 그 탭을 닫았어요.");
+    const others=tabs.filter(t=>t.key!==tabKey);
+    if(tabKey&&tabs.some(t=>t.key===tabKey))closeTab(tabKey);else closeDetail();
+    if(!others.length)openHome();
+  };
   const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>{
     setGlobalResults(false);setMode("word");setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
   };
@@ -979,7 +986,7 @@ export default function App() {
           {showRight && noteTab==="source" && !(open && !restoring) ? <div className="rf-right-empty"><p><b>원문이 여기 열려요</b>본문의 인용을 누르거나, <kbd>/</kbd> 의 "자료 인용"이나 <kbd>Ctrl K</kbd> 로 자료를 찾아 열어 보세요.</p>
               <button className="rf-chip-btn" onClick={()=>setSearching(true)}>자료 찾기</button></div> : null}
           <div className={showRight && noteTab!=="source" ? "hidden" : "contents"}>
-          {open && !restoring ? <Detail onIdentify={identify}
+          {open && !restoring ? <Detail onIdentify={identify} onGone={sourceGone}
           key={open}
           id={open}
           docked={fullOriginal || showRight || dockOriginal}

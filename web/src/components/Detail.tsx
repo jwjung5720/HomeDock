@@ -62,7 +62,10 @@ export default function Detail({
   onOpenNote,
   onCopyToNote,
   onOpenEvidence,
+  onGone,
 }: {
+  /** the item no longer exists (deleted, or a stale tab or link): the app closes it instead of showing a dead page */
+  onGone?: () => void;
   id: string;
   docked?: boolean;
   passive?: boolean;
@@ -152,12 +155,12 @@ export default function Detail({
         onIdentify?.(x.id,x.title,x.kind);
         void todosApi.opened(x.id, x.title).catch(() => {}); // open history ("what did I look at before …"); a failed write must not break opening
       },
-      (e) => live && setErr(e.message),
+      (e) => { if (!live) return; if ((e as { status?: number }).status === 404 && onGone) onGone(); else setErr(e.message); },
     );
     return () => {
       live = false;
     };
-  }, [id, q, onIdentify, reloadKey]);
+  }, [id, q, onIdentify, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if(passive)return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();

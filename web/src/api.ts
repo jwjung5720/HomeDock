@@ -6,7 +6,7 @@ import type { AiSummary, DayItem, MapData, MarkChange, Related, SimilarEvidence,
 
 async function j<T>(r: Response): Promise<T> {
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as any).error || `오류 ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error((data as any).error || `오류 ${r.status}`), { status: r.status });
   return data as T;
 }
 
