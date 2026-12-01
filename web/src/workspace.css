@@ -37,7 +37,9 @@
 .desk-quick .desk-quick-ai-text button:hover,.desk-quick .desk-quick-ai-text button:focus-visible{border-color:hsl(var(--primary));color:hsl(var(--primary));background:hsl(var(--background))}
 .desk-quick-ai-src{margin-top:4px}.desk-quick .desk-quick-ai-src button{padding:4px 6px;gap:8px;font-size:13px}.desk-quick .desk-quick-ai-src b{font-weight:500}
 .desk-quick-ai-src i{font-style:normal;display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:999px;border:1px solid var(--desk-edge);font-size:11px;color:var(--desk-muted)}
-.desk-quick-ai-src span{display:flex;gap:8px;align-items:baseline}
+.desk-quick-ai-src .desk-quick-ai-source{display:grid;gap:2px;min-width:0}
+.desk-quick-ai-src .desk-quick-ai-quote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--desk-muted);font-size:12px;line-height:1.5}
+.desk-quick-ai-label{padding:4px 6px;font-size:12px;color:var(--desk-muted)}
 .desk-quick .desk-quick-ai .desk-quick-ai-note{font-size:12px;padding-top:4px}
 .desk-quick .desk-quick-ai-fail{color:hsl(var(--bad))}.desk-quick .desk-quick-ai-fail button{display:inline-flex;width:auto;margin-left:6px;padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-weight:600}
 .desk-quick .desk-quick-fail{color:hsl(var(--bad))}.desk-quick .desk-quick-fail button{display:inline-flex;width:auto;margin-left:6px;padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-weight:600}

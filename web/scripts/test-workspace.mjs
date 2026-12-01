@@ -88,6 +88,19 @@ try{
       await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
       await query.fill(pdfQuery);
       const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor().catch(async e=>{await p.screenshot({path:join(shots,"search-failed.png")});console.error("search row missing; query:",await query.inputValue(),(await p.evaluate(()=>window.__trail.slice(-25).join("\n"))),(await p.locator("body").innerText()).slice(0,1500));throw e});
+      if(width===1280){
+        const quote="이 문장은 검색 답변의 원문 발췌를 검증하는 시험용 문장입니다.";
+        const page=2;
+        await p.route("**/api/ask",r=>r.fulfill({json:{ai:"on",answer:null,evidence:[{n:1,item:pdf,page,line:null,quote}]}}));
+        await p.getByRole("button",{name:/AI에게 묻기/}).click();
+        const answer=p.getByRole("region",{name:"AI 답변"});
+        await answer.getByText("자료에서 답을 찾지 못했어요.").waitFor();
+        const source=answer.getByRole("button",{name:new RegExp(quote)});
+        await source.click();
+        await p.locator('iframe[src$="#page=2"]').first().waitFor();
+        await p.keyboard.press("Control+k");await row.waitFor();
+        await p.unroute("**/api/ask");
+      }
       if(width===1440)await p.screenshot({path:join(shots,"search.png")});
       await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
       await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});

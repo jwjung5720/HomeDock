@@ -31,7 +31,9 @@ export function AskRow({ onAsk }: { onAsk: () => void }) {
 export function QuickAnswer({ asked, onRetry, onOpen }: { asked: Asked; onRetry: () => void; onOpen: (e: Evidence) => void }) {
   const r = asked.result;
   const byN = new Map((r?.evidence ?? []).map((e) => [e.n, e]));
-  const cited = r?.answer ? r.answer.cites.map((n) => byN.get(n)).filter((e): e is Evidence => !!e) : [];
+  const sources = r?.answer
+    ? r.answer.cites.map((n) => byN.get(n)).filter((e): e is Evidence => !!e)
+    : (r?.evidence ?? []).filter((e) => e.quote.trim()).slice(0, 3);
   const failed = asked.error || (r?.ai === "error" ? r.aiError || "Gemini가 답하지 못했어요." : "");
   // the row that was picked is gone: keep the keyboard here, on the first citation once the answer is in
   const box = useRef<HTMLElement>(null);
@@ -43,27 +45,32 @@ export function QuickAnswer({ asked, onRetry, onOpen }: { asked: Asked; onRetry:
   }, [asked.busy]);
   return (
     <section ref={box} tabIndex={-1} className="desk-quick-ai" aria-label="AI 답변" aria-busy={asked.busy || undefined}>
-      <div className="desk-quick-ai-head"><Sparkles size={14} />AI 답변<span>Gemini · 발췌문만 보냈어요</span></div>
+      <div className="desk-quick-ai-head"><Sparkles size={14} />AI 답변<span>Gemini</span></div>
       {asked.busy ? (
         <p role="status"><Loader2 size={14} className="mr-1.5 inline animate-spin" />답을 만드는 중…</p>
       ) : failed ? (
         <p role="alert" className="desk-quick-ai-fail">{failed}<button type="button" onClick={onRetry}>다시 시도</button></p>
       ) : r?.answer ? (
-        <>
-          <p className="desk-quick-ai-text"><AnswerText text={r.answer.text} byN={byN} onOpen={onOpen} /></p>
-          <ol className="desk-quick-ai-src">
-            {cited.map((e) => (
-              <li key={e.n}>
-                <button type="button" data-recent onClick={() => onOpen(e)}>
-                  <i>{e.n}</i>
-                  <span><b>{e.item.title}</b>{e.page ? <small>{e.page}쪽</small> : e.line ? <small>{e.line}줄</small> : null}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </>
+        <p className="desk-quick-ai-text"><AnswerText text={r.answer.text} byN={byN} onOpen={onOpen} /></p>
       ) : (
         <p role="status">자료에서 답을 찾지 못했어요.</p>
+      )}
+      {sources.length > 0 && (
+        <ol className="desk-quick-ai-src" aria-label={r?.answer ? "인용한 원문" : "검색한 원문 후보"}>
+          {!r?.answer && <li className="desk-quick-ai-label">검색한 원문 후보</li>}
+          {sources.map((e) => (
+            <li key={e.n}>
+              <button type="button" data-recent onClick={() => onOpen(e)}>
+                {r?.answer && <i aria-hidden>{e.n}</i>}
+                <span className="desk-quick-ai-source">
+                  <b>{e.item.title}</b>
+                  {e.quote && <span className="desk-quick-ai-quote">{e.quote}</span>}
+                  <small>{e.page ? `${e.page}쪽 열기` : e.line ? `${e.line}줄 열기` : "원문 열기"}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
       )}
       {r?.rewrites && !asked.busy && <p className="desk-quick-ai-note">질문의 단어로는 찾지 못해 {r.rewrites.map((t) => `“${t}”`).join(" ")}(으)로 다시 찾았어요</p>}
     </section>
