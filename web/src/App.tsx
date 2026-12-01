@@ -50,6 +50,7 @@ function readHash(hash = location.hash) {
     // a place in a document (sentence search, evidence link): checked against today's text before anything is painted
     ref: parseEvidenceHash(hash),
     view,
+    globalResults: view === "all" && h.get("scope") === "global",
     note: note && NOTE_ID_RE.test(note) ? note : null,
     loc: h.get("root") ? { root: h.get("root")!, dir: h.get("dir") || "" } : null,
     day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : isoDay(new Date()),
@@ -58,13 +59,13 @@ function readHash(hash = location.hash) {
     open: h.get("open"),
     focus: h.get("focus"),
     // the page or line a search opened the original at (so a reload lands there again)
-    hint: h.get("open") && !h.get("at") && (h.get("page") || h.get("line"))
+    hint: h.get("open") && !h.get("at") && (h.get("page") || h.get("line") || h.get("hq"))
       ? { query: h.get("hq") || q || undefined, page: Number(h.get("page")) || null, line: Number(h.get("line")) || null }
       : null,
   };
 }
 type Mode = "word" | "sentence";
-function hashFor(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
+function hashFor(s: { globalResults?: boolean; focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
@@ -77,6 +78,7 @@ function hashFor(s: { focus?: string | null; view: View; day: string; q: string;
   if ((s.view === "map" || (s.view === "all" && s.q && s.mode === "word")) && s.focus) h.set("focus", s.focus);
   if (s.view === "all" || s.open) {
     if (s.q) h.set("q", s.q);
+    if (s.view === "all" && s.q && s.globalResults) h.set("scope", "global");
     if (s.kind) h.set("kind", s.kind);
   }
   if (s.view === "home" && s.open && (s.q || s.kind)) h.set("view", "home");
@@ -89,7 +91,7 @@ function hashFor(s: { focus?: string | null; view: View; day: string; q: string;
   } else if (s.open && s.hint) {
     if (s.hint.page) h.set("page", String(s.hint.page));
     else if (s.hint.line) h.set("line", String(s.hint.line));
-    if (s.hint.query && s.hint.query !== s.q && (s.hint.page || s.hint.line)) h.set("hq", s.hint.query.slice(0, 200));
+    if (s.hint.query && s.hint.query !== s.q) h.set("hq", s.hint.query.slice(0, 200));
   }
   return h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
@@ -127,6 +129,8 @@ export default function App() {
   const [mapFocus, setMapFocus] = useState<string | null>(init.focus);
   const [loc, setLoc] = useState(init.loc);
   const [nas, setNas] = useState<NasStatus | null>(null);
+  const [nasError, setNasError] = useState("");
+  const [nasRefresh, setNasRefresh] = useState(0);
   const [q, setQ] = useState(init.q); // submitted query
   const [input, setInput] = useState(init.q);
   const [kind, setKind] = useState<Kind | null>(init.kind);
@@ -146,7 +150,7 @@ export default function App() {
     }
   });
   const [drawer, setDrawer] = useState(false);
-  const [globalResults, setGlobalResults] = useState(false);
+  const [globalResults, setGlobalResults] = useState(init.globalResults);
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
   // closing the search window puts focus back where it was opened from
   // (remembered on every focus outside a modal window, because the search box takes focus as the window opens)
@@ -277,15 +281,15 @@ export default function App() {
   const ignoreHashChange = useRef<string | null>(null);
   useEffect(() => {
     if (pendingCitation.current && !pendingCitation.current.signal.aborted) return;
-    writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus, hint });
+    writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint });
     renderedUrl.current = location.href;
-  }, [view, day, q, kind, open, loc, mode, place, noteId, mapFocus, hint]);
+  }, [view, day, q, kind, open, loc, mode, place, globalResults, noteId, mapFocus, hint]);
   // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
   // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
   const viewerEntry = useRef(false);
   const ownBack = useRef(false); // the next popstate is our own history.back()
   const hashNow = useRef(() => {});
-  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, note: noteId, focus: mapFocus, hint });
+  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint });
   const popRef = useRef(() => {});
   popRef.current = () => {
     viewerEntry.current = false;
@@ -348,6 +352,11 @@ export default function App() {
     setNoteSearch(false);
     setSearching(false);
     setView(h.view);
+    setGlobalResults(h.globalResults);
+    setSourceFilter("");
+    setTagFilter("");
+    openOrigin.current = null;
+    opener.current = null;
     setDeskReference(false);
     setDay(h.day);
     setMode(h.mode);
@@ -359,7 +368,7 @@ export default function App() {
     if (h.note) setNoteId(h.note);
     else setNoteIdRaw(null);
     addressViewer.current = !!h.open;
-    setHint(null);
+    setHint(h.hint);
     setOpen(h.open);
     if (h.open && h.ref) void openRef(h.ref, "link");
     else {
@@ -539,24 +548,32 @@ export default function App() {
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [showNoteSearch, closeNoteSearch]);
-  // NAS status: often while indexing, rarely otherwise
+  // Avoid overlapping status requests and refresh promptly while a manual scan is running.
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const tick = () =>
-      nasApi.status().then(
-        (s) => {
-          setNas(s);
-          t = setTimeout(tick, s.working ? 2000 : 30000);
-        },
-        () => (t = setTimeout(tick, 30000)),
-      );
-    tick();
-    return () => clearTimeout(t);
-  }, []);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      let delay = 30_000;
+      try {
+        const status = await nasApi.status();
+        if (!live) return;
+        setNas(status);
+        setNasError("");
+        if (status.working) delay = 2000;
+      } catch (error) {
+        if (!live) return;
+        setNasError((error as Error).message);
+      }
+      timer = setTimeout(tick, delay);
+    };
+    void tick();
+    return () => { live = false; clearTimeout(timer); };
+  }, [nasRefresh]);
 
   const [askResponse, setAskResponse] = useState<{ query: string; result: AskResult } | null>(null);
   const asked = mode === "word" && askResponse?.query === q ? askResponse.result : null;
   const searchRequest = useRef(0);
+  const searchAcrossSources = (view === "all" && globalResults) || noteSearchOpen;
   const load = useCallback(() => {
     const request = ++searchRequest.current;
     setErr("");
@@ -565,21 +582,9 @@ export default function App() {
       setItems([]);
       setErr(e.message);
     };
-    if (q && mode === "sentence") {
+    if (!q || mode === "sentence" || !searchAcrossSources) {
       setAskResponse(null);
       setItems([]);
-      return; // the Sentence view loads its own results
-    }
-    if (view === "all" && !globalResults) {
-      setAskResponse(null);
-      setItems([]);
-      return;
-    }
-    if (!q) {
-      setAskResponse(null);
-      api.items("").then((result) => {
-        if (request === searchRequest.current) setItems(result);
-      }, fail);
       return;
     }
     // a search box query is read as a question: terms + filters → numbered evidence
@@ -588,7 +593,7 @@ export default function App() {
       setAskResponse({ query: q, result: r });
       setItems(r.items ?? r.evidence.map((e) => e.item)); // every match; the first 8 are the numbered evidence
     }, fail);
-  }, [q, mode]);
+  }, [q, mode, searchAcrossSources]);
   const hl = asked ? asked.plan.terms.join(" ") : q; // what to highlight in originals
   useEffect(() => {
     setItems(null);
@@ -847,7 +852,7 @@ export default function App() {
         onNew={()=>{setDrawer(false);void newNote();}} onNewInFolder={(id)=>void newNote("","",id)} creating={creating} onPick={(id)=>openNote(id)}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>navigate("folders")} theme={theme} pickTheme={pickTheme}/>}
       <div className="rf-stage flex min-w-0 flex-1 flex-col" data-open-original={open ? "" : undefined}>
-        {!sideShown && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
+        {!sideShown && !phone && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
         {tabKey && <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
           select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} rememberLabel={rememberLabel}
@@ -859,7 +864,7 @@ export default function App() {
             <div className="flex h-full flex-col"><Detail id={lead.id} key={lead.id} q={lead.query} place={lead.place} hint={lead.hint}
               docked passive onClose={()=>setLead(null)} onOpenNote={openNote} onCompare={(a,b)=>setCompare({a,b})}/></div>
           ) : view === "folders" ? (
-            <Folders status={nas} loc={loc} setLoc={setLoc}
+            <Folders status={nas} statusError={nasError} refreshStatus={() => setNasRefresh((n) => n + 1)} loc={loc} setLoc={setLoc}
               onOpen={(id, match) => openItem(id, { hint: match ? { ...match, line: null } : null })} />
           ) : view === "notes" ? (
             <Notes panel={showRight} onPanel={wideEditor ? () => (showRight ? closeNotePanel() : openNotePanel()) : undefined} onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
@@ -869,16 +874,17 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage selected={mapFocus} onSelect={setMapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
+              <MapPage visible={!fullOriginal} selected={mapFocus} onSelect={setMapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
             <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>
           ) : (
-            <Library query={q} kind={kind} tag={tagFilter} onKind={setKind} onTag={setTagFilter}
-              onQuery={(query) => { setGlobalResults(false); setMode("word"); setQ(query); setInput(query); }}
+            <Library query={q} global={globalResults} onScope={setGlobalResults} kind={kind} tag={tagFilter} onKind={setKind} onTag={setTagFilter}
+              onQuery={(query) => { setMode("word"); setQ(query); setInput(query); }}
               onAdd={() => setAdding(true)}
               onOpen={(it) => openItem(it.id, { hint: { query: q, page: it.passage?.page ?? null, line: null } })}>
               {globalResults && q && <>
+                {err && <LoadFailed what="통합 검색 결과를" err={err} onRetry={load}/>}
                 {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
                 <NoteHits q={q} onOpen={openNote} />
                 {shown.some((it) => it.where.type === "nas") && <section className="mb-4" aria-label="NAS 검색 결과">
@@ -965,7 +971,7 @@ export default function App() {
         </div>
       </div>
       {phone && <BottomBar current={searching?null:view==="home"?"home":view==="notes"?"notes":view==="folders"?"folders":view==="all"?"all":null} creating={creating}
-        onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onNas={()=>navigate("folders")} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
+        onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onMenu={()=>setDrawer((value)=>!value)} menuOpen={drawer} onNas={()=>navigate("folders")} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
       <Toaster/>
       {compare && (
         <Compare

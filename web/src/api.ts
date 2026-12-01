@@ -50,7 +50,8 @@ export const todosApi = {
   suggestions: () => fetch("/api/suggestions").then((r) => j<Suggestion[]>(r)),
   resolve: (id: number, accept: boolean) => send("POST", `/api/suggestions/${id}/${accept ? "accept" : "dismiss"}`).then(ok),
   recent: () => fetch("/api/opens").then((r) => j<OpenedItem[]>(r)),
-  opened: (itemId: string, itemTitle: string) => send("POST", "/api/opens", { itemId, itemTitle }).then(ok, () => {}),
+  opened: (itemId: string, itemTitle: string) => send("POST", "/api/opens", { itemId, itemTitle }).then(ok)
+    .then(() => { dispatchEvent(new Event("refind:item-opened")); }).catch(() => {}),
 };
 
 export const nasApi = {

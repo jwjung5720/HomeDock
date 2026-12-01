@@ -152,9 +152,9 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
   const turn = new THREE.Vector2(), goalTurn = new THREE.Vector2();
 
   // --- drawing on demand ---
-  let raf = 0, alive = true;
+  let raf = 0, alive = true, visible = true;
   const wake = () => {
-    if (raf || !alive || document.hidden) return;
+    if (raf || !alive || !visible || document.hidden) return;
     raf = requestAnimationFrame(tick);
   };
   const ease = (from: number, to: number, k: number) => (reduceMotion ? to : from + (to - from) * k);
@@ -313,6 +313,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
   };
 
   const resize = () => {
+    if (!visible || !host.clientWidth || !host.clientHeight) return;
     width = Math.max(1, host.clientWidth);
     height = Math.max(1, host.clientHeight);
     renderer.setSize(width, height, false);
@@ -331,6 +332,16 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
   let first = true;
 
   return {
+    setVisible(next: boolean) {
+      visible = next;
+      if (visible) {
+        resize();
+        wake();
+      } else {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    },
     setTheme(next: SceneTheme) {
       theme = next;
       const dark = next.dark;

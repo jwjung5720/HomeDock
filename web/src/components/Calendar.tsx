@@ -1,6 +1,6 @@
 import { toast } from "./Toast";
 import { Paperclip, Check, ChevronLeft, ChevronRight, Eye, FileSearch, NotebookPen, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DayItem, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
 import { ChangedMarks } from "./Marks.tsx";
 import QuickLook from "./QuickLook.tsx";
@@ -37,19 +37,30 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
   const from = isoDay(first);
   const to = isoDay(new Date(ym.y, ym.m, days));
 
+  const currentRange = useRef({ from, to, day });
+  currentRange.current = { from, to, day };
+  const request = useRef(0);
   const reload = useCallback(() => {
+    const range = currentRange.current;
+    const id = ++request.current;
+    const current = () => id === request.current && range.from === currentRange.current.from
+      && range.to === currentRange.current.to && range.day === currentRange.current.day;
     setErr("");
-    Promise.all([todosApi.range(from, to), todosApi.upcoming(day), todosApi.suggestions()]).then(
-      ([t, u, s]) => {
-        setTodos(t);
-        setUpcoming(u.slice(0, 3));
-        setSugs(s);
-      },
-      (e) => setErr(e.message),
-    );
-    daysApi(from, to).then(setDayDocs, () => {}); // documents to have at hand, per day
-  }, [from, to, day]);
-  useEffect(reload, [reload]);
+    Promise.allSettled([todosApi.range(range.from, range.to), todosApi.upcoming(range.day), todosApi.suggestions()]).then(([todos, next, suggestions]) => {
+      if (!current()) return;
+      if (todos.status === "fulfilled") setTodos(todos.value);
+      if (next.status === "fulfilled") setUpcoming(next.value.slice(0, 3));
+      if (suggestions.status === "fulfilled") setSugs(suggestions.value);
+      const failure = [todos, next, suggestions].find((entry) => entry.status === "rejected");
+      if (failure?.status === "rejected") setErr(String((failure.reason as Error).message));
+    });
+    daysApi(range.from, range.to).then((docs) => { if (current()) setDayDocs(docs); }, () => {});
+  }, []);
+  useEffect(() => {
+    setUpcoming([]);
+    reload();
+    return () => { request.current++; };
+  }, [reload, from, to, day]);
   // saved passages whose documents changed; checked again whenever a document viewer closes
   useEffect(() => {
     if (!selected) locateApi.changes().then(setMarkChanges, () => {});
@@ -223,22 +234,32 @@ function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id
 }
 
 function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, onPeek }: { day: string; today: string; todos: Todo[]; upcoming: Todo[]; onChange: () => void; onOpen: (id: string) => void; setDay: (d: string) => void; docs: DayItem[]; onPeek: (id: string, why: string) => void }) {
-  const [title, setTitle] = useState("");
-  const [time, setTime] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, { title: string; time: string }>>({});
+  const draft = drafts[day] ?? { title: "", time: "" };
+  const { title, time } = draft;
+  const edit = (part: Partial<typeof draft>) => setDrafts((current) => ({
+    ...current, [day]: { ...(current[day] ?? { title: "", time: "" }), ...part },
+  }));
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [failure, setFailure] = useState<{ day: string; message: string } | null>(null);
+  const err = failure?.day === day ? failure.message : "";
+  const setErr = (message: string) => setFailure(message ? { day, message } : null);
   const [openTodo, setOpenTodo] = useState<number | null>(null);
   const left = todos.filter((t) => !t.done).length;
   const sorted = [...todos].sort((a, b) => +a.done - +b.done);
 
   async function add() {
-    if (!title.trim()) return;
+    if (!title.trim() || busy) return;
     setBusy(true);
     setErr("");
     try {
       await todosApi.add({ title: title.trim(), date: day, time: time || null });
-      setTitle("");
-      setTime("");
+      setDrafts((current) => {
+        if (current[day]?.title !== title || current[day]?.time !== time) return current;
+        const next = { ...current };
+        delete next[day];
+        return next;
+      });
       onChange();
     } catch (e) {
       setErr((e as Error).message);
@@ -312,18 +333,18 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
           <Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => edit({ title: e.target.value })}
             onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
             placeholder="할 일 추가"
             aria-label="할 일 추가"
             className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="시간 (선택)" className="h-8 w-[92px] rounded-md border border-border bg-background px-1.5 text-xs text-muted-foreground" />
+          <input type="time" value={time} onChange={(e) => edit({ time: e.target.value })} aria-label="시간 (선택)" className="h-8 w-[92px] rounded-md border border-border bg-background px-1.5 text-xs text-muted-foreground" />
           <button disabled={busy || !title.trim()} className="h-8 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-40">
             추가
           </button>
         </form>
-        {err && <p className="mx-2 mt-2 text-xs text-bad">{err}</p>}
+        {err && <p role="alert" className="mx-2 mt-2 text-xs text-bad">{err}</p>}
         {docs.length > 0 && (
           <>
             <div className="mt-5 flex items-center gap-1.5 px-2 text-sm font-semibold">

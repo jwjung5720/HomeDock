@@ -82,7 +82,8 @@ function marked(text: string, terms: string[]): ReactNode {
  * `embedded`: inside the search workspace — the wall shows the search results (`marked`), the workspace keeps
  * its own search and selection panel. `onSelect` reports every change of the chosen card.
  */
-export default function MapView({ data: raw, selected: asked, onOpen, onCompare, embedded = false, onSelect, marked: found }: {
+export default function MapView({ data: raw, selected: asked, onOpen, onCompare, embedded = false, onSelect, marked: found, visible = true }: {
+  visible?: boolean;
   data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void;
   embedded?: boolean; onSelect?: (id: string | null) => void; marked?: string[];
 }) {
@@ -332,8 +333,10 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
       return;
     }
     scene.current = made;
+    made.setVisible(visible);
     return () => { made.dispose(); scene.current = null; };
   }, []);
+  useLayoutEffect(() => { scene.current?.setVisible(visible); }, [visible]);
   useEffect(() => { scene.current?.setTheme(THEME[tone]); }, [tone, failed]);
   const lastFirst = useRef(first);
   const layoutKey = treeNodes.map((n) => `${n.id}:${n.row}:${n.parent}:${n.reason}`).join();
@@ -485,6 +488,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   const keysRef = useRef(onKeys);
   keysRef.current = onKeys;
   useEffect(() => {
+    if (!visible) return;
     const k = (e: KeyboardEvent) => {
       if (e.target !== document.body || e.defaultPrevented || document.querySelector('[aria-modal="true"]:not([data-map-look])')) return;
       if (!["Escape", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Enter", " ", "/"].includes(e.key)) return;
@@ -493,7 +497,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     };
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
-  }, []);
+  }, [visible]);
 
   // --- what it looks like ---
   const ficon = (n: MapNode) => (

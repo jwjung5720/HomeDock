@@ -13,6 +13,7 @@ import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { OtherDraft, SyncState } from "../noteSync.ts";
 import { bodyDiff } from "../../shared/lineDiff.ts";
 import CitationContext from "./CitationContext.tsx";
+import { LoadFailed } from "./ui.tsx";
 import NoteBody from "./NoteBody.tsx";
 import NoteHistory from "./NoteHistory.tsx";
 import { Lines, LogRow, type View as LinesView } from "./Projects.tsx";
@@ -298,6 +299,10 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
       {editor && <form className="rf-folder-edit" onSubmit={(e) => {e.preventDefault();void saveFolder();}}>
         <input autoFocus aria-label="폴더 이름" placeholder="폴더 이름" maxLength={NOTE_FOLDER_NAME_MAX} value={editor.name}
           onChange={(e) => setEditor({...editor,name:e.target.value})} onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+              if (e.key === "Enter") e.preventDefault();
+              return;
+            }
             if (e.key === "Escape") {e.stopPropagation();setEditor(null);setFolderError("");}
           }}/>
         <div>
@@ -1036,9 +1041,10 @@ function ReadsPanel({ id, title }: { id: string; title: string }) {
 /** Home: write a note right away, or reopen a recent one. */
 /** Notes matching the header search, shown above the other results. */
 export function NoteHits({ q, onOpen, onCount }: { q: string; onOpen: (id: string) => void; onCount?: (n: number) => void }) {
-  const { list } = useNoteList(q, null, 5);
+  const { list, err, reload } = useNoteList(q, null, 5);
   const n = list?.length ?? 0;
   useEffect(() => onCount?.(n), [n, onCount]);
+  if (err && !list?.length) return <LoadFailed what="메모 검색 결과를" err={err} onRetry={reload}/>;
   if (!list?.length) return null;
   return (
     <section aria-label="메모 검색 결과" className="mt-8">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, History, RotateCcw, ScanText } from "lucide-react";
 import { logState, type LogView } from "../../shared/projects.ts";
 import type { Item, OpenedItem } from "../../shared/types.ts";
@@ -45,15 +45,27 @@ function useChangedCitations(ids: string[]) {
 }
 
 /** one home fetch: null while loading, and a failure kept apart from an empty answer so it can be tried again */
-function useLoad<T>(load: () => Promise<T>) {
+function useLoad<T>(load: () => Promise<T>, refreshEvent?: string) {
   const [state, setState] = useState<{ data: T | null; failed: boolean }>({ data: null, failed: false });
+  const request = useRef(0);
+  const fetcher = useRef(load);
+  fetcher.current = load;
   const run = useCallback(() => {
-    setState({ data: null, failed: false });
-    let live = true;
-    load().then((data) => live && setState({ data, failed: false }), () => live && setState({ data: null, failed: true }));
-    return () => { live = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(run, [run]);
+    const id = ++request.current;
+    setState((old) => ({ ...old, failed: false }));
+    fetcher.current().then(
+      (data) => { if (id === request.current) setState({ data, failed: false }); },
+      () => { if (id === request.current) setState((old) => ({ ...old, failed: true })); },
+    );
+  }, []);
+  useEffect(() => {
+    run();
+    if (refreshEvent) addEventListener(refreshEvent, run);
+    return () => {
+      request.current++;
+      if (refreshEvent) removeEventListener(refreshEvent, run);
+    };
+  }, [run, refreshEvent]);
   return { ...state, retry: run };
 }
 
@@ -71,12 +83,12 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
 }) {
   const now = useNow();
   const d = new Date(now);
-  const { list } = useNoteList("", null, 12);
+  const { list, err: notesError, reload: reloadNotes } = useNoteList("", null, 12);
   const recent = useMemo(() => (list ?? []).filter((n) => !isEmptyNote(n)), [list]);
   const checkIds = recent.slice(0, 8).map((n) => n.id);
   const checks = useChangedCitations(checkIds);
-  const itemsLoad = useLoad<Item[]>(() => api.items("").then((r) => [...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)));
-  const openedLoad = useLoad<OpenedItem[]>(() => todosApi.recent().then((r) => r.slice(0, 5)));
+  const itemsLoad = useLoad<Item[]>(() => api.items("").then((r) => [...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)), "refind:library-changed");
+  const openedLoad = useLoad<OpenedItem[]>(() => todosApi.recent().then((r) => r.slice(0, 5)), "refind:item-opened");
   const readsLoad = useLoad<LogView[]>(() => projectsApi.log());
   const items = itemsLoad.data, opened = openedLoad.data, reads = readsLoad.data;
   // what Claude read today (MCP), one row per document, and which of them changed after it was read
@@ -101,7 +113,8 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
 
         <section aria-labelledby="home-continue">
           <div className="rf-home-sec"><h2 id="home-continue">이어서 쓰기</h2><button type="button" onClick={onNotes}>메모 모두 보기</button></div>
-          {!list && <p role="status" className="rf-quiet">불러오는 중…</p>}
+          {notesError && <Failed text="최근 메모를 불러오지 못했어요." onRetry={reloadNotes} />}
+          {!list && !notesError && <p role="status" className="rf-quiet">불러오는 중…</p>}
           {list && !recent.length && <p className="rf-quiet">아직 쓴 메모가 없어요. 위에 첫 메모를 적어 보세요.</p>}
           <div className="rf-cards">
             {recent.slice(0, 3).map((n) => (

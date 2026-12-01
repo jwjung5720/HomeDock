@@ -8,8 +8,10 @@ import { fmtDate, KIND, LoadFailed, Segs } from "./ui.tsx";
 
 const kinds = [null, "link", "pdf", "image", "text", "file"] as const;
 
-export default function Library({ query, kind, tag, onQuery, onKind, onTag, onAdd, onOpen, children }: {
+export default function Library({ query, global, onScope, kind, tag, onQuery, onKind, onTag, onAdd, onOpen, children }: {
   query: string;
+  global: boolean;
+  onScope: (global: boolean) => void;
   kind: Kind | null;
   tag: string;
   onQuery: (text: string) => void;
@@ -58,12 +60,17 @@ export default function Library({ query, kind, tag, onQuery, onKind, onTag, onAd
       onQuery(input.trim());
     }}>
       <Search size={18} aria-hidden="true"/>
-      <input type="search" aria-label="자료함에서 제목과 본문 검색" placeholder="제목·본문·태그로 찾기" value={input} maxLength={300} onChange={(event) => setInput(event.target.value)}
+      <input type="search" aria-label={global ? "메모와 NAS까지 검색" : "자료함에서 제목과 본문 검색"} placeholder={global ? "메모·자료함·NAS에서 찾기" : "제목·본문·태그로 찾기"} value={input} maxLength={300} onChange={(event) => setInput(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }}/>
       {input && <button type="button" aria-label="검색 초기화" title="검색 초기화" onClick={() => { setInput(""); onQuery(""); }}><X size={17}/></button>}
       <button type="submit" className="rf-chip-btn">검색</button>
     </form>
     <div className="rf-library-controls">
+      <select value={global ? "global" : "library"} aria-label="검색 범위" className="rf-chip-btn"
+        onChange={(event) => onScope(event.target.value === "global")}>
+        <option value="library">자료함만</option>
+        <option value="global">메모·자료함·NAS</option>
+      </select>
       <div className="rf-library-kinds" role="group" aria-label="종류">
         {kinds.map((entry) => <button type="button" key={entry ?? "all"} aria-pressed={kind === entry} onClick={() => onKind(entry)}>{entry ? KIND[entry].label : "전체"}</button>)}
       </div>

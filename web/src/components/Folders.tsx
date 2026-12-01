@@ -2,7 +2,7 @@ import { ChevronRight, File, FileText, Folder, FolderOpen, HardDrive, Image as I
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FolderFile, FolderView, Item, NasStatus } from "../../shared/types.ts";
 import { nasApi } from "../api.ts";
-import { fmtDate } from "./ui.tsx";
+import { fmtDate, LoadFailed } from "./ui.tsx";
 
 import { ResultRow } from "./ResultCard.tsx";
 
@@ -11,15 +11,19 @@ const STATE: Record<FolderFile["state"], string> = { indexed: "", pending: "정�
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 
 /** NAS folders, read in place (tree and file list). */
-export default function Folders({ status, loc, setLoc, onOpen }: { status: NasStatus | null; loc: { root: string; dir: string } | null; setLoc: (l: { root: string; dir: string }) => void; onOpen: (id: string, match?: { query: string; page: number | null }) => void }) {
+export default function Folders({ status, statusError, refreshStatus, loc, setLoc, onOpen }: { status: NasStatus | null; statusError: string; refreshStatus: () => void; loc: { root: string; dir: string } | null; setLoc: (l: { root: string; dir: string }) => void; onOpen: (id: string, match?: { query: string; page: number | null }) => void }) {
   const roots = status?.roots || [];
   const cur = loc && roots.some((r) => r.name === loc.root) ? loc : roots[0] ? { root: roots[0].name, dir: "" } : null;
   const [view, setView] = useState<(FolderView & { tree: string[] }) | null>(null);
   const [err, setErr] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [startingScan, setStartingScan] = useState(false);
   const [filter, setFilter] = useState("");
   const request = useRef(0);
+  const wasScanning = useRef(false);
   const [scope, setScope] = useState<"folder" | "nas">("folder");
   const [query, setQuery] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ query: string; items: Item[]; more: boolean; error?: string } | null>(null);
   useEffect(() => {
     if (!query || scope !== "nas") return;
@@ -29,7 +33,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
       (error) => { if (!controller.signal.aborted) setResult({ query, items: [], more: false, error: error.message }); },
     );
     return () => controller.abort();
-  }, [query, scope]);
+  }, [query, scope, attempt]);
 
   const load = useCallback(() => {
     if (!cur) return;
@@ -44,14 +48,33 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
     );
   }, [cur?.root, cur?.dir]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setErr(""); load(); }, [load]);
-  // refresh while indexing runs
+  const scanning = !!status?.working;
   useEffect(() => {
-    if (!status?.working) return;
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [status?.working, load]);
+    const finished = wasScanning.current && !scanning;
+    wasScanning.current = scanning;
+    if (finished) load();
+    if (!scanning) return;
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
+  }, [scanning, load]);
+  const lastScan = status?.roots.find((root) => root.name === cur?.root)?.lastScan;
+  useEffect(() => { if (lastScan) load(); }, [lastScan, load]);
+  const scan = async () => {
+    if (startingScan || status?.working) return;
+    setScanError("");
+    setStartingScan(true);
+    try {
+      await nasApi.scan();
+      refreshStatus();
+    } catch (error) {
+      setScanError((error as Error).message);
+    } finally {
+      setStartingScan(false);
+    }
+  };
   useEffect(() => { setFilter(""); setScope("folder"); setQuery(""); }, [cur?.root, cur?.dir]);
 
+  if (!status && statusError) return <LoadFailed className="m-8" what="NAS 연결 상태를" err={statusError} onRetry={refreshStatus}/>;
   if (!status) return <p role="status" className="p-8 text-sm text-muted-foreground">NAS 연결을 확인하는 중…</p>;
   if (!status.configured)
     return (
@@ -110,8 +133,8 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
             <Lock className="h-3 w-3" />
             읽기 전용
           </span>
-          <button onClick={() => nasApi.scan().then(load)} title="지금 다시 읽기" aria-label="지금 다시 읽기" className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent">
-            <RefreshCw className={`h-4 w-4 ${status.working ? "animate-spin" : ""}`} />
+          <button onClick={() => void scan()} disabled={startingScan || !!status.working} title="지금 다시 읽기" aria-label="지금 다시 읽기" className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent">
+            <RefreshCw className={`h-4 w-4 ${startingScan || status.working ? "animate-spin" : ""}`} />
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
@@ -120,7 +143,11 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
           </select>}
           <form className="flex min-w-0 flex-wrap items-center gap-2" role="search" aria-label="NAS 검색" onSubmit={(event) => {
             event.preventDefault();
-            if (scope === "nas") setQuery(filter.trim());
+            if (scope !== "nas") return;
+            const text = filter.trim();
+            setResult(null);
+            setQuery(text);
+            if (text) setAttempt((n) => n + 1);
           }}>
             <select aria-label="NAS 검색 범위" className="rf-chip-btn" value={scope} onChange={(event) => {
               setScope(event.target.value === "nas" ? "nas" : "folder");
@@ -143,12 +170,15 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
             NAS 연결이 끊겼어요. 목록과 읽어 둔 글자는 그대로 있고, 원본만 열 수 없어요. 다시 연결되면 자동으로 이어져요.
           </p>
         )}
-        {err && <p className="p-4 text-sm text-bad">{err}</p>}
+        {statusError && <LoadFailed className="m-3" what="NAS 연결 상태를" err={statusError} onRetry={refreshStatus}/>}
+        {scanError && <LoadFailed className="m-3" what="NAS 새로고침을" err={scanError} onRetry={() => void scan()}/>}
+        {err && <LoadFailed className="m-3" what="폴더를" err={err} onRetry={load}/>}
+
         {query && scope === "nas" ? <div className="scroll-thin min-h-0 flex-1 overflow-auto p-4" aria-label="전체 NAS 검색 결과">
           <h2 className="mb-3 text-sm font-semibold">“{query}” · 전체 NAS</h2>
           {result?.query !== query && <p role="status" className="text-sm text-muted-foreground">검색 중…</p>}
           {result?.query === query && <>
-            {result.error && <p role="alert" className="text-sm text-bad">검색하지 못했어요. {result.error}</p>}
+            {result.error && <LoadFailed what="NAS 검색 결과를" err={result.error} onRetry={() => { setResult(null); setAttempt((n) => n + 1); }}/>}
             {!result.error && !result.items.length && <p className="text-sm text-muted-foreground">색인된 NAS 자료에서 일치하는 파일이 없어요.</p>}
             {result.items.map((item) => <ResultRow key={item.id} item={item} tell={item.where.detail} page={item.passage?.page}
               onOpen={() => onOpen(item.id, { query, page: item.passage?.page ?? null })}/>)}

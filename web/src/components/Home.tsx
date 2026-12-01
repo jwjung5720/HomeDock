@@ -160,33 +160,63 @@ export function TodayTodos({ today, onCalendar, readOnly = false }: { today: str
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [err, setErr] = useState("");
   const [title, setTitle] = useState("");
-  const load = () => todosApi.range(today, today).then((t) => { setTodos(t); setErr(""); }, (e) => setErr(e.message));
-  useEffect(() => void load(), [today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggle = (t: Todo) => {
-    setTodos((ts) => ts?.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) ?? ts);
-    todosApi.update(t.id, { done: !t.done }).catch(() => load());
+  const [saving, setSaving] = useState(false);
+  const [changing, setChanging] = useState<number | null>(null);
+  const currentDay = useRef(today);
+  currentDay.current = today;
+  const request = useRef(0);
+  const load = () => {
+    const id = ++request.current;
+    return todosApi.range(today, today).then(
+      (items) => { if (currentDay.current === today && request.current === id) { setTodos(items); setErr(""); } },
+      (error) => { if (currentDay.current === today && request.current === id) setErr(`할 일을 불러오지 못했어요. ${error.message}`); },
+    );
+  };
+  useEffect(() => { setTodos(null); void load(); }, [today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = async (todo: Todo) => {
+    if (changing !== null) return;
+    setChanging(todo.id);
+    setErr("");
+    try {
+      const saved = await todosApi.update(todo.id, { done: !todo.done });
+      if (currentDay.current === today) {
+        request.current++;
+        setTodos((items) => items?.map((item) => item.id === saved.id ? saved : item) ?? [saved]);
+      }
+    } catch (error) {
+      if (currentDay.current === today) setErr(`완료 상태를 바꾸지 못했어요. ${(error as Error).message}`);
+    } finally {
+      setChanging(null);
+    }
   };
   const add = async () => {
-    const v = title.trim();
-    if (!v) return;
-    setTitle("");
+    const value = title.trim();
+    if (!value || saving || !todos) return;
+    setSaving(true);
+    setErr("");
     try {
-      await todosApi.add({ title: v, date: today });
-    } catch (e) {
-      setErr((e as Error).message);
+      const saved = await todosApi.add({ title: value, date: today });
+      if (currentDay.current === today) {
+        request.current++;
+        setTodos((items) => [...(items ?? []), saved]);
+        setTitle((current) => current === title ? "" : current);
+      }
+    } catch (error) {
+      if (currentDay.current === today) setErr(`할 일을 저장하지 못했어요. ${(error as Error).message}`);
+    } finally {
+      setSaving(false);
     }
-    load();
   };
   const sorted = [...(todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? "99").localeCompare(b.time ?? "99"));
   return (
     <Section id="home-todos" title="오늘 할 일" action={onCalendar && <button onClick={onCalendar} className={linkBtn}>일정</button>}>
-      {err && <p role="alert" className="mt-3 text-sm text-bad">할 일을 불러오지 못했어요 ({err})</p>}
+      {err && <p role="alert" className="mt-3 text-sm text-bad">{err}{!todos && <button type="button" className="ml-2 underline" onClick={() => void load()}>다시 불러오기</button>}</p>}
       {!todos && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
       <ul className="mt-1">
         {sorted.map((t) => (
           <li key={t.id}>
             <label className={`${row}${readOnly ? "" : " cursor-pointer"}`}>
-              <input type="checkbox" checked={t.done} disabled={readOnly} onChange={() => toggle(t)} className="peer sr-only" />
+              <input type="checkbox" checked={t.done} disabled={readOnly || changing !== null} onChange={() => void toggle(t)} className="peer sr-only" />
               <span aria-hidden className={`grid h-4 w-4 shrink-0 place-items-center rounded-sm border peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${t.done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"}`}>
                 {t.done && <Check className="h-3 w-3" strokeWidth={3} />}
               </span>
@@ -198,7 +228,7 @@ export function TodayTodos({ today, onCalendar, readOnly = false }: { today: str
       </ul>
       {todos?.length === 0 && <p className="px-2 pt-2 text-sm text-muted-foreground">오늘 할 일이 없어요.</p>}
       {!readOnly && <form className="mt-1 flex items-center gap-3 px-2 py-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <button type="submit" disabled={saving || !todos || !title.trim()} aria-label="할 일 저장" className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent disabled:opacity-40"><Plus className="h-4 w-4" /></button>
         <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="오늘 할 일 추가" placeholder="할 일 추가"
           onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />

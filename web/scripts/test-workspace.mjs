@@ -1,5 +1,5 @@
 // Local acceptance test. A temporary application directory isolates all writes.
-// The existing Karakeep library supplies a real PDF; NAS scans remain disabled.
+// The existing Karakeep library supplies a real PDF. NAS is a temporary directory; AI calls are stubbed.
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, symlink, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,14 +10,14 @@ import { once } from "node:events";
 import { chromium } from "playwright-core";
 const root=process.cwd(), work=await mkdtemp(join(tmpdir(),"refind-workspace-"));
 const port=Number(process.env.TEST_PORT||15189), url="http://127.0.0.1:"+port;
-const shots=resolve(root,"../docs/workspace/screens");
+const shots=process.env.REFIND_TEST_SHOTS ? resolve(process.env.REFIND_TEST_SHOTS) : join(work,"screens");
 await mkdir(shots,{recursive:true});
 await symlink(join(root,"dist"),join(work,"dist"));
 await symlink(join(root,".env.local"),join(work,".env.local"));
 await mkdir(join(work,"nas")); // an empty stand-in NAS: only the "ReFind 메모" folder gets written
 // a server left behind by an aborted run would answer instead of this build
 if(await fetch(url+"/api/health").then(()=>true,()=>false))throw Error(`Port ${port} is already in use (an old test server?). Stop it first.`);
-const server=spawn(process.execPath,[join(root,"build/server/index.js")],{cwd:work,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",PORT:String(port),NAS_ROOTS:"테스트NAS="+join(work,"nas"),REFIND_DATA_DIR:join(work,"notes")},stdio:["ignore","ignore","pipe"]});
+const server=spawn(process.execPath,[join(root,"build/server/index.js")],{cwd:work,env:{...process.env,NODE_ENV:"production",AI_PROVIDER:"openai",AI_BASE_URL:"http://127.0.0.1:9",AI_MODEL:"fixture",HOST:"127.0.0.1",PORT:String(port),NAS_ROOTS:"테스트NAS="+join(work,"nas"),REFIND_DATA_DIR:join(work,"notes")},stdio:["ignore","ignore","pipe"]});
 let errors="";server.stderr.on("data",c=>errors+=c);
 let browser;
 try{
@@ -35,7 +35,10 @@ try{
   // the palette shows 8 rows and a stored file can have many text copies (NAS pieces): ask for PDFs with its first word
   const pdfQuery=pdf.title.split(/[_ .]/)[0]+" pdf";
   browser=await chromium.connectOverCDP(process.env.CDP_URL||"http://127.0.0.1:9333");
-  for(const [width,height] of [[1280,800],[1440,900],[1920,1080],[390,844]]){
+  const viewports=[[1280,800],[1440,900],[1920,1080],[390,844]]
+    .filter(([width])=>!process.env.TEST_WIDTHS || process.env.TEST_WIDTHS.split(",").includes(String(width)));
+  assert.ok(viewports.length,"No matching browser test viewport");
+  for(const [width,height] of viewports){
     const context=await browser.newContext({viewport:{width,height},locale:"ko-KR",timezoneId:"Asia/Seoul"});
     try{
       let p=await context.newPage(),p2,problems=[];
@@ -64,6 +67,22 @@ try{
         // the one sidebar folds away with its own button and comes back
         await side().getByRole("button",{name:"사이드바 접기"}).click();assert.equal(await side().count(),0);
         await p.getByRole("button",{name:"사이드바 열기"}).click();await side().waitFor();
+      }
+      if(width<768){
+        // The mobile drawer must support creating a folder and opening a new memo inside it.
+        await p.getByRole("button",{name:"사이드바 열기"}).click();
+        await side().getByRole("button",{name:"메모 폴더 만들기"}).click();
+        const folderName=side().getByRole("textbox",{name:"폴더 이름"});
+        await folderName.fill("현장 노트");
+        await folderName.press("Enter");
+        await side().getByRole("button",{name:"현장 노트에 새 메모"}).click();
+        await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
+        assert.equal(await side().count(),0);
+        const folderNote=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("note");
+        const folderInfo=await fetch(url+"/api/notes/"+folderNote).then(r=>r.json());
+        assert.ok(folderInfo.folderId,"folder note created outside its folder");
+        await p.getByRole("button",{name:"사이드바 열기"}).click();
+        await side().getByRole("button",{name:"사이드바 접기"}).click();
       }
       await newMemo();
       const title="재탐색 인터뷰 · "+width+" 해상도에서 긴 한글 제목을 기록한 작업 문서";
@@ -124,9 +143,9 @@ try{
         assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).getByRole("tab",{name:"원문"}).getAttribute("aria-selected"),"true");
         if(width<1440){assert.equal(await side().count(),0);assert((await editor.boundingBox()).width>=440,"memo too narrow beside the original")}
         // quote into the memo: after the sentence's line, the sentence untouched, the caret back where the writer was
-        await p.getByRole("button",{name:"이 메모에 인용"}).waitFor().catch(async e=>{await p.screenshot({path:"/tmp/quote-fail.png"});throw e});
+        await p.getByRole("button",{name:"이 메모에 인용"}).waitFor().catch(async e=>{await p.screenshot({path:join(shots,"quote-fail.png")});throw e});
         const put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+id)&&r.ok());
-        await p.getByRole("button",{name:"이 메모에 인용"}).click();await put.catch(async e=>{await p.screenshot({path:"/tmp/quote-fail.png"});console.error("after click:",JSON.stringify((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body).slice(0,500),problems);throw e});
+        await p.getByRole("button",{name:"이 메모에 인용"}).click();await put.catch(async e=>{await p.screenshot({path:join(shots,"quote-fail.png")});console.error("after click:",JSON.stringify((await fetch(url+"/api/notes/"+id).then(r=>r.json())).body).slice(0,500),problems);throw e});
         const after=(await fetch(url+"/api/notes/"+id).then(r=>r.json())).body;
         const line=body.split("\n").slice(0,3).join("\n");
         assert(after.startsWith(line+"\n\n> "),"quote not right after the sentence's line");
@@ -319,7 +338,7 @@ try{
         assert.equal((await fetch(url+"/api/notes/"+gid).then(r=>r.json())).body,"첫 줄\n둘째 줄\n오프라인에서 쓴 줄");
         await p.getByRole("textbox",{name:"본문 (Markdown)"}).fill("첫 줄\n둘째 줄");await p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes(gid)&&r.ok());
         // NAS: the same menu writes "<NAS>/ReFind 메모/<title>.txt"; saving again rewrites that file
-        await memoMenu("내보내기");await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:"/tmp/nas-fail.png"});throw e});
+        await memoMenu("내보내기");await p.getByRole("menuitem",{name:"테스트NAS에 .txt로 저장"}).click({timeout:5000}).catch(async e=>{await p.screenshot({path:join(shots,"nas-fail.png")});throw e});
         await p.getByRole("status").filter({hasText:"저장했어요"}).waitFor();
         const nasFile=join(work,"nas","ReFind 메모","내보낼 메모 1차 초안.txt");
         assert.equal(await readFile(nasFile,"utf8"),"내보낼 메모: 1차/초안\r\n\r\n첫 줄\r\n둘째 줄\r\n");
@@ -414,8 +433,14 @@ try{
         await side.locator("summary",{hasText:"휴지통"}).click();
         await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 되살리기"}).click();await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).waitFor();
         await side.getByRole("button",{name:"이름 바꾼 메모 사본",exact:true}).focus();await p.keyboard.press("Delete");
-        p.once("dialog",d=>d.accept());await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).click();
+        // CDP can auto-dismiss native dialogs when a second client is connected. Capture the app's confirmation directly.
+        await p.evaluate(() => {
+          const original = window.confirm;
+          window.confirm = (message) => { window.__purgeConfirmation = message; window.confirm = original; return true; };
+        });
+        await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).click();
         await side.getByRole("button",{name:"‘이름 바꾼 메모 사본’ 완전히 지우기"}).waitFor({state:"detached"});
+        assert.match(await p.evaluate(() => window.__purgeConfirmation), /완전히/);
         assert.equal((await fetch(url+"/api/notes/"+copyId+"/restore",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:"{}"})).status,404);
         await side.getByRole("button",{name:"이름 바꾼 메모",exact:true}).click();
         await memoMenu("휴지통으로");
@@ -453,10 +478,16 @@ try{
         if(dated){
           await p.locator("xpath=//div[contains(normalize-space(.),'이날 필요한 자료') and not(.//div)]/following-sibling::div[1]//button").first().click();
           await p.getByRole("button",{name:"자세히",exact:true}).click();
-          await p.getByRole("button",{name:"돌아가기",exact:true}).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/cal-fail.png"});throw e});
-          // the calendar beside the docked original keeps a usable month grid
-          const grid=await p.locator("h1:has-text('월')").first().boundingBox();assert(grid&&grid.height<70,"calendar title wrapped: pane too narrow");
-          calendarNote="calendar → original OK, today's memos listed";
+          await p.getByRole("button",{name:"돌아가기",exact:true}).first().waitFor().catch(async e=>{await p.screenshot({path:join(shots,"cal-fail.png")});throw e});
+          const originalDay=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("day");
+          const reader=await p.locator(".rf-library-reader").boundingBox();
+          assert(reader&&reader.width>width*.72,"calendar original did not open across the workspace");
+          await p.getByRole("button",{name:"돌아가기",exact:true}).click();
+          const heading=p.locator("h1:has-text('월')").first();
+          await heading.waitFor();
+          assert((await heading.boundingBox()).height<70,"calendar title wrapped after returning");
+          assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("day"),originalDay);
+          calendarNote="calendar → full original → same date OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
         // map: a card → chosen (one Esc steps back) → Enter opens the original → back finds the same card chosen
         await command("3D 자료 지도 열기");await p.locator(".rf-space canvas").first().waitFor();
@@ -472,7 +503,7 @@ try{
         const again=p.locator(`.rf-mcard[data-map-card="${cardId}"]`);
         await again.click();await dock.waitFor();
         await again.press("Enter");
-        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:"/tmp/map-open-fail.png"});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
+        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:join(shots,"map-open-fail.png")});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
         await p.getByRole("button",{name:"돌아가기",exact:true}).click();
         await dock.waitFor();
         assert.equal(await p.locator(`.rf-mcard[data-map-card="${cardId}"]`).getAttribute("aria-pressed"),"true","the chosen card was lost after coming back from the original");
@@ -529,7 +560,7 @@ try{
         await qbox.fill(pdfQuery);await p.locator(`[data-source-id="${pdf.id}"]`).click();
         const cite=p.getByRole("button",{name:"작성 중인 메모에 인용"});await cite.waitFor();
         assert.equal(await count(),n0,"looking at a source made a memo");
-        if(width===1280)await p.screenshot({path:"/tmp/desk-cite-before.png"});
+        if(width===1280)await p.screenshot({path:join(shots,"desk-cite-before.png")});
         if(width===1920){ // saving the memo fails: the desk keeps its text and says so
           await p.route("**/api/notes",r=>r.request().method()==="POST"?r.fulfill({status:503,json:{error:"잠시 문제"}}):r.fallback());
           await cite.click();await p.getByText(/메모로 저장하지 못했어요.*쓰던 글은 그대로/).waitFor();
@@ -576,7 +607,7 @@ try{
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
         // the desk tab became the memo's tab
         assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("view"),"notes","the desk became the memo");
-        if(width===1280)await p.screenshot({path:"/tmp/desk-cite-after.png"});
+        if(width===1280)await p.screenshot({path:join(shots,"desk-cite-after.png")});
         // the source lists the paragraphs that cite it; one opens its memo beside the source with the paragraph selected
         const cited=p.getByRole("region",{name:"이 자료를 인용한 메모"});await cited.getByRole("button",{name:/이 자료를 인용한 문단/}).click();
         await cited.getByRole("button").filter({hasText:firstLine}).click();
@@ -585,7 +616,7 @@ try{
         await p.waitForFunction(i=>new URLSearchParams(location.hash.slice(1)).get("note")===i,id);
         await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});
         assert(await p.locator("iframe").first().isVisible(),"the original closed");
-        if(width===1280)await p.screenshot({path:"/tmp/cited-in.png"});
+        if(width===1280)await p.screenshot({path:join(shots,"cited-in.png")});
         await p.goto(url+"/#view=notes&note="+newId);await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
         // no original open: the memo is one page until the panel button opens the panel, on 연결
         assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0);await p.getByRole("button",{name:"옆 패널 (원문 · 연결 · AI 기록)"}).click();

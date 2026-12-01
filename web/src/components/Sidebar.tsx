@@ -1,4 +1,4 @@
-import { CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
+import { CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
 import { useState } from "react";
 import type { Health, NasStatus } from "../../shared/types";
 import { SidebarNotes } from "./Notes";
@@ -66,8 +66,10 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
   );
 }
 
-/** a phone has no sidebar: five places along the bottom, a new memo in the middle */
-export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onNas, onSearch, creating }: {
+/** Primary mobile actions and a drawer for folders, calendar, map, and settings. */
+export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onNas, onSearch, onMenu, menuOpen, creating }: {
+  onMenu: () => void;
+  menuOpen: boolean;
   current: "home" | "notes" | "all" | "folders" | null; onHome: () => void; onNotes: () => void; onNew: () => void; onLibrary: () => void; onNas: () => void; onSearch: () => void; creating: boolean;
 }) {
   const tab = (key: string, label: string, Icon: typeof Home, run: () => void) => (
@@ -81,6 +83,9 @@ export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onNas, o
       {tab("all", "자료함", Inbox, onLibrary)}
       {tab("folders", "NAS", HardDrive, onNas)}
       {tab("search", "찾기", Search, onSearch)}
+      <button type="button" onClick={onMenu} aria-label="사이드바 열기" aria-expanded={menuOpen}>
+        <PanelLeftOpen size={21} strokeWidth={1.8} />메뉴
+      </button>
     </nav>
   );
 }
