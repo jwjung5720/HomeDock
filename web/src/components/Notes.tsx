@@ -716,14 +716,24 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
 
 function ShortcutEntries() {
   const shortcuts = [
-    ["/", "줄 맨 앞에서: 인용·연결·서식 넣기"],
-    ["@", "다른 메모 연결"],
-    ["Ctrl K", "자료·메모 찾기, 명령"],
+    ["Ctrl B", "굵게"],
+    ["Ctrl I", "기울임"],
+    ["Ctrl Shift X", "취소선"],
+    ["Ctrl Alt 2", "2단계 제목으로 전환"],
+    ["/ (줄 맨 앞)", "서식 메뉴 · 이미지·표·링크·코드·자료 인용"],
+    ["@", "다른 메모 연결 (공백 뒤 또는 줄 맨 앞)"],
+    ["[] + Space", "줄 맨 앞에서 할 일 체크박스 만들기"],
+    ["Tab / Shift Tab", "목록 들여쓰기 · 내어쓰기"],
+    ["Tab / Shift Tab (표)", "다음 셀 · 이전 셀로 이동"],
+    ["Enter (표)", "행 추가 · 빈 행에서 표 끝내기"],
     ["Alt ↑ ↓", "줄 위아래로 옮기기"],
-    ["Ctrl Alt 2", "제목으로"],
-    ["Ctrl B · Ctrl I", "굵게 · 기울임"],
+    ["Alt Shift ↑ ↓", "줄 위아래로 복제"],
+    ["Ctrl Enter (링크)", "커서가 있는 링크 열기"],
+    ["Ctrl K", "자료·메모 및 명령 검색"],
     ["Ctrl Shift E", "근거 찾기 (커서 문장·고른 글)"],
-    ["Ctrl Z", "되돌리기 (서식도)"],
+    ["Ctrl S", "메모 즉시 저장"],
+    ["Ctrl Z", "되돌리기"],
+    ["Ctrl Y / ⌘ Shift Z", "되돌린 편집 다시 실행 (Windows·Linux / Mac)"],
     ["Ctrl B (본문 밖)", "사이드바 접기·펴기"],
   ];
   return shortcuts.map(([keys, action]) => (

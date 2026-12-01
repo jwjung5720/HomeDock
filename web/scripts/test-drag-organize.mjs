@@ -75,6 +75,10 @@ try {
   const shortcuts = page.locator("summary").filter({ hasText: /^단축키$/ });
   await shortcuts.click();
   await page.getByText("줄 위아래로 옮기기", { exact: true }).waitFor();
+  await page.getByText("취소선", { exact: true }).waitFor();
+  await page.getByText("메모 즉시 저장", { exact: true }).waitFor();
+  await page.getByText("다음 셀 · 이전 셀로 이동", { exact: true }).waitFor();
+  assert.equal(await page.locator("summary + dl kbd").filter({ hasText: /^Ctrl U$/ }).count(), 0);
   assert.equal(await page.getByText("Claude가 이 메모를 읽은 기록", { exact: true }).count(), 0);
   await shortcuts.click();
   console.log("PASS: the inline memo footer opens keyboard shortcuts in place of Claude read history");
