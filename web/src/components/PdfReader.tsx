@@ -31,15 +31,9 @@ export default function PdfReader({ url, page, onPick, onPages }: {
       setDoc(d);
       onPages?.(d.numPages);
     }).catch((e: Error) => { if (live) setError(e.message || "PDF를 열지 못했어요"); }); // also after unmount (worker terminated)
-    return () => { live = false; task.destroy().catch(() => {}); };
+    // pdf.js throws inside its worker when a document is torn down mid-load, so let the load settle first
+    return () => { live = false; const end = () => { task.destroy().catch(() => {}); }; task.promise.then(end, end); };
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
-  // closing a PDF while pdf.js is still loading it rejects promises inside pdf.js that nobody can await:
-  // that is the expected end of the load, not an error to show
-  useEffect(() => {
-    const quiet = (e: PromiseRejectionEvent) => { if (/Worker was terminated|Worker was destroyed|Transport destroyed/.test(String(e.reason?.message ?? e.reason))) e.preventDefault(); };
-    addEventListener("unhandledrejection", quiet);
-    return () => { setTimeout(() => removeEventListener("unhandledrejection", quiet), 2000); };
-  }, []);
 
   // the page width follows the pane (up to a comfortable reading width)
   useEffect(() => {
