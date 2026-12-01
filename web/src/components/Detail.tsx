@@ -409,7 +409,7 @@ export default function Detail({
           {onMap && (
             <button onClick={() => onMap(d.id)} className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent">
               <Orbit className="h-3.5 w-3.5" />
-              지도에서 보기
+              주변 자료 탐색
             </button>
           )}
         </div>
@@ -531,7 +531,7 @@ export default function Detail({
         {onMap && d && (split || docked) && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
             <Orbit className="h-4 w-4" />
-            <span>지도에서 보기</span>
+            <span>주변 자료 탐색</span>
           </button>
         )}
         {openHref && d!.where.state === "ok" && (

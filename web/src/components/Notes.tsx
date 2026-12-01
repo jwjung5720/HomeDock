@@ -853,7 +853,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
               {!preview && <button role="menuitem" onClick={() => { setMore(null); dispatchEvent(new CustomEvent("refind:support-find", { detail: id })); }}><Search size={16} />이 문장 근거 찾기</button>}
               <button role="menuitem" onClick={() => { setMore(null); setPreview(false); dispatchEvent(new CustomEvent("refind:support-check", { detail: id })); }}><ListChecks size={16} />근거 검사</button>
               <button role="menuitem" onClick={() => { setMore(null); setPreview(!preview); }}><FileSearch size={16} />{preview ? "편집으로 돌아가기" : "읽기 화면으로 보기"}</button>
-              {onMap && <button role="menuitem" onClick={() => { setMore(null); onMap(id); }}><Link2 size={16} />지도에서 보기</button>}
+              {onMap && <button role="menuitem" onClick={() => { setMore(null); onMap(id); }}><Link2 size={16} />주변 자료 탐색</button>}
               <button role="menuitem" onClick={() => { setMore(null); setKeys(true); }}><span className="w-4 text-center text-xs font-bold">⌘</span>단축키</button>
               <hr />
               <button role="menuitem" className="danger" onClick={() => { setMore(null); void remove(); }}><Trash2 size={16} />휴지통으로</button>
@@ -1023,7 +1023,7 @@ function EvidencePanel({ items, onOpen, onRelink, onFind, onMap }: { items: Retu
         <Link2 className="h-4 w-4 text-muted-foreground" />
         근거 <span className="font-normal text-muted-foreground">{items.length}</span>
         {broken > 0 && <span className="ml-auto rounded bg-hl/30 px-1.5 py-0.5 text-xs font-medium">확인 필요 {broken}</span>}
-        {onMap && <button type="button" onClick={onMap} title="이 메모를 가운데 두고 근거로 이어진 원문들을 3D 지도에서 보기" className={`${broken > 0 ? "" : "ml-auto"} rounded px-1.5 py-0.5 text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground`}>지도에서 보기</button>}
+        {onMap && <button type="button" onClick={onMap} title="이 메모에서 시작해 인용한 원문과 이어진 자료를 기억 탐색에서 보기" className={`${broken > 0 ? "" : "ml-auto"} rounded px-1.5 py-0.5 text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground`}>주변 자료 탐색</button>}
       </h2>
       {!items.length && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">

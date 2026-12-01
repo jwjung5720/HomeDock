@@ -46,7 +46,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
         {place("all", "자료함", Inbox, onLibrary)}
         {place("folders", "NAS", HardDrive, onNas, files ? files.toLocaleString() : undefined)}
         {place("calendar", "일정", CalendarDays, onCalendar)}
-        {place("map", "지도", Orbit, onMap)}
+        {place("map", "기억 탐색", Orbit, onMap)}
       </nav>
       <div className="rf-side-sec rf-note-section">
         <span>메모</span>
