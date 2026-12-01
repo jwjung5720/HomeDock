@@ -27,7 +27,7 @@ import Compare from "./components/Compare.tsx";
 import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
 import ResultCard, { ItemTable, ResultRow } from "./components/ResultCard.tsx";
-import { applyTheme, KIND, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
+import { applyTheme, KIND, LoadFailed, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
 import SearchWorkspace from "./components/SearchWorkspace.tsx";
 import DocHits from "./components/DocHits.tsx";
 
@@ -815,7 +815,7 @@ export default function App() {
   return (
     <div className="desk-shell rf-shell flex h-full">
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
-      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"||view==="activity"?"home":view==="all"&&!q?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
+      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"?"home":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
         onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onMap={()=>fromPanel(()=>{setMapFocus(null);navigate("map");})} onSearch={()=>{setDrawer(false);setSearching(true);}}
         onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>fromPanel(()=>navigate("folders"))} theme={theme} pickTheme={pickTheme}/>}
@@ -842,6 +842,7 @@ export default function App() {
               more={!!asked?.more}
               shown={shown}
               err={err}
+              onRetry={load}
               counts={counts}
               kind={kind}
               setKind={setKind}
@@ -862,8 +863,8 @@ export default function App() {
                   {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
                   {/기한|마감|제출|언제|일정|날짜|시험|며칠/.test(q) && (
                     <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                      <CalendarDays className="h-4 w-4 shrink-0" />파일 속 날짜(기한·시험)는 캘린더에 모여 있어요.
-                      <button onClick={() => navigate("calendar")} className="font-medium text-primary underline-offset-4 hover:underline">캘린더에서 보기</button>
+                      <CalendarDays className="h-4 w-4 shrink-0" />파일 속 날짜(기한·시험)는 일정에 모여 있어요.
+                      <button onClick={() => navigate("calendar")} className="font-medium text-primary underline-offset-4 hover:underline">일정에서 보기</button>
                     </p>
                   )}
                   {filters}<NoteHits q={q} onOpen={openNote} onCount={setMemoHits} /><DocHits q={q} onOpen={(d) => { setProjectDoc({ ...d, at: Date.now() }); navigate("projects"); }} />
@@ -886,7 +887,7 @@ export default function App() {
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
               <h1 className="text-[28px] font-bold tracking-tight">{q ? <button onClick={() => setSearching(true)} title="검색어 바꾸기" className="text-left hover:text-primary">{q}</button> : <>자료함 {items && <span className="text-base font-semibold text-muted-foreground tabular-nums">{items.length.toLocaleString()}개{nasFiles ? ` · NAS ${nasFiles.toLocaleString()}개` : ""}</span>}</>}</h1>
               {!q && <span className="ml-auto flex flex-wrap gap-2">
-                <button onClick={() => setSearching(true)} className="rf-chip-btn inline-flex items-center gap-1.5"><Search className="h-4 w-4" />자료 안에서 찾기</button>
+                <button onClick={() => setSearching(true)} className="rf-chip-btn inline-flex !h-9 items-center gap-1.5 !rounded-[10px] !px-3.5"><Search className="h-4 w-4" />자료 안에서 찾기</button>
                 <button onClick={() => setAdding(true)} className="rf-new !m-0 !h-9 px-4"><Plus className="h-4 w-4" />자료 넣기</button>
               </span>}
             </div>
@@ -905,7 +906,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-            {!q && <span className="mx-1 h-5 w-px bg-border" aria-hidden />}
+            {!q && <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />}
             {!q && ([["","모든 출처"],["stored","저장한 자료"],["web","웹"],["nas","NAS"]] as const).map(([k,l])=>
               <button key={l} onClick={()=>setSourceFilter(k)} aria-pressed={sourceFilter===k} className={`inline-flex h-7 items-center rounded px-2.5 text-sm ${sourceFilter===k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>{l}</button>)}
             {!q && tags.length > 0 && <select aria-label="태그" value={tagFilter} onChange={e=>setTagFilter(e.target.value)} className="h-7 rounded bg-muted px-2 text-sm text-muted-foreground"><option value="">모든 태그</option>{tags.map(t=><option key={t}>{t}</option>)}</select>}
@@ -921,7 +922,7 @@ export default function App() {
             </div>
             {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
             {q && <NoteHits q={q} onOpen={openNote} />}
-            {err && <p className="mt-6 rounded-lg border border-bad/40 bg-bad/5 p-4 text-sm text-bad">{err}</p>}
+            {err && <LoadFailed className="mt-6" what={q ? "검색 결과를" : "자료를"} err={err} onRetry={load} />}
             {!items && (
               <div className="grid place-items-center py-24 text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin" />
@@ -1055,7 +1056,7 @@ export default function App() {
       )}
         </div>
       </div>
-      {phone && <BottomBar current={searching?null:view==="home"||view==="activity"?"home":view==="notes"?"notes":view==="all"&&!q?"all":null} creating={creating}
+      {phone && <BottomBar current={searching?null:view==="home"?"home":view==="notes"?"notes":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":null} creating={creating}
         onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
       <Toaster/>
       {compare && (
@@ -1177,7 +1178,7 @@ export default function App() {
                   {([
                     ["새 메모", NotebookPen, () => void newNote()],
                     ["자료 넣기", Plus, () => setAdding(true)],
-                    ["캘린더 열기", CalendarDays, () => navigate("calendar")],
+                    ["일정 열기", CalendarDays, () => navigate("calendar")],
                     ["3D 자료 지도 열기", Orbit, () => { setMapFocus(null); navigate("map"); }],
                     ["작성 데스크", Files, openHome],
                   ] as const).map(([label, I, run]) => (

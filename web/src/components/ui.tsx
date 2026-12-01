@@ -108,3 +108,17 @@ export function Thumb({ item, className = "" }: { item: Item; className?: string
     </div>
   );
 }
+
+/** a request's error in words a person can act on: the server's own sentence, or what kind of failure it was */
+export const errorWords = (msg: string) =>
+  /failed to fetch|networkerror|load failed/i.test(msg) ? "서버에 연결하지 못했어요." : /^오류 5\d\d$/.test(msg) ? `서버에서 문제가 생겼어요 (${msg}).` : msg;
+
+/** A list that could not be loaded: what failed, why, and a way to try again. */
+export function LoadFailed({ what, err, onRetry, className = "" }: { what: string; err: string; onRetry?: () => void; className?: string }) {
+  return (
+    <div role="alert" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-bad/40 bg-bad/5 px-4 py-3 text-sm text-bad ${className}`}>
+      <span><b className="font-semibold">{what} 불러오지 못했어요.</b> {errorWords(err)}</span>
+      {onRetry && <button type="button" onClick={onRetry} className="rounded-md border border-current px-2 py-0.5 text-xs font-semibold hover:bg-bad/10">다시 시도</button>}
+    </div>
+  );
+}
