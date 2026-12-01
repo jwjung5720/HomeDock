@@ -168,7 +168,7 @@ try{
       await p.getByRole("button",{name:"돌아가기",exact:true}).click();
       const openMemo=async()=>{
         if(await p.locator('[role=dialog][aria-label="검색"]').count())await p.keyboard.press("Escape");
-        if(width<768){await bottom().getByRole("button",{name:"메모",exact:true}).click();await p.getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();}
+        if(width<768){await bottom().getByRole("button",{name:"메모",exact:true}).click();await p.locator("main").getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();}
         else await side().getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();
         await editor.waitFor();
       };
