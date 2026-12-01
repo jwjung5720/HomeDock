@@ -26,9 +26,9 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ query: string; matches: Map<string, Match> } | null>(null);
   const [period, setPeriod] = useState(0);
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState<number | null>(null);
   const [reset, setReset] = useState(0);
-  const [trail, setTrail] = useState<{ period: number; id: string | null }[]>([]);
+  const [trail, setTrail] = useState<{ period: number; page: number; id: string | null }[]>([]);
   const { layers, byId, locations, links } = useMemo(() => {
     const byId = new Map(map?.nodes.map((node) => [node.id, node]));
     const buckets = new Map<string, MapNode[]>();
@@ -74,6 +74,10 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const matches = query && results?.query === query ? results.matches : null;
   const matching = useMemo(() => matches ? new Set(matches.keys()) : null, [matches]);
   const activeLayer = layers[active];
+  const pageOf = (id: string, layer: number) =>
+    Math.floor(Math.max(0, layers[layer]?.nodes.findIndex((node) => node.id === id) ?? 0) / LAYER_SLOTS);
+  const pageCount = Math.max(1, Math.ceil((activeLayer?.nodes.length ?? 0) / LAYER_SLOTS));
+  const safePage = Math.min(page ?? (selected ? pageOf(selected.id, active) : 0), pageCount - 1);
   const edges = useMemo(() => (selected ? [...links.get(selected.id) ?? []].sort((a, b) => strength(b) - strength(a)) : []), [selected, links]);
   const details = useMemo(() => {
     const peers = new Map<string, { node: MapNode; link: MapLink }>();
@@ -84,12 +88,13 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     }
     return [...peers.values()];
   }, [byId, selected, edges]);
-  const remember = () => setTrail((previous) => [...previous.slice(-19), { period: active, id: selected?.id ?? null }]);
+  const remember = () => setTrail((previous) => [...previous.slice(-19), { period: active, page: safePage, id: selected?.id ?? null }]);
   const select = (id: string) => {
     if (selected?.id === id) return;
     remember();
-    setPeriod(locations.get(id) ?? active);
-    setPage(0);
+    const next = locations.get(id) ?? active;
+    setPeriod(next);
+    setPage(pageOf(id, next));
     onSelect(id);
   };
   const move = (i: number) => {
@@ -99,16 +104,19 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     setPage(0);
     onSelect(null);
   };
+  const travel = (i: number) => {
+    setPeriod(i);
+    setPage(0);
+    onSelect(null);
+  };
   const back = () => {
     const last = trail.at(-1);
     if (!last) return;
     setTrail((previous) => previous.slice(0, -1));
     setPeriod(last.period);
-    setPage(0);
+    setPage(last.page);
     onSelect(last.id);
   };
-  const pageCount = Math.max(1, Math.ceil((activeLayer?.nodes.length ?? 0) / LAYER_SLOTS));
-  const safePage = Math.min(page, pageCount - 1);
   const hit = selected && matches?.get(selected.id);
   const open = (node: MapNode) => {
     if (node.kind === "note") return onOpenNote(node.id.slice(5), hit?.line);
@@ -125,7 +133,7 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     {error ? <p role="alert">자료 지도를 불러오지 못했어요. <button onClick={retry}>다시 시도</button></p>
       : !map ? <p role="status">자료 지도를 불러오는 중…</p>
       : !layers.length ? <p>지도에 표시할 자료가 아직 없어요.</p>
-      : <div className="rf-float-content rf-time-content" data-has-selection={selected ? "" : undefined}>
+      : <div className="rf-float-content rf-time-content">
         <nav className="rf-time-sidebar" aria-label="검색과 시기 이동">
           <form className="rf-float-search" role="search" onSubmit={(event) => { event.preventDefault(); setQuery(input.trim()); }}>
             <Search size={16} aria-hidden />
@@ -153,31 +161,30 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
           </div>
         </nav>
         <div className="rf-float-stage rf-time-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
-          <TemporalScene layers={layers} active={active} page={safePage} selected={selected?.id ?? null} matching={matching} ties={edges} reset={reset} dark={dark} onPick={select}
-            onMove={(delta) => { if (active + delta >= 0 && active + delta < layers.length) move(active + delta); }} />
+          <TemporalScene layers={layers} active={active} page={safePage} selected={selected?.id ?? null} matching={matching} ties={edges} reset={reset} dark={dark}
+            onPick={select} onTravel={travel} />
           <div className="rf-time-stage-title">
             <small>{active + 1} / {layers.length}{pageCount > 1 ? ` · 묶음 ${safePage + 1}/${pageCount}` : ""}</small>
             <h2>{query ? `“${query}”의 자료` : activeLayer.label}</h2>
           </div>
           <div className="rf-graph-tools">
             {pageCount > 1 && <>
-              <button type="button" aria-label="이전 묶음" title="이 시기 이전 자료" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><ChevronLeft size={16} /></button>
-              <button type="button" aria-label="다음 묶음" title="이 시기 다음 자료" disabled={safePage + 1 >= pageCount} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}><ChevronRight size={16} /></button>
+              <button type="button" aria-label="이전 묶음" title="이 시기 이전 자료" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}><ChevronLeft size={16} /></button>
+              <button type="button" aria-label="다음 묶음" title="이 시기 다음 자료" disabled={safePage + 1 >= pageCount} onClick={() => setPage(safePage + 1)}><ChevronRight size={16} /></button>
             </>}
             <button type="button" aria-label="시점 초기화" title="시점 초기화" onClick={() => setReset((n) => n + 1)}><RotateCcw size={16} /></button>
             <button type="button" aria-label="최근 시기로" title="최근 시기로" disabled={active === 0} onClick={() => move(active - 1)}><ArrowUp size={16} /></button>
             <button type="button" aria-label="이전 시기로" title="이전 시기로" disabled={active + 1 === layers.length} onClick={() => move(active + 1)}><ArrowDown size={16} /></button>
           </div>
-          <div className="rf-graph-guide">드래그로 회전 · 휠로 시기 이동</div>
-          {!selected && <aside className="rf-graph-inspector rf-graph-inspector-idle" aria-label="중심 자료 미리보기">
-            <h2>자료를 골라 보세요</h2>
-            <p className="rf-graph-place">선택하면 본문 미리보기와 연결된 자료가 표시됩니다.</p>
-          </aside>}
+          <div className="rf-graph-guide">드래그로 회전 · 휠로 앞뒤 이동</div>
         </div>
-        {selected && <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
+        {!selected ? <aside className="rf-graph-inspector rf-graph-inspector-idle" aria-label="중심 자료 미리보기">
+          <h2>자료를 골라 보세요</h2>
+          <p className="rf-graph-place">선택하면 본문 미리보기와 연결된 자료가 표시됩니다.</p>
+        </aside> : <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
           <div className="rf-graph-inspector-head">
             {trail.length > 0 ? <button type="button" className="rf-graph-back" onClick={back}><ArrowLeft size={15} /> 이전 자료</button> : <span />}
-            <button type="button" className="rf-graph-close" aria-label="미리보기 닫기" title="미리보기 닫기" onClick={() => onSelect(null)}><X size={15} /></button>
+            <button type="button" className="rf-graph-close" aria-label="미리보기 닫기" title="미리보기 닫기" onClick={() => { setPeriod(active); onSelect(null); }}><X size={15} /></button>
           </div>
           <div className="rf-graph-inspector-top">
             <small>{kindName(selected.kind)} · {monthTitle(monthOf(selected.date))}</small>

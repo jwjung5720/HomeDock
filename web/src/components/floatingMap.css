@@ -10,9 +10,8 @@
 .rf-float-search:focus-within{border-color:hsl(var(--primary))}
 .rf-float-map>p{padding:16px}
 
-/* Full-width 2-col stage by default; 3-col only when a document is selected */
-.rf-float-content{display:grid;grid-template-columns:clamp(180px,19vw,250px) minmax(0,1fr);min-height:0;flex:1}
-.rf-time-content[data-has-selection]{grid-template-columns:clamp(180px,19vw,250px) minmax(0,1fr) clamp(230px,23vw,310px)}
+/* Keep the camera viewport the same width when preview content changes. */
+.rf-float-content{display:grid;grid-template-columns:clamp(180px,19vw,250px) minmax(0,1fr) clamp(230px,23vw,310px);min-height:0;flex:1}
 
 .rf-time-sidebar{overflow:auto;min-height:0;min-width:0;border-right:1px solid hsl(var(--border));background:hsl(var(--card))}
 .rf-time-sidebar .rf-float-search{margin:12px;width:calc(100% - 24px)}
@@ -48,8 +47,8 @@
 .rf-graph-tools button:disabled{opacity:.35;cursor:default}
 .rf-graph-guide{position:absolute;bottom:14px;left:16px;pointer-events:none;color:hsl(var(--muted-foreground));font-size:.74rem}
 
-/* Floating compact idle hint when nothing is selected (frees +290px for 3D corridor!) */
-.rf-graph-inspector-idle{position:absolute;right:16px;bottom:72px;z-index:10;max-width:290px;padding:10px 14px;border-radius:10px;border:1px solid hsl(var(--border));background:hsl(var(--card));box-shadow:0 8px 24px rgba(0,0,0,.14)}
+/* The right column remains in place before and after selection. */
+.rf-graph-inspector-idle{padding:16px;border-left:1px solid hsl(var(--border));background:hsl(var(--card))}
 .rf-graph-inspector-idle h2{margin:0 0 2px;font-size:.82rem;font-weight:650}
 .rf-graph-inspector-idle p{margin:0;font-size:.74rem}
 
@@ -73,9 +72,9 @@
 .rf-graph-viewport[data-unavailable] .rf-graph-labels{position:static;display:flex;align-content:start;gap:8px;flex-wrap:wrap;pointer-events:auto}
 .rf-graph-viewport[data-unavailable] .rf-graph-label{position:static;transform:none!important;visibility:visible!important;max-width:65%}
 
-@media(max-width:1050px){.rf-time-content[data-has-selection]{grid-template-columns:165px minmax(0,1fr) 215px}}
+@media(max-width:1050px){.rf-time-content{grid-template-columns:165px minmax(0,1fr) 215px}}
 @media(max-width:760px){
-  .rf-float-content,.rf-time-content[data-has-selection]{display:flex;flex-direction:column;overflow:auto}
+  .rf-float-content{display:flex;flex-direction:column;overflow:auto}
   .rf-time-sidebar{min-height:0;max-height:230px;flex:none;border-right:0;border-bottom:1px solid hsl(var(--border))}
   .rf-time-periods{display:flex;align-items:center;gap:5px;overflow:auto}
   .rf-time-periods h2,.rf-time-periods>button{flex:none;white-space:nowrap}

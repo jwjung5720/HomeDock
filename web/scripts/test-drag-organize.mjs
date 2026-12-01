@@ -106,6 +106,7 @@ try {
   await page.route("**/api/map", (route) => route.fulfill({ json: {
     basis: "project", groups: [], nodes: [
       { id: anchor, title: note.title, kind: "note", date: "2026-12-02", group: "메모", where: { label: "메모" } },
+      { id: "same-month", title: "같은 달 두 번째 자료", kind: "text", date: "2026-12-01", group: "자료함", where: { label: "자료함" } },
       { id: source, title: "지도 테스트 PDF", kind: "pdf", date: "2026-11-01", group: "NAS", where: { label: "NAS" }, preview: "프로젝트 실험의 원문 데이터" },
       { id: "other", title: "연결 없는 자료", kind: "link", date: "2026-10-30", group: "자료함", where: { label: "자료함" } },
     ], links: [{ a: anchor, b: source, type: "evidence", score: 1 }],
@@ -118,6 +119,25 @@ try {
   await canvas.waitFor();
   assert.equal(await canvas.evaluate((element) => !!element.getContext("webgl2")), true);
   await details.getByRole("heading", { name: "자료를 골라 보세요" }).waitFor();
+  const currentDoc = map.getByRole("button", { name: "같은 달 두 번째 자료 선택" });
+  await currentDoc.waitFor();
+  const original = await currentDoc.boundingBox();
+  await currentDoc.click();
+  await details.getByRole("heading", { name: "같은 달 두 번째 자료" }).waitFor();
+  const afterSelection = await currentDoc.boundingBox();
+  assert(Math.hypot(afterSelection.x - original.x, afterSelection.y - original.y) < 3, "same-period selection moved the document");
+  await details.getByRole("button", { name: "미리보기 닫기" }).click();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await canvas.dispatchEvent("wheel", { deltaY: 85, deltaMode: 0 });
+  await page.waitForFunction((y) => Math.abs(document.querySelector('[aria-label="같은 달 두 번째 자료 선택"]').getBoundingClientRect().top - y) > 2, original.y);
+  assert.equal(await periods.getByRole("button", { name: /2026년 12월/ }).getAttribute("aria-pressed"), "true", "a small scroll jumped an entire period");
+  for (let i = 0; i < 3; i++) await canvas.dispatchEvent("wheel", { deltaY: 180, deltaMode: 0 });
+  await page.waitForFunction(() => [...document.querySelectorAll(".rf-time-periods button")].some((b) => b.getAttribute("aria-pressed") === "true" && b.textContent.includes("2026년 11월")));
+  await canvas.dispatchEvent("wheel", { deltaY: -160, deltaMode: 0 });
+  await canvas.dispatchEvent("wheel", { deltaY: -160, deltaMode: 0 });
+  await page.waitForFunction(() => [...document.querySelectorAll(".rf-time-periods button")].some((b) => b.getAttribute("aria-pressed") === "true" && b.textContent.includes("2026년 12월")));
+  console.log("PASS: selecting a document preserves its screen position; wheel travels smoothly in both directions");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const search = map.getByRole("textbox", { name: "지도에서 시작할 자료 찾기" });
   await search.fill("실험 결과");
   await search.press("Enter");

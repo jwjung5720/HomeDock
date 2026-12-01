@@ -13,13 +13,13 @@ const columns = [
   [-1.95, -2.05, -2.4], [2.0, -2.05, -2.4],
 ] as const;
 
-export default function TemporalScene({ layers, active, page, selected, matching, ties, reset, dark, onPick, onMove }: {
+export default function TemporalScene({ layers, active, page, selected, matching, ties, reset, dark, onPick, onTravel }: {
   layers: TimeLayer[]; active: number; page: number; selected: string | null; matching: Set<string> | null; ties: MapLink[];
-  reset: number; dark: boolean; onPick: (id: string) => void; onMove: (delta: number) => void;
+  reset: number; dark: boolean; onPick: (id: string) => void; onTravel: (index: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const callbacks = useRef({ onPick, onMove });
-  callbacks.current = { onPick, onMove };
+  const callbacks = useRef({ onPick, onTravel });
+  callbacks.current = { onPick, onTravel };
   const labels = useRef(new Map<string, HTMLButtonElement>());
   const [unavailable, setUnavailable] = useState(false);
   const api = useRef<{
@@ -61,8 +61,9 @@ export default function TemporalScene({ layers, active, page, selected, matching
     const ray = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0, w = 1, h = 1, layer = 0, chosen: string | null = null, fingerprint = "";
-    let lastWheel = 0, downX = 0, downY = 0;
+    let frame = 0, w = 1, h = 1, layer = 0, chosen: string | null = null;
+    let renderedLayer = -1, layerCount = 0, downX = 0, downY = 0;
+    let wheelGoal: number | null = null, wheelCommit: number | null = null;
     const worldTarget = new THREE.Vector3();
     const eye = new THREE.Vector3();
     let visible = new Set<string>();
@@ -89,10 +90,20 @@ export default function TemporalScene({ layers, active, page, selected, matching
       return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, opacity, transparent: true }));
     };
     const draw = () => {
+      for (const book of books.values()) {
+        const distance = -book.userData.layer * GAP - controls.target.z;
+        const opacity = THREE.MathUtils.clamp(1 - (distance - .65) / (GAP * .42), 0, 1);
+        (book.material as THREE.MeshStandardMaterial).opacity = opacity;
+        book.visible = opacity > .01;
+        if (book.children[0]) book.children[0].visible = opacity > .6;
+      }
       renderer.render(scene, camera);
       for (const [id, label] of labels.current) {
         const book = books.get(id);
-        if (!book || !visible.has(id)) { label.style.visibility = "hidden"; continue; }
+        if (!book?.visible || !visible.has(id) || (book.material as THREE.MeshStandardMaterial).opacity < .6) {
+          label.style.visibility = "hidden";
+          continue;
+        }
         projected.copy(book.position);
         projected.y += 1.08;
         projected.z += .19;
@@ -107,12 +118,16 @@ export default function TemporalScene({ layers, active, page, selected, matching
         }
       }
     };
-    const cancel = () => { if (frame) cancelAnimationFrame(frame); frame = 0; };
+    const cancel = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      wheelGoal = null;
+    };
     const focus = (index: number, id: string | null) => {
       layer = index;
       chosen = id;
       const point = id ? books.get(id)?.position : null;
-      worldTarget.set(point?.x ?? 0, point?.y ?? .25, point?.z ?? -index * GAP);
+      worldTarget.set(point?.x ?? 0, point?.y ?? .25, -index * GAP);
       eye.copy(worldTarget).add(new THREE.Vector3(point ? .55 : 0, point ? .95 : .75, 13.2 * Math.max(1, .96 / camera.aspect)));
       cancel();
       if (reduce.matches || document.hidden) {
@@ -133,6 +148,8 @@ export default function TemporalScene({ layers, active, page, selected, matching
     };
     const load = (groups: TimeLayer[], index: number, pageIndex: number, id: string | null, hits: Set<string> | null, edges: MapLink[], isDark: boolean) => {
       clear();
+      layerCount = groups.length;
+      chosen = id;
       // Harmonize WebGL fog, corridor, and warm paper/ink slab palette with the rest of ReFind
       scene.fog = new THREE.Fog(isDark ? 0x181715 : 0xf2f0ea, 22, 70);
       hemi.color.setHex(isDark ? 0xfffaf0 : 0xffffff);
@@ -155,11 +172,9 @@ export default function TemporalScene({ layers, active, page, selected, matching
         for (const x of [-wall, -3.3, 0, 3.3, wall]) frame.push(x, floor, z + GAP / 2, x, floor, z - GAP / 2);
         for (const x of [-wall, wall]) frame.push(x, ceiling, z + GAP / 2, x, ceiling, z - GAP / 2);
         objects.add(line(frame, frameColor, alpha));
-        if (i < index) return;
-        const sorted = [...group.nodes].sort((a,b) => Number(b.id === id) - Number(a.id === id)
-          || Number(connected.has(b.id) || hits?.has(b.id)) - Number(connected.has(a.id) || hits?.has(a.id)));
+        if (i < index - 1) return;
         const offset = i === index ? pageIndex * LAYER_SLOTS : 0;
-        const included = sorted.slice(offset, offset + LAYER_SLOTS);
+        const included = group.nodes.slice(offset, offset + LAYER_SLOTS);
         included.forEach((node, j) => {
           const [x, y, dz] = columns[j];
           const lit = node.id === id || connected.has(node.id) || hits?.has(node.id);
@@ -169,9 +184,10 @@ export default function TemporalScene({ layers, active, page, selected, matching
             : node.kind === "pdf" ? (isDark ? 0xc48b66 : 0xdba784)
             : (isDark ? 0x9b9589 : 0xc2bcb0);
           const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.94, .24),
-            new THREE.MeshStandardMaterial({ color: muted ? mutedColor : tone, roughness: .68, metalness: .04 }));
+            new THREE.MeshStandardMaterial({ color: muted ? mutedColor : tone, roughness: .68, metalness: .04, transparent: true }));
           mesh.position.set(x, y, z + dz);
           mesh.userData.id = node.id;
+          mesh.userData.layer = i;
           const strokes: number[] = [];
           for (const [k, end] of [.34,.40,.24].entries()) strokes.push(-.40,.42-k*.23,.126,end,.42-k*.23,.126);
           mesh.add(line(strokes, muted ? mutedStroke : strokeColor, .75));
@@ -186,9 +202,17 @@ export default function TemporalScene({ layers, active, page, selected, matching
           objects.add(arcLine(a.position, b.position, arcCol, .88));
         }
       }
-      const next = `${index}:${pageIndex}:${id ?? ""}`;
-      if (next !== fingerprint) { fingerprint = next; focus(index, id); }
-      else draw();
+      const changedPeriod = index !== renderedLayer;
+      renderedLayer = index;
+      if (index === wheelCommit) {
+        wheelCommit = null;
+        draw();
+      } else if (changedPeriod) {
+        wheelCommit = null;
+        focus(index, id);
+      } else {
+        draw();
+      }
     };
     const resize = () => {
       w = Math.max(1, el.clientWidth); h = Math.max(1, el.clientHeight);
@@ -202,11 +226,35 @@ export default function TemporalScene({ layers, active, page, selected, matching
     controls.addEventListener("change", draw);
     controls.addEventListener("start", cancel);
     const wheel = (event: WheelEvent) => {
-      if (!event.deltaY) return;
+      if (!event.deltaY || event.ctrlKey || !layerCount) return;
       event.preventDefault();
-      if (performance.now() - lastWheel < 250) return;
-      lastWheel = performance.now();
-      callbacks.current.onMove(event.deltaY > 0 ? 1 : -1);
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? h : 1;
+      const delta = THREE.MathUtils.clamp(event.deltaY * unit, -220, 220) * .017;
+      const continuing = wheelGoal !== null;
+      if (!continuing) cancel();
+      wheelGoal = THREE.MathUtils.clamp((wheelGoal ?? controls.target.z) - delta, -(layerCount - 1) * GAP - 3.5, 3.5);
+      if (continuing) return;
+      let last = performance.now();
+      const travel = (now: number) => {
+        frame = 0;
+        if (wheelGoal === null) return;
+        const gap = wheelGoal - controls.target.z;
+        const done = reduce.matches || Math.abs(gap) < .035;
+        const step = done ? gap : gap * (1 - Math.exp(-Math.min(50, now - last) / 105));
+        last = now;
+        controls.target.z += step;
+        camera.position.z += step;
+        controls.update();
+        const index = THREE.MathUtils.clamp(Math.round(-controls.target.z / GAP), 0, layerCount - 1);
+        if (index !== layer) {
+          layer = index;
+          wheelCommit = index;
+          callbacks.current.onTravel(index);
+        }
+        if (done || document.hidden) wheelGoal = null;
+        else frame = requestAnimationFrame(travel);
+      };
+      frame = requestAnimationFrame(travel);
     };
     const down = (event: PointerEvent) => { downX = event.clientX; downY = event.clientY; };
     const up = (event: PointerEvent) => {
@@ -214,17 +262,17 @@ export default function TemporalScene({ layers, active, page, selected, matching
       const box = canvas.getBoundingClientRect();
       pointer.set((event.clientX - box.left) / box.width * 2 - 1, 1 - (event.clientY - box.top) / box.height * 2);
       ray.setFromCamera(pointer, camera);
-      const hit = ray.intersectObjects([...books.values()], false)[0];
+      const hit = ray.intersectObjects([...books.values()].filter((book) => book.visible), false)[0];
       if (hit) callbacks.current.onPick(hit.object.userData.id);
     };
     const lost = () => { cancel(); setUnavailable(true); };
-    canvas.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("webglcontextlost", lost);
     api.current = { load, focus };
     resize();
-    return () => { cancel(); ro.disconnect(); controls.dispose(); clear(); renderer.dispose(); canvas.remove(); api.current = null; };
+    return () => { cancel(); ro.disconnect(); el.removeEventListener("wheel", wheel); controls.dispose(); clear(); renderer.dispose(); canvas.remove(); api.current = null; };
   }, []);
   useEffect(() => { api.current?.load(layers, active, page, selected, matching, ties, dark); }, [layers, active, page, selected, matching, ties, dark]);
   useEffect(() => { if (reset) api.current?.focus(active, selected); }, [reset]); // Reset is an explicit command, independent of selection.
