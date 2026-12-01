@@ -1,60 +1,82 @@
-import { ChevronRight, File, FileText, Folder, FolderOpen, HardDrive, Image as ImageIcon, Lock, NotebookText, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import type { FolderFile, FolderView, ItemDetail, NasStatus } from "../../shared/types.ts";
-import { api, nasApi } from "../api.ts";
-import { fmtDate, Segs } from "./ui.tsx";
+import { ChevronRight, File, FileText, Folder, FolderOpen, HardDrive, Image as ImageIcon, Lock, NotebookText, RefreshCw, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FolderFile, FolderView, Item, NasStatus } from "../../shared/types.ts";
+import { nasApi } from "../api.ts";
+import { fmtDate } from "./ui.tsx";
+
+import { ResultRow } from "./ResultCard.tsx";
 
 const FICON = { pdf: FileText, image: ImageIcon, text: NotebookText, other: File };
 const STATE: Record<FolderFile["state"], string> = { indexed: "", pending: "정리 중", unsupported: "정리 전 · 아직 못 읽는 형식", failed: "읽기 실패", missing: "사라짐" };
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 
-/** NAS folders, read in place (Synology File Station layout: tree · list · preview). */
-export default function Folders({ status, loc, setLoc, onOpen }: { status: NasStatus | null; loc: { root: string; dir: string } | null; setLoc: (l: { root: string; dir: string }) => void; onOpen: (id: string) => void }) {
+/** NAS folders, read in place (tree and file list). */
+export default function Folders({ status, loc, setLoc, onOpen }: { status: NasStatus | null; loc: { root: string; dir: string } | null; setLoc: (l: { root: string; dir: string }) => void; onOpen: (id: string, match?: { query: string; page: number | null }) => void }) {
   const roots = status?.roots || [];
   const cur = loc && roots.some((r) => r.name === loc.root) ? loc : roots[0] ? { root: roots[0].name, dir: "" } : null;
   const [view, setView] = useState<(FolderView & { tree: string[] }) | null>(null);
   const [err, setErr] = useState("");
-  const [sel, setSel] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const request = useRef(0);
+  const [scope, setScope] = useState<"folder" | "nas">("folder");
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<{ query: string; items: Item[]; more: boolean; error?: string } | null>(null);
+  useEffect(() => {
+    if (!query || scope !== "nas") return;
+    const controller = new AbortController();
+    nasApi.search(query, controller.signal).then(
+      (data) => { if (!controller.signal.aborted) setResult({ query, ...data }); },
+      (error) => { if (!controller.signal.aborted) setResult({ query, items: [], more: false, error: error.message }); },
+    );
+    return () => controller.abort();
+  }, [query, scope]);
 
   const load = useCallback(() => {
     if (!cur) return;
+    const pending = ++request.current;
     nasApi.folder(cur.root, cur.dir).then(
       (v) => {
+        if (pending !== request.current) return;
         setView(v);
         setErr("");
       },
-      (e) => setErr(e.message),
+      (e) => { if (pending === request.current) setErr(e.message); },
     );
   }, [cur?.root, cur?.dir]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(load, [load]);
+  useEffect(() => { setErr(""); load(); }, [load]);
   // refresh while indexing runs
   useEffect(() => {
     if (!status?.working) return;
     const t = setInterval(load, 3000);
     return () => clearInterval(t);
   }, [status?.working, load]);
-  useEffect(() => setSel(null), [cur?.root, cur?.dir]);
+  useEffect(() => { setFilter(""); setScope("folder"); setQuery(""); }, [cur?.root, cur?.dir]);
 
-  if (!status) return null;
+  if (!status) return <p role="status" className="p-8 text-sm text-muted-foreground">NAS 연결을 확인하는 중…</p>;
   if (!status.configured)
     return (
       <div className="mx-auto max-w-xl p-10 text-sm text-muted-foreground">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">폴더</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">NAS</h1>
         <p className="mt-3">아직 연결한 NAS 폴더가 없어요. 서버 설정(web/.env.local)의 <code className="rounded bg-muted px-1">NAS_ROOTS</code>에 폴더를 적으면 여기에 보여요. 원본은 옮기거나 고치지 않고 읽기만 해요.</p>
       </div>
     );
   if (!cur) return null;
   const rs = roots.find((r) => r.name === cur.root)!;
   const crumbs = cur.dir ? cur.dir.split("/") : [];
+  const folder = view?.root === cur.root && view.dir === cur.dir ? view : null;
+  const nameQuery = (scope === "folder" ? filter.trim() : "").normalize("NFC").toLowerCase();
+  const matchesName = (name: string) => name.normalize("NFC").toLowerCase().includes(nameQuery);
+  const dirs = folder?.dirs.filter((dir) => matchesName(dir.name)) ?? [];
+  const files = folder?.files.filter((file) => matchesName(file.name)) ?? [];
 
   return (
-    <div className="folders flex h-full min-h-0">
+    <div className="folders flex h-full min-h-0" aria-label="NAS 파일 탐색기">
       <nav className="folder-tree scroll-thin hidden w-60 shrink-0 overflow-auto border-r border-border bg-background p-2 lg:block" aria-label="폴더 트리">
         {roots.map((r) => (
           <div key={r.name}>
             <TreeBtn on={cur.root === r.name && !cur.dir} depth={0} label={r.name} icon={<HardDrive className="h-4 w-4 text-muted-foreground" />} onClick={() => setLoc({ root: r.name, dir: "" })} extra={!r.online ? <span className="text-xs text-bad">끊김</span> : null} />
             {cur.root === r.name &&
-              (view?.tree || [])
+              (folder?.tree || [])
                 .filter((d) => {
                   // top-level folders, plus the children of every folder on the open path
                   const parent = d.split("/").slice(0, -1).join("/");
@@ -92,12 +114,47 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
             <RefreshCw className={`h-4 w-4 ${status.working ? "animate-spin" : ""}`} />
           </button>
         </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+          {roots.length > 1 && <select value={cur.root} aria-label="NAS 저장소 선택" className="rf-chip-btn lg:hidden" onChange={(event) => setLoc({root: event.target.value, dir: ""})}>
+            {roots.map((root) => <option key={root.name}>{root.name}</option>)}
+          </select>}
+          <form className="flex min-w-0 flex-wrap items-center gap-2" role="search" aria-label="NAS 검색" onSubmit={(event) => {
+            event.preventDefault();
+            if (scope === "nas") setQuery(filter.trim());
+          }}>
+            <select aria-label="NAS 검색 범위" className="rf-chip-btn" value={scope} onChange={(event) => {
+              setScope(event.target.value === "nas" ? "nas" : "folder");
+              setFilter(""); setQuery(""); setResult(null);
+            }}><option value="folder">현재 폴더 이름</option><option value="nas">전체 NAS 본문</option></select>
+            <label className="flex min-w-0 items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-sm text-muted-foreground">
+              <Search size={15} aria-hidden="true"/>
+              <input type="search" className="min-w-0 bg-transparent text-foreground" value={filter} maxLength={300} onChange={(event) => {
+                setFilter(event.target.value);
+                if (!event.target.value) setQuery("");
+              }} onKeyDown={(event) => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }}
+                aria-label={scope === "folder" ? "현재 NAS 폴더 이름 검색" : "전체 NAS 파일명과 본문 검색"}
+                placeholder={scope === "folder" ? "파일·폴더 이름" : "파일명 또는 본문"}/>
+            </label>
+            {scope === "nas" && <button type="submit" className="rf-chip-btn">검색</button>}
+          </form>
+        </div>
         {!rs.online && (
           <p className="border-b border-border bg-bad/5 px-4 py-2 text-xs text-bad" title={rs.error || ""}>
             NAS 연결이 끊겼어요. 목록과 읽어 둔 글자는 그대로 있고, 원본만 열 수 없어요. 다시 연결되면 자동으로 이어져요.
           </p>
         )}
         {err && <p className="p-4 text-sm text-bad">{err}</p>}
+        {query && scope === "nas" ? <div className="scroll-thin min-h-0 flex-1 overflow-auto p-4" aria-label="전체 NAS 검색 결과">
+          <h2 className="mb-3 text-sm font-semibold">“{query}” · 전체 NAS</h2>
+          {result?.query !== query && <p role="status" className="text-sm text-muted-foreground">검색 중…</p>}
+          {result?.query === query && <>
+            {result.error && <p role="alert" className="text-sm text-bad">검색하지 못했어요. {result.error}</p>}
+            {!result.error && !result.items.length && <p className="text-sm text-muted-foreground">색인된 NAS 자료에서 일치하는 파일이 없어요.</p>}
+            {result.items.map((item) => <ResultRow key={item.id} item={item} tell={item.where.detail} page={item.passage?.page}
+              onOpen={() => onOpen(item.id, { query, page: item.passage?.page ?? null })}/>)}
+            {result.more && <p className="mt-3 text-sm text-muted-foreground">관련 자료 100개를 표시했어요. 더 구체적인 단어로 좁혀 보세요.</p>}
+          </>}
+        </div> : <>
         <div className="grid h-9 shrink-0 folder-cols items-center gap-4 border-b border-border px-4 text-xs text-muted-foreground">
           <span>이름</span>
           <span className="folder-wide">상태</span>
@@ -105,7 +162,7 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
           <span className="text-right">크기</span>
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-auto">
-          {view?.dirs.map((d) => (
+          {dirs.map((d) => (
             <button key={d.path} onClick={() => setLoc({ root: cur.root, dir: d.path })} className="grid h-11 w-full folder-cols items-center gap-4 px-4 text-left text-sm hover:bg-accent/60">
               <span className="flex min-w-0 items-center gap-2.5">
                 <Folder className="h-4 w-4 shrink-0 fill-sky-500/70 text-sky-600" />
@@ -116,15 +173,14 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
               <span className="text-right text-xs text-muted-foreground">{d.count}개</span>
             </button>
           ))}
-          {view?.files.map((f) => {
+          {files.map((f) => {
             const I = FICON[f.kind];
             const st = STATE[f.state];
             return (
               <button
                 key={f.id}
-                onClick={() => (innerWidth < 1280 ? onOpen(f.id) : setSel(f.id))}
-                onDoubleClick={() => onOpen(f.id)}
-                className={`grid h-11 w-full folder-cols items-center gap-4 px-4 text-left text-sm ${sel === f.id ? "bg-accent" : "hover:bg-accent/60"}`}
+                onClick={() => onOpen(f.id)}
+                className="grid h-11 w-full folder-cols items-center gap-4 px-4 text-left text-sm hover:bg-accent/60"
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   <I className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -138,11 +194,12 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
               </button>
             );
           })}
-          {view && !view.dirs.length && !view.files.length && <p className="p-10 text-center text-sm text-muted-foreground">빈 폴더예요</p>}
+          {!folder && !err && <p role="status" className="p-10 text-center text-sm text-muted-foreground">폴더를 불러오는 중…</p>}
+          {folder && !dirs.length && !files.length && <p className="p-10 text-center text-sm text-muted-foreground">{nameQuery ? "이름이 일치하는 파일이나 폴더가 없어요." : "빈 폴더예요"}</p>}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-3 border-t border-border px-4 text-xs text-muted-foreground">
           <span>
-            폴더 {view?.dirs.length ?? 0}개 · 파일 {view?.files.length ?? 0}개
+            폴더 {dirs.length}개 · 파일 {files.length}개
           </span>
           <span className="ml-auto hidden sm:inline">
             읽음 {(rs.indexed + (rs.waiting ?? 0)).toLocaleString()} / {rs.files.toLocaleString()}
@@ -150,11 +207,9 @@ export default function Folders({ status, loc, setLoc, onOpen }: { status: NasSt
             {rs.lastScan ? ` · ${new Date(rs.lastScan).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} 확인` : ""}
           </span>
         </div>
+        </>}
       </section>
 
-      <aside className="scroll-thin hidden w-80 shrink-0 overflow-auto border-l border-border bg-background xl:block">
-        {sel ? <Preview id={sel} onOpen={onOpen} /> : <p className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">파일을 고르면 미리보기와 읽어 둔 글자가 보여요</p>}
-      </aside>
     </div>
   );
 }
@@ -166,46 +221,5 @@ function TreeBtn({ on, depth, label, icon, onClick, extra }: { on: boolean; dept
       <span className="flex-1 truncate">{label}</span>
       {extra}
     </button>
-  );
-}
-
-function Preview({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
-  const [d, setD] = useState<ItemDetail | null>(null);
-  useEffect(() => {
-    setD(null);
-    api.item(id, "").then(setD, () => {});
-  }, [id]);
-  if (!d) return <p className="p-6 text-sm text-muted-foreground">불러오는 중…</p>;
-  return (
-    <div className="p-4">
-      {d.thumb && d.where.state === "ok" ? (
-        <img src={d.thumb} alt="" className="aspect-[4/3] w-full rounded-lg border border-border object-cover object-top" />
-      ) : (
-        <div className="grid aspect-[4/3] w-full place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
-          <File className="h-8 w-8" />
-        </div>
-      )}
-      <h3 className="mt-4 break-all font-semibold leading-snug">{d.title}</h3>
-      <p className="mt-1 break-all text-xs text-muted-foreground">{d.where.detail}</p>
-      {d.text ? (
-        <p className="mt-3 line-clamp-[10] whitespace-pre-line text-sm leading-6 text-muted-foreground">
-          <Segs segs={[{ t: d.text.slice(0, 800), hit: false }]} />
-        </p>
-      ) : (
-        <p className="mt-3 text-sm text-muted-foreground">{d.processing ? "글자를 읽는 중이에요" : "읽어 둔 글자가 없어요"}</p>
-      )}
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button onClick={() => onOpen(d.id)} className="h-9 rounded-md border border-border text-sm hover:bg-accent">
-          자세히
-        </button>
-        {d.original && d.where.state === "ok" ? (
-          <a href={d.original} target="_blank" rel="noreferrer" className="grid h-9 place-items-center rounded-md bg-primary text-sm font-medium text-primary-foreground">
-            원본 열기
-          </a>
-        ) : (
-          <span className="grid h-9 place-items-center rounded-md bg-muted text-xs text-muted-foreground">원본 열 수 없음</span>
-        )}
-      </div>
-    </div>
   );
 }

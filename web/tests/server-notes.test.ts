@@ -25,6 +25,10 @@ let text = v1;
 let modifiedAt = "2026-11-20T09:00:00.000Z";
 const bk = () => ({ id: "bk_e2e_1", title: "배포 체크리스트", createdAt: "2026-11-20T09:00:00.000Z", modifiedAt, tags: [], assets: [], content: { type: "text", text } });
 
+const editable = new Map(["md", "txt"].map((ext) => [`editable_${ext}`, {
+  ...bk(), id: `editable_${ext}`, title: `공유 문서.${ext}`, content: { type: "text", text: "원래 본문\n" },
+}]));
+
 let fake: Server;
 let proc: ChildProcessWithoutNullStreams;
 let url = "";
@@ -43,19 +47,33 @@ beforeAll(async () => {
   execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.server.json", "--outDir", out], { stdio: "pipe" });
   mkdirSync(join(cwd, "dist"), { recursive: true });
   writeFileSync(join(cwd, "dist", "index.html"), "<!doctype html><title>ReFind</title>");
-  fake = createServer((req, res) => {
+  fake = createServer(async (req, res) => {
     const u = new URL(req.url || "/", "http://x");
     const json = (c: number, b: unknown) => (res.writeHead(c, { "content-type": "application/json" }), res.end(JSON.stringify(b)));
     if (u.pathname === "/api/v1/users/me") return json(200, { id: "u" });
     // a common word over a large library: 230 hits, 100 per page
     if (u.pathname === "/api/v1/bookmarks/search" && u.searchParams.get("q") === "대량단어") {
       const from = Number(u.searchParams.get("cursor") || 0);
-      const page = Array.from({ length: Math.min(100, 230 - from) }, (_, i) => ({ ...bk(), id: `bk_many_${from + i}`, title: `대량 문서 ${from + i}`, content: { type: "text", text: "대량단어가 들어 있는 글" } }));
-      return json(200, { bookmarks: page, nextCursor: from + 100 < 230 ? String(from + 100) : null });
+      const limit = Number(u.searchParams.get("limit") || 100);
+      const page = Array.from({ length: Math.min(limit, 230 - from) }, (_, i) => ({ ...bk(), id: `bk_many_${from + i}`, title: `대량 문서 ${from + i}`, content: { type: "text", text: "대량단어가 들어 있는 글" } }));
+      return json(200, { bookmarks: page, nextCursor: from + limit < 230 ? String(from + limit) : null });
     }
     if (u.pathname === "/api/v1/bookmarks/search") return json(200, { bookmarks: text.includes(u.searchParams.get("q") || "\0") ? [bk()] : [], nextCursor: null });
     if (u.pathname === "/api/v1/bookmarks") return json(200, { bookmarks: [bk()], nextCursor: null });
     if (u.pathname === "/api/v1/bookmarks/bk_e2e_1") return json(200, bk());
+    if (u.pathname === "/api/v1/bookmarks/editable_md" || u.pathname === "/api/v1/bookmarks/editable_txt") {
+      const id = u.pathname.split("/").at(-1)!;
+      const doc = editable.get(id)!;
+      if (req.method === "PATCH") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const fields = JSON.parse(body);
+        if (typeof fields.text !== "string" || Object.keys(fields).length !== 1) return json(400, { error: "expected only text" });
+        doc.content.text = fields.text;
+        doc.modifiedAt = "2026-11-20T10:00:00.000Z";
+      }
+      return json(200, doc);
+    }
     const many = u.pathname.match(/^\/api\/v1\/bookmarks\/bk_many_(\d+)$/);
     if (many) return json(200, { ...bk(), id: `bk_many_${many[1]}`, title: `대량 문서 ${many[1]}`, content: { type: "text", text: "대량단어가 들어 있는 글" } });
     json(404, { error: "not found" });
@@ -118,6 +136,33 @@ describe("ReFind server with notes", () => {
     // write routes only take note ids: a Karakeep id or a NAS id is not a note
     expect((await call("PUT", "/api/notes/bk_e2e_1", { title: "", body: "", project: null, baseVersion: 1 })).status).toBe(404);
     expect((await call("DELETE", "/api/notes/nas:abc")).status).toBe(404);
+  });
+
+  it("pages library search results and applies document types", async () => {
+    const term = encodeURIComponent("대량단어");
+    const first = await call("GET", `/api/library?q=${term}&kind=text`);
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(25);
+    expect(first.body.items[0].id).toBe("bk_many_0");
+    const next = await call("GET", `/api/library?q=${term}&kind=text&cursor=${first.body.next}`);
+    expect(next.body.items[0].id).toBe("bk_many_25");
+    const pdfs = await call("GET", `/api/library?q=${term}&kind=pdf`);
+    expect(pdfs.body.items).toEqual([]);
+    expect(pdfs.body.next).toBe("150");
+  });
+
+  it("edits only stored Markdown and text files and refuses stale writes", async () => {
+    for (const ext of ["md", "txt"]) {
+      const route = `/api/text/editable_${ext}`;
+      const { revision } = (await call("GET", route)).body;
+      const update = { text: "# 새 본문\n\n한글  ", revision };
+      expect((await call("PUT", route, update)).status).toBe(200);
+      expect((await call("PUT", route, { ...update, text: "오래된 편집" })).status).toBe(409);
+      expect((await call("GET", route)).body.text).toBe(update.text);
+    }
+    const write = { text: "수정", revision: "kk:2026-11-20T09:00:00.000Z" };
+    expect((await call("PUT", "/api/text/bk_e2e_1", write)).status).toBe(403);
+    expect((await call("PUT", "/api/text/nas:original", write)).status).toBe(403);
   });
 
   it("a place from a document goes into a note, and comes back checked after the document is revised", async () => {

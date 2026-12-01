@@ -65,8 +65,7 @@ function Failed({ text, onRetry }: { text: string; onRetry: () => void }) {
  * The first screen: carry on with yesterday's memos, see which quotes need a look, what came in, and today.
  * (Replaces the empty writing desk; the quick note at the top still turns a thought into a memo.)
  */
-export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCalendar, onNotes, onLibrary, onSearch, onReads }: {
-  onReads: () => void;
+export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCalendar, onNotes, onLibrary, onSearch }: {
   onNew: (body?: string) => Promise<boolean>; creating: boolean; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void;
   onCalendar: () => void; onNotes: () => void; onLibrary: () => void; onSearch: () => void;
 }) {
@@ -157,12 +156,12 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
       <aside className="rf-home-side" aria-label="오늘">
         <div className="rf-panel"><TodayTodos today={isoDay(d)} onCalendar={onCalendar} /></div>
         {!readsEmpty && <div className="rf-panel">
-          <div className="rf-home-sec"><h2>AI가 읽은 기록</h2><button type="button" onClick={onReads}>기록 보기</button></div>
+          <div className="rf-home-sec"><h2>AI가 읽은 기록</h2></div>
           {readsLoad.failed && <Failed text="AI 읽기 기록을 불러오지 못했어요." onRetry={readsLoad.retry} />}
           {!today && !readsLoad.failed && <p role="status" className="rf-quiet">불러오는 중…</p>}
           {today && today.docs.length > 0 && <p className="rf-ai-sum"><Bot size={18} /><span>Claude가 오늘 문서 <b>{today.docs.length}개</b>를 읽었어요.{today.changed > 0 && <> 그중 <b className="text-warn">{today.changed}개</b>는 읽은 뒤에 바뀌었어요.</>}</span></p>}
           <ul className="rf-rows">
-            {today?.docs.slice(0, 3).map((r) => <li key={r.docId}><button type="button" onClick={() => (r.kind === "note" ? onOpenNote(r.docId) : onReads())}>
+            {today?.docs.filter((entry) => entry.kind === "note").slice(0, 3).map((r) => <li key={r.docId}><button type="button" onClick={() => onOpenNote(r.docId)}>
               <span className="rf-row-m"><b>{r.path?.replace(/^메모 · /, "") || "지금은 없는 문서"}</b><small>{r.kind === "note" ? "메모" : r.project} · {ago(r.at, now)}{logState(r) !== "same" ? " · 그 뒤 바뀜" : ""}</small></span>
             </button></li>)}
           </ul>
@@ -181,7 +180,6 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
         {(readsEmpty || openedEmpty) && (
           <p className="rf-side-quiet">
             {readsEmpty && openedEmpty ? "오늘 Claude가 읽은 문서도, 최근 연 자료도 아직 없어요." : readsEmpty ? "오늘은 Claude가 읽은 문서가 없어요." : "아직 연 자료가 없어요."}
-            {readsEmpty && <button type="button" onClick={onReads}>AI 기록 보기</button>}
           </p>
         )}
       </aside>

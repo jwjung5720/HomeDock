@@ -1,6 +1,9 @@
-import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Pencil, Loader2, TriangleAlert } from "lucide-react";
 import CitedIn from "./CitedIn.tsx";
 import AiSummaryBox from "./AiSummary.tsx";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { textFormat, TEXT_EDIT_LIMIT } from "../../shared/textResource.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findPassage, highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
@@ -53,6 +56,7 @@ export default function Detail({
   onMap,
   onCompare,
   onOpenNote,
+  onCopyToNote,
 }: {
   id: string;
   docked?: boolean;
@@ -71,6 +75,7 @@ export default function Detail({
   onMap?: (id: string) => void;
   onCompare?: (a: string, b: string) => void;
   onOpenNote?: (noteId: string) => void;
+  onCopyToNote?: (text: string, title: string) => Promise<boolean>;
 }) {
   const [tall, setTall] = useState(false);
   const [d, setD] = useState<ItemDetail | null>(null);
@@ -84,13 +89,61 @@ export default function Detail({
     if (place) setActive({ start: place.hit.start, end: place.hit.end, quote: place.hit.quote, line: place.hit.line, page: place.hit.page });
   }, [place]);
   const [raw, setRaw] = useState<{ text: string | null; revision: string } | null>(null);
+  const [editing, setEditing] = useState<{ text: string; revision: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [plain, setPlain] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const draftKey = "refind-text-draft:" + id;
+  const format = d?.kind === "text" ? textFormat(d.fileName ?? d.title) : null;
+  const showMarkdown = format === "markdown" && !plain && !place && !active && !q && !hint?.query && !hint?.line;
+  const storedTextFile = !passive && !!format && d?.where.type === "stored" && !id.startsWith("nas:");
+  const fitsEditor = useMemo(() => typeof raw?.text === "string" && new TextEncoder().encode(raw.text).byteLength <= TEXT_EDIT_LIMIT, [raw?.text]);
+  const editable = storedTextFile && fitsEditor;
+  const startEditing = () => {
+    if (!raw || raw.text === null) return;
+    let draft: { text: string; revision: string } | null = null;
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (typeof saved?.text === "string" && typeof saved?.revision === "string") draft = saved;
+    } catch {}
+    setEditError("");
+    setEditing(draft ?? { text: raw.text, revision: raw.revision });
+  };
+  const editText = (text: string) => {
+    if (!editing) return;
+    const draft = { ...editing, text };
+    try { localStorage.setItem(draftKey, JSON.stringify(draft)); } catch {}
+    setEditing(draft);
+  };
+  const closeEditor = () => {
+    try { localStorage.removeItem(draftKey); } catch {}
+    setEditError("");
+    setEditing(null);
+  };
+  const saveText = async () => {
+    if (!editing || saving) return;
+    setSaving(true);
+    setEditError("");
+    try {
+      await api.updateText(id, editing.text, editing.revision);
+      closeEditor();
+      setActive(null);
+      setReloadKey((value) => value + 1);
+      dispatchEvent(new Event("refind:library-changed"));
+    } catch (error) {
+      setEditError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const [stale, setStale] = useState(false);
   const [marks, setMarks] = useState<SavedMark[]>([]);
   const [err, setErr] = useState("");
   const activeQuote = useRef<HTMLParagraphElement>(null), passageQuote = useRef<HTMLParagraphElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   // dragging over the original's text picks what to quote
-  const pickText = useMemo(() => (raw?.text ? { box: textRef, text: raw.text } : undefined), [raw?.text]);
+  const pickText = useMemo(() => (raw?.text && !showMarkdown && !editing ? { box: textRef, text: raw.text } : undefined), [raw?.text, showMarkdown, editing]);
   const [toolsOpen, setToolsOpen] = useState(false);
   const backRef = useRef<HTMLButtonElement>(null);
   // wide screens show the original and its info side by side; phones and the docked pane get one column
@@ -117,14 +170,14 @@ export default function Detail({
   }, [id, q, onIdentify, reloadKey]);
   useEffect(() => {
     if(passive)return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !editing && onClose();
     addEventListener("keydown", k);
     if (!docked) document.body.style.overflow = "hidden";
     return () => {
       removeEventListener("keydown", k);
       if (!docked) document.body.style.overflow = "";
     };
-  }, [onClose, docked, passive]);
+  }, [onClose, docked, passive, editing]);
   useEffect(() => {
     let live = true;
     locateApi.text(id).then(async (r) => {
@@ -311,9 +364,20 @@ export default function Detail({
               <p className="text-sm text-muted-foreground">페이지 화면이 아직 없어요</p>
             ))}
           {d.kind === "file" && <p className="text-sm text-muted-foreground">이 형식은 아직 미리 볼 수 없어요. ‘원본 열기’로 열어 보세요.</p>}
-          {d.kind === "text" && (
-            <div ref={textRef} className={`scroll-thin relative h-full w-full overflow-auto whitespace-pre-wrap text-base leading-8 ${split ? "px-12 py-10" : "px-4 py-4"}`}>
-              <div className="mx-auto max-w-[720px]"><Segs segs={segs} /></div>
+          {d.kind === "text" && (editing ?
+            <form className="rf-resource-edit" onSubmit={(event) => { event.preventDefault(); void saveText(); }}>
+              <div className="rf-resource-edit-actions">
+                {editError && <p role="alert" className="text-sm text-bad">{editError}</p>}
+                <button type="button" className="rf-chip-btn" disabled={saving} onClick={closeEditor}>편집 취소</button>
+                <button type="submit" className="rf-new !m-0 !h-9 px-3" disabled={saving}>{saving ? "저장 중…" : "본문 저장"}</button>
+              </div>
+              <textarea autoFocus spellCheck={false} aria-label="파일 본문 편집" value={editing.text} readOnly={saving}
+                onChange={(event) => editText(event.target.value)}
+                onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); void saveText(); } }}/>
+            </form> :
+            <div ref={textRef} className="scroll-thin relative h-full w-full overflow-auto px-5 py-5 sm:px-9">
+              {showMarkdown ? <article className="rf-note-preview rf-resource-document"><Markdown remarkPlugins={[remarkGfm]}>{raw?.text ?? d.text ?? ""}</Markdown></article>
+                : <div className="rf-resource-document whitespace-pre-wrap break-words text-base leading-8"><Segs segs={segs} /></div>}
             </div>
           )}
         </>
@@ -400,6 +464,15 @@ export default function Detail({
           돌아가기
         </button>
         <span className="line-clamp-2 min-w-0 flex-1 break-keep px-1 text-sm font-medium leading-tight [overflow-wrap:anywhere] sm:text-sm">{d?.title}</span>
+        {!editing && format === "markdown" && !place && !active && !q && !hint?.query && !hint?.line && <button type="button" className="rf-chip-btn" aria-pressed={plain} onClick={() => setPlain(!plain)}>{plain ? "읽기 보기" : "원문 텍스트"}</button>}
+        {storedTextFile && raw?.text != null && !fitsEditor && <span className="text-xs text-muted-foreground">1MB 초과 · 읽기 전용</span>}
+        {!editing && editable && <button type="button" className="rf-chip-btn" onClick={startEditing}><Pencil size={15} aria-hidden="true"/>본문 편집</button>}
+        {format && id.startsWith("nas:") && typeof raw?.text === "string" && onCopyToNote && <button type="button" disabled={copying}
+          className="rf-chip-btn" title="NAS 원본은 읽기 전용이에요" onClick={async () => {
+            setCopying(true);
+            try { await onCopyToNote(raw.text!, d!.title.replace(/\.(md|markdown|txt)$/i, "")); }
+            finally { setCopying(false); }
+          }}>메모로 복사</button>}
         {onMap && d && (split || docked) && (
           <button onClick={() => onMap(d.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm hover:bg-accent" title="지도에서 보기">
             <Orbit className="h-4 w-4" />
@@ -413,7 +486,7 @@ export default function Detail({
           </a>
         )}
       </div>
-      {d && onOpenNoteAt && <CitedIn itemId={d.id} onOpenAt={onOpenNoteAt} />}
+      {d && !editing && onOpenNoteAt && <CitedIn itemId={d.id} onOpenAt={onOpenNoteAt} />}
       {err && <p className="p-8 text-center text-sm text-bad">{err}</p>}
       {!d && !err && (
         <div className="grid flex-1 place-items-center text-muted-foreground">
@@ -439,15 +512,15 @@ export default function Detail({
       )}
       {d && !split && (
         <>
-          {hasPlace && <div className="scroll-thin max-h-[38%] shrink-0 space-y-2 overflow-auto border-b border-border bg-background px-3 py-2.5" data-place-bar>{place_(true)}</div>}
+          {!editing && hasPlace && <div className="scroll-thin max-h-[38%] shrink-0 space-y-2 overflow-auto border-b border-border bg-background px-3 py-2.5" data-place-bar>{place_(true)}</div>}
           <div className={`relative flex min-h-0 flex-1 items-center justify-center ${d.kind === "text" ? "bg-background" : d.kind === "pdf" ? "bg-page p-1.5 sm:p-3" : "bg-page p-4"}`}>{viewer}</div>
-          <details onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="shrink-0 border-t border-border bg-background">
+          {!editing && <details onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="shrink-0 border-t border-border bg-background">
             <summary className="cursor-pointer px-4 py-2.5 text-sm text-muted-foreground">
               자료 정보와 도구
               <span className="ml-1 text-xs">· {KIND[d.kind].label}{d.kind === "pdf" && pages > 1 ? ` ${pages}쪽` : ""}</span>
             </summary>
             <div className="scroll-thin max-h-[50vh] overflow-auto px-4 pb-4 pt-1">{tools}</div>
-          </details>
+          </details>}
         </>
       )}
     </div>

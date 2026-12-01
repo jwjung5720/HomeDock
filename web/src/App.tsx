@@ -1,8 +1,8 @@
 import AiChat from "./components/AiChat.tsx";
-import { PanelLeftOpen, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
+import { PanelLeftOpen, Columns2, Maximize2, Files, CalendarDays, History, Orbit, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
-import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
+import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { isResourceTab, moveWorkspaceTab, readTabGroups, resourceTabKey, type TabGroup } from "../shared/tabGroups.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
@@ -15,26 +15,24 @@ import Toaster from "./components/Toast";
 import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import Sidebar, { BottomBar } from "./components/Sidebar";
 import "./workspace.css";
-import Home, { clearDeskDraft, deskDraft } from "./components/Home.tsx";
+import { clearDeskDraft, deskDraft } from "./components/Home.tsx";
 import { rememberNote } from "./components/AttachNote.tsx";
 import type { OpenHint, ViewerNotice } from "./components/Detail.tsx";
 import { distinguish } from "../shared/distinguish.ts";
 import AskHeader from "./components/AskHeader.tsx";
 import Folders from "./components/Folders.tsx";
-import Projects from "./components/Projects.tsx";
 import Sentence, { type Place } from "./components/Sentence.tsx";
 import AddDialog from "./components/AddDialog.tsx";
 import Detail from "./components/Detail.tsx";
 import Compare from "./components/Compare.tsx";
 import Calendar, { isoDay } from "./components/Calendar.tsx";
 import JobsPopup from "./components/JobsPopup.tsx";
-import ResultCard, { ItemTable, ResultRow } from "./components/ResultCard.tsx";
+import { ResultRow } from "./components/ResultCard.tsx";
 import { applyTheme, KIND, LoadFailed, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
-import SearchWorkspace from "./components/SearchWorkspace.tsx";
-import DocHits from "./components/DocHits.tsx";
+import Library from "./components/Library.tsx";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
-const views = ["home", "all", "folders", "projects", "notes", "calendar", "map", "activity"] as const;
+const views = ["home", "all", "folders", "notes", "calendar", "map"] as const;
 type View = (typeof views)[number];
 
 // URL hash keeps the search, filter and open item across reloads: #q=...&kind=...&open=...
@@ -45,7 +43,7 @@ function readHash(hash = location.hash) {
   const q = h.get("q") || "";
   const v = h.get("view");
   const view = views.find((candidate) => candidate === v)
-    ?? (hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
+    ?? (v === "projects" || v === "activity" ? "all" : hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
   const note = h.get("note");
   return {
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
@@ -129,7 +127,6 @@ export default function App() {
   const [mapFocus, setMapFocus] = useState<string | null>(init.focus);
   const [loc, setLoc] = useState(init.loc);
   const [nas, setNas] = useState<NasStatus | null>(null);
-  const nasFiles = nas?.roots.reduce((a, r) => a + r.files, 0) ?? 0;
   const [q, setQ] = useState(init.q); // submitted query
   const [input, setInput] = useState(init.q);
   const [kind, setKind] = useState<Kind | null>(init.kind);
@@ -148,21 +145,8 @@ export default function App() {
     }
   });
   const [drawer, setDrawer] = useState(false);
-  const [gallery, setGallery] = useState(() => {
-    try {
-      return localStorage.getItem("refind-all-view") === "gallery";
-    } catch {
-      return false;
-    }
-  });
-  const pickLayout = (g: boolean) => {
-    setGallery(g);
-    try {
-      localStorage.setItem("refind-all-view", g ? "gallery" : "table");
-    } catch {}
-  };
+  const [globalResults, setGlobalResults] = useState(false);
   const [searching, setSearching] = useState(false); // the search window (sidebar "검색", Ctrl K)
-  const [memoHits, setMemoHits] = useState(0); // memos the full results list, counted in its head
   // closing the search window puts focus back where it was opened from
   // (remembered on every focus outside a modal window, because the search box takes focus as the window opens)
   const searchOpener = useRef<HTMLElement | null>(null);
@@ -495,7 +479,8 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem("refind-panel-width", String(panelWidth)); localStorage.setItem("refind-source-width", String(sourceWidth)); } catch {} }, [panelWidth, sourceWidth]);
   const [sourceFilter,setSourceFilter] = useState("");
   const [tagFilter,setTagFilter] = useState("");
-  const dockOriginal = wideEditor && !!open && !restoring;
+  const fullOriginal = !!open && !restoring && (view === "all" || view === "folders");
+  const dockOriginal = wideEditor && !!open && !restoring && !fullOriginal;
   // beside a memo: one panel with three tabs (the original being quoted, the memo's quotes, what Claude read)
   // Writing starts as one full-width page: the panel comes with an original (a citation, "/ 자료 인용", Ctrl K) or
   // when asked for with its button, and only for this memo while it is open. Nothing is remembered across visits,
@@ -529,7 +514,7 @@ export default function App() {
   useEffect(() => {
     searchTop.current = 0;
     if (searchScroll.current) searchScroll.current.scrollTop = 0;
-  }, [q, mode]);
+  }, [q, mode, view, globalResults]);
   useLayoutEffect(() => {
     if (showNoteSearch && searchScroll.current) searchScroll.current.scrollTop = searchTop.current;
   }, [showNoteSearch]);
@@ -579,6 +564,11 @@ export default function App() {
       setItems([]);
       return; // the Sentence view loads its own results
     }
+    if (view === "all" && !globalResults) {
+      setAskResponse(null);
+      setItems([]);
+      return;
+    }
     if (!q) {
       setAskResponse(null);
       api.items("").then((result) => {
@@ -613,7 +603,10 @@ export default function App() {
     api.jobs().then((js) => {
       const recent = js.filter((j) => Date.now() - Date.parse(j.startedAt) < 6 * 3600_000);
       const running = recent.filter((j) => j.state === "running").length;
-      if (running < runningRef.current) load();
+      if (running < runningRef.current) {
+        load();
+        dispatchEvent(new Event("refind:library-changed"));
+      }
       runningRef.current = running;
       setJobs(recent);
     }, () => {});
@@ -638,7 +631,7 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         // do not stack the search dialog on top of another open modal (e.g. NoteHistory, Compare)
-        const existingModal = document.querySelector('[aria-modal="true"]');
+        const existingModal = document.querySelector('[aria-modal="true"], dialog[open]');
         if (existingModal && existingModal.getAttribute("aria-label") !== "검색") return;
         e.preventDefault();
         setSearching(true);
@@ -669,14 +662,12 @@ export default function App() {
     return <ResultRow key={it.id} item={it} n={e?.n} page={page} line={line} quote={e?.quote} tell={tells.get(it.id)} onOpen={() => openItem(it.id, { hint: { page, line } })} />;
   };
   const pickPlace = (p: Place) => openItem(p.itemId, { place: p });
-  const counts = (items || []).reduce<Record<string, number>>((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {});
-  const workspace = view === "all" && !!q && mode === "word"; // results + map + source, in one screen
   const [theme, setTheme] = useState<ThemePref>(readTheme);
   const [section, setSection] = useState<"files" | "library">("files");
   const [mapPanel, setMapPanel] = useState(false);
   // below 1440px a docked original leaves the memo too narrow (399px at 1280): the side panel steps aside until a dock button asks for it
   const roomy = useMedia("(min-width: 1440px)");
-  const crowded = wideEditor && !!open && !restoring && !roomy;
+  const crowded = dockOriginal && !roomy;
   useEffect(() => { setMapPanel(false); }, [view, crowded]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pickTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
@@ -701,7 +692,6 @@ export default function App() {
     navigate("home");
   };
   // Resource tabs keep the original viewing context and their groups across visits.
-  const [projectDoc, setProjectDoc] = useState<(ProjectHit & { at: number }) | null>(null);
   const [tabs, setTabs] = useState<DeskTab[]>(() => saved?.tabs ?? []);
   const [tabGroups, setTabGroups] = useState(() => readTabGroups(saved?.groups));
   useEffect(() => {
@@ -725,7 +715,7 @@ export default function App() {
   const memoKey = resourceTabKey(view === "notes" ? noteId : null, null);
   const tabKey = resourceTabKey(view === "notes" ? noteId : null, open);
   const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : viewNames.notes;
-  const snapshot = {view,day,mode,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
+  const snapshot = {view,day,mode,globalResults,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
   const historyByTab = useRef(new Map<string, typeof snapshot>((saved?.snaps ?? []) as [string, typeof snapshot][]));
   // saved right away when the set of tabs changes, a moment later for what a tab shows, and when the page goes away
   const saveTabs = useRef(() => {});
@@ -765,7 +755,7 @@ export default function App() {
   const selectTab = (key:string) => {
     const t=historyByTab.current.get(key);
     if(!t || key===tabKey)return;
-    pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(t.view);setDay(t.day);setMode(t.mode);
+    pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(views.includes(t.view) ? t.view : "all");setDay(t.day);setMode(t.mode);setGlobalResults(!!t.globalResults);
     setPlace(t.place);setMapFocus(t.mapFocus);setLoc(t.loc);setQ(t.q);setInput(t.q);setKind(t.kind);setOpen(t.open);
     setNoteId(t.noteId);setHint(t.hint);setNotice(t.notice);setNoteSearch(t.noteSearch);setSourceOnly(t.sourceOnly);setLead(t.lead);
     setSourceFilter(t.sourceFilter);setTagFilter(t.tagFilter);
@@ -833,14 +823,13 @@ export default function App() {
     if(rail)toggleSide();
     if(crowded)setMapPanel(true);
   };
-  const tags=[...new Set([...(items||[]).flatMap(i=>i.tags.map(t=>t.name)),...(tagFilter?[tagFilter]:[])])].sort();
   const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>{
-    setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
+    setGlobalResults(false);setMode("word");setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
   };
   return (
     <div className="desk-shell rf-shell flex h-full">
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
-      {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"?"home":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
+      {sideShown && <Sidebar drawer={drawer} current={view === "notes" ? null : view} noteId={view==="notes"?noteId:null}
         onHome={openHome} onLibrary={()=>showLibrary({})} onCalendar={()=>navigate("calendar")} onMap={()=>{setMapFocus(null);navigate("map");}} onSearch={()=>{setDrawer(false);setSearching(true);}}
         onNew={()=>{setDrawer(false);void newNote();}} onNewInFolder={(id)=>void newNote("","",id)} creating={creating} onPick={(id)=>openNote(id)}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>navigate("folders")} theme={theme} pickTheme={pickTheme}/>}
@@ -852,54 +841,17 @@ export default function App() {
           groupTab={groupTab} createGroup={createGroup} editGroup={editGroup} removeGroup={removeGroup}
           create={() => void newNote()} search={() => setSearching(true)} compactLeft={!sideShown} />}
         <div className="desk-panes flex min-h-0 flex-1">
-        <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
+        <main hidden={fullOriginal || (!!open && wideEditor && sourceOnly)} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" ? "overflow-hidden" : "overflow-auto"}`}>
           {lead && open && lead.id!==open && wideEditor ? (
             <div className="flex h-full flex-col"><Detail id={lead.id} key={lead.id} q={lead.query} place={lead.place} hint={lead.hint}
               docked passive onClose={()=>setLead(null)} onOpenNote={openNote} onCompare={(a,b)=>setCompare({a,b})}/></div>
           ) : view === "folders" ? (
-            <Folders status={nas} loc={loc} setLoc={setLoc} onOpen={openItem} />
+            <Folders status={nas} loc={loc} setLoc={setLoc}
+              onOpen={(id, match) => openItem(id, { hint: match ? { ...match, line: null } : null })} />
           ) : view === "notes" ? (
             <Notes panel={showRight} onPanel={wideEditor ? () => (showRight ? closeNotePanel() : openNotePanel()) : undefined} onSearch={() => setSearching(true)} onMap={(id) => { closeDetail(); setMapFocus("note:" + id); navigate("map"); }} onFindSentence={(text) => { setMode("sentence"); setInput(text); setQ(text); setNoteSearch(true); }} noteId={noteId} setNoteId={(id) => { closeDetail(); setNoteSearch(false); setNoteId(id); }} onNew={() => void newNote()} creating={creating} onOpenEvidence={(r) => void openRef(r, "note")} />
-          ) : view === "projects" ? (
-            <Projects open={projectDoc} />
           ) : view === "all" && q && mode === "sentence" ? (
             <Sentence q={q} onPick={pickPlace} />
-          ) : workspace ? (
-            <SearchWorkspace
-              q={q}
-              items={items}
-              more={!!asked?.more}
-              shown={shown}
-              err={err}
-              onRetry={load}
-              counts={counts}
-              kind={kind}
-              setKind={setKind}
-              sourceFilter={sourceFilter}
-              tagFilter={tagFilter}
-              sel={mapFocus}
-              setSel={setMapFocus}
-              evidenceOf={evidenceOf}
-              tells={tells}
-              onOpen={(id, h) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id, { hint: h }))}
-              onCompare={(a, b) => setCompare({ a, b })}
-              onFullMap={() => { closeDetail(); if (!mapFocus && shown[0]) setMapFocus(shown[0].id); setView("map"); }}
-              onEditSearch={() => setSearching(true)}
-              memos={memoHits}
-              openId={open}
-              head={
-                <>
-                  {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
-                  {/기한|마감|제출|언제|일정|날짜|시험|며칠/.test(q) && (
-                    <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                      <CalendarDays className="h-4 w-4 shrink-0" />파일 속 날짜(기한·시험)는 일정에 모여 있어요.
-                      <button onClick={() => navigate("calendar")} className="font-medium text-primary underline-offset-4 hover:underline">일정에서 보기</button>
-                    </p>
-                  )}
-                  {filters}<NoteHits q={q} onOpen={openNote} onCount={setMemoHits} /><DocHits q={q} onOpen={(d) => { setProjectDoc({ ...d, at: Date.now() }); navigate("projects"); }} />
-                </>
-              }
-            />
           ) : view === "calendar" ? (
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
@@ -907,109 +859,21 @@ export default function App() {
               <MapPage selected={mapFocus} onSelect={setMapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
             </Suspense>
           ) : view === "home" ? (
-            <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})} onReads={()=>navigate("projects")}/>
-          ) : view === "activity" ? (
-            <Home onNew={newNote} onOpenNote={openNote} onOpenItem={(id) => openItem(id)} onCalendar={() => navigate("calendar")} onNotes={allNotes} creating={creating} />
+            <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>
           ) : (
-          <div className={`mx-auto px-4 pb-16 pt-8 sm:px-12 sm:pt-12 ${q ? "max-w-[900px]" : "max-w-6xl"}`}>
-            {q && <p className="text-sm text-muted-foreground">검색</p>}
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h1 className="text-[28px] font-bold tracking-tight">{q ? <button onClick={() => setSearching(true)} title="검색어 바꾸기" className="text-left hover:text-primary">{q}</button> : <>자료함 {items && <span className="text-base font-semibold text-muted-foreground tabular-nums">{items.length.toLocaleString()}개{nasFiles ? ` · NAS ${nasFiles.toLocaleString()}개` : ""}</span>}</>}</h1>
-              {!q && <span className="ml-auto flex flex-wrap gap-2">
-                <button onClick={() => setSearching(true)} className="rf-chip-btn inline-flex !h-9 items-center gap-1.5 !rounded-[10px] !px-3.5"><Search className="h-4 w-4" />자료 안에서 찾기</button>
-                <button onClick={() => setAdding(true)} className="rf-new !m-0 !h-9 px-4"><Plus className="h-4 w-4" />자료 넣기</button>
-              </span>}
-            </div>
-            {!q && <div className="rf-lib-places" role="group" aria-label="보관 위치">
-              <button onClick={() => navigate("folders")}><FolderTree className="h-4 w-4" />NAS 폴더{nasFiles ? <span>{nasFiles.toLocaleString()}</span> : null}</button>
-              <button onClick={() => navigate("projects")}><BookOpen className="h-4 w-4" />프로젝트 문서</button>
-              <button onClick={() => navigate("activity")}><History className="h-4 w-4" />최근 활동과 할 일</button>
-              <button onClick={() => { setMapFocus(null); navigate("map"); }}><Orbit className="h-4 w-4" />자료 지도</button>
-            </div>}
-            <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <div role="group" aria-label="종류" className="flex flex-wrap gap-1.5">
-              {([null, "image", "pdf", "text", "link", "file"] as (Kind | null)[]).map((k) => (
-                <button key={k ?? "all"} onClick={() => setKind(k)} aria-pressed={kind === k} className={`inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm ${kind === k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
-                  {k ? KIND[k].label : "전체"}
-                  <span className="text-xs tabular-nums opacity-70">{k ? counts[k] || 0 : (items || []).length}</span>
-                </button>
-              ))}
-            </div>
-            {!q && <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />}
-            {!q && ([["","모든 출처"],["stored","저장한 자료"],["web","웹"],["nas","NAS"]] as const).map(([k,l])=>
-              <button key={l} onClick={()=>setSourceFilter(k)} aria-pressed={sourceFilter===k} className={`inline-flex h-7 items-center rounded px-2.5 text-sm ${sourceFilter===k ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}>{l}</button>)}
-            {!q && tags.length > 0 && <select aria-label="태그" value={tagFilter} onChange={e=>setTagFilter(e.target.value)} className="h-7 rounded bg-muted px-2 text-sm text-muted-foreground"><option value="">모든 태그</option>{tags.map(t=><option key={t}>{t}</option>)}</select>}
-            {!q && (
-              <div role="radiogroup" aria-label="보기" className="ml-auto flex rounded bg-muted p-0.5">
-                {([[false, "표", List], [true, "갤러리", LayoutGrid]] as const).map(([g, label, I]) => (
-                  <button key={label} role="radio" aria-checked={gallery === g} title={label} aria-label={label} onClick={() => pickLayout(g)} className={`grid h-6 w-7 place-items-center rounded-sm ${gallery === g ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
-                    <I className="h-4 w-4" />
-                  </button>
-                ))}
-              </div>
-            )}
-            </div>
-            {q && asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
-            {q && <NoteHits q={q} onOpen={openNote} />}
-            {err && <LoadFailed className="mt-6" what={q ? "검색 결과를" : "자료를"} err={err} onRetry={load} />}
-            {!items && (
-              <div className="grid place-items-center py-24 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" />
-              </div>
-            )}
-            {items && !err && !shown.length && (
-              <div className="py-20 text-center text-sm text-muted-foreground">
-                {q ? (
-                  <>
-                    “{q}”와 맞는 원본이 없어요.
-                    <br />
-                    다른 단어로 찾거나{kind ? " 종류 필터를 풀어 보세요" : " 띄어쓰기를 바꿔 보세요"}.
-                  </>
-                ) : health && !health.karakeep ? (
-                  <>
-                    자료 수집함(Karakeep)에 연결할 수 없어 웹·업로드 자료를 보여 줄 수 없어요.
-                    <br />
-                    NAS 파일{nasFiles ? ` ${nasFiles.toLocaleString()}개` : ""}은 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.
-                  </>
-                ) : (
-                  <>
-                    {nasFiles ? "여기에는 웹·업로드로 넣은 자료가 보이는데, 아직 없어요." : "아직 넣은 게 없어요."}{" "}
-                    <button onClick={() => setAdding(true)} className="font-medium text-foreground underline underline-offset-4">
-                      넣기
-                    </button>
-                    {/* NAS files are not listed here (that would be the whole NAS): say where they are */}
-                    {nasFiles > 0 && <><br />NAS 파일 {nasFiles.toLocaleString()}개는 검색하거나 <button onClick={() => navigate("folders")} className="font-medium text-foreground underline underline-offset-4">폴더</button>에서 열 수 있어요.</>}
-                  </>
-                )}
-              </div>
-            )}
-            {!!shown.length && q && (
-              <div className="mt-8 flex items-center gap-2 border-b border-border pb-2">
-                <h2 className="text-sm font-semibold text-muted-foreground">자료 {shown.length}{asked?.more ? "+" : ""}</h2>
-                <button onClick={() => { closeDetail(); setMapFocus(shown[0].id); setView("map"); }} title={`1번 “${shown[0].title}”에서 지도 시작`} className="ml-auto inline-flex h-7 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <Orbit className="h-4 w-4" />지도에서 보기
-                </button>
-              </div>
-            )}
-            {!!shown.length && q && (
-              <div className="-mx-2 mt-1 sm:-mx-3" aria-label="검색 결과">
-                {shown.map(resultRow)}
-                {asked?.more && <p role="note" data-more className="px-2 py-3 text-sm text-muted-foreground sm:px-3">관련도 높은 {asked.items.length}개까지만 보여요. 더 찾으려면 검색어를 구체적으로 쓰거나 종류·출처·태그로 좁혀 보세요.</p>}
-              </div>
-            )}
-            {!!shown.length && !q && !gallery && (
-              <div className="mt-4">
-                <ItemTable items={shown} onOpen={(it) => openItem(it.id)} />
-              </div>
-            )}
-            {!!shown.length && !q && gallery && (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {shown.map((it) => (
-                  <ResultCard key={it.id} item={it} onOpen={() => openItem(it.id)} />
-                ))}
-              </div>
-            )}
-          </div>
+            <Library query={q} kind={kind} tag={tagFilter} onKind={setKind} onTag={setTagFilter}
+              onQuery={(query) => { setGlobalResults(false); setMode("word"); setQ(query); setInput(query); }}
+              onAdd={() => setAdding(true)}
+              onOpen={(it) => openItem(it.id, { hint: { query: q, page: it.passage?.page ?? null, line: null } })}>
+              {globalResults && q && <>
+                {asked && <AskHeader key={q} r={asked} question={q} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />}
+                <NoteHits q={q} onOpen={openNote} />
+                {shown.some((it) => it.where.type === "nas") && <section className="mb-4" aria-label="NAS 검색 결과">
+                  <h2 className="px-2 text-sm font-semibold">NAS 검색 결과</h2>
+                  {shown.filter((it) => it.where.type === "nas").map(resultRow)}
+                </section>}
+              </>}
+            </Library>
           )}
         </main>
         {noteSearchOpen && (
@@ -1043,7 +907,7 @@ export default function App() {
       {(showRight || (open && !restoring)) && (
         // one slot for the original whether it sits beside a memo (with tabs) or on its own: moving between the
         // two keeps the same viewer, so a quote made from the desk does not lose the memo's caret to a fresh one
-        <div className={showRight ? "desk-source rf-right" : dockOriginal ? "desk-source" : "contents"}
+        <div className={fullOriginal ? "rf-library-reader" : showRight ? "desk-source rf-right" : dockOriginal ? "desk-source" : "contents"}
           style={showRight ? { width: sourceOnly && open ? "100%" : `min(${sourceWidth}px, 58%)` } : dockOriginal ? { width: sourceOnly ? "100%" : `min(${sourceWidth}px, 58%)` } : undefined}>
           {(showRight || dockOriginal) && !sourceOnly && <div className="desk-source-handle"><Resizer label="원문 너비" min={300} max={1000} value={sourceWidth} change={setSourceWidth} reverse/></div>}
           {showRight ? <div className="rf-rtabs" role="tablist" aria-label="옆 패널">
@@ -1061,19 +925,20 @@ export default function App() {
           {open && !restoring ? <Detail onIdentify={identify}
           key={open}
           id={open}
-          docked={showRight || dockOriginal}
+          docked={fullOriginal || showRight || dockOriginal}
+          onCopyToNote={(text, title) => newNote(text, title)}
           activeNoteId={view === "notes" ? noteId : null}
           deskCite={view === "home" ? citeFromDesk : undefined}
           onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
           // a citation whose place could not be confirmed paints nothing (not the last search's words either):
           // the notice says so, and what it says must be what the page shows
-          q={notice && notice.itemId === open && notice.tone === "warn" && !notice.place ? "" : hint?.query ?? hl}
+          q={notice && notice.itemId === open && notice.tone === "warn" && !notice.place ? "" : hint?.query ?? (view === "folders" ? "" : hl)}
           place={place}
           hint={hint}
           notice={notice && notice.itemId === open && notice.place === place ? notice : null}
           onOpenNote={openNote}
           onClose={back}
-          onMap={(id) => {
+          onMap={fullOriginal ? undefined : (id) => {
             closeDetail();
             setView("map");
             setMapFocus(id);
@@ -1085,8 +950,8 @@ export default function App() {
       )}
         </div>
       </div>
-      {phone && <BottomBar current={searching?null:view==="home"?"home":view==="notes"?"notes":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":null} creating={creating}
-        onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
+      {phone && <BottomBar current={searching?null:view==="home"?"home":view==="notes"?"notes":view==="folders"?"folders":view==="all"?"all":null} creating={creating}
+        onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onNas={()=>navigate("folders")} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
       <Toaster/>
       {compare && (
         <Compare
@@ -1135,7 +1000,7 @@ export default function App() {
               setQ(query);
               setSourceFilter("");setTagFilter("");setKind(null);
               if (view === "notes" && noteId) setNoteSearch(!!query);
-              else setView("all");
+              else { setGlobalResults(true); setView("all"); }
             }}
           >
             <div className="relative border-b border-border">
@@ -1189,7 +1054,7 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}} ai={!!health?.ai} openEvidence={e=>{setSearching(false);openItem(e.item.id,{hint:{page:e.page,line:e.line},fromPalette:view==="home"?input.trim():null})}}/>}
+            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}} ai={!!health?.ai} openEvidence={e=>{setSearching(false);openItem(e.item.id,{hint:{page:e.page,line:e.line},fromPalette:view==="home"?input.trim():null})}}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"
@@ -1243,6 +1108,7 @@ export default function App() {
           onAdded={() => {
             setJobsMode("open");
             pollJobs();
+            dispatchEvent(new Event("refind:library-changed"));
           }}
         />
       )}

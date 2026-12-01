@@ -99,6 +99,9 @@ export class Store {
     for (const r of this.db.prepare("SELECT hash, bookmark_id FROM uploads").all() as any[]) m.set(r.bookmark_id, r.hash);
     return m;
   }
+  forgetUploadsOf(id: string) {
+    this.db.prepare("DELETE FROM uploads WHERE bookmark_id = ?").run(id);
+  }
   forgetUpload(hash: string) {
     this.db.prepare("DELETE FROM uploads WHERE hash = ?").run(hash);
   }

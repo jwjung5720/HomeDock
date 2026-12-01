@@ -156,7 +156,7 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
   );
 }
 
-export function TodayTodos({ today, onCalendar }: { today: string; onCalendar: () => void }) {
+export function TodayTodos({ today, onCalendar, readOnly = false }: { today: string; onCalendar?: () => void; readOnly?: boolean }) {
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [err, setErr] = useState("");
   const [title, setTitle] = useState("");
@@ -179,14 +179,14 @@ export function TodayTodos({ today, onCalendar }: { today: string; onCalendar: (
   };
   const sorted = [...(todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? "99").localeCompare(b.time ?? "99"));
   return (
-    <Section id="home-todos" title="오늘 할 일" action={<button onClick={onCalendar} className={linkBtn}>일정</button>}>
+    <Section id="home-todos" title="오늘 할 일" action={onCalendar && <button onClick={onCalendar} className={linkBtn}>일정</button>}>
       {err && <p role="alert" className="mt-3 text-sm text-bad">할 일을 불러오지 못했어요 ({err})</p>}
       {!todos && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
       <ul className="mt-1">
         {sorted.map((t) => (
           <li key={t.id}>
-            <label className={`${row} cursor-pointer`}>
-              <input type="checkbox" checked={t.done} onChange={() => toggle(t)} className="peer sr-only" />
+            <label className={`${row}${readOnly ? "" : " cursor-pointer"}`}>
+              <input type="checkbox" checked={t.done} disabled={readOnly} onChange={() => toggle(t)} className="peer sr-only" />
               <span aria-hidden className={`grid h-4 w-4 shrink-0 place-items-center rounded-sm border peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${t.done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"}`}>
                 {t.done && <Check className="h-3 w-3" strokeWidth={3} />}
               </span>
@@ -197,17 +197,17 @@ export function TodayTodos({ today, onCalendar }: { today: string; onCalendar: (
         ))}
       </ul>
       {todos?.length === 0 && <p className="px-2 pt-2 text-sm text-muted-foreground">오늘 할 일이 없어요.</p>}
-      <form className="mt-1 flex items-center gap-3 px-2 py-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      {!readOnly && <form className="mt-1 flex items-center gap-3 px-2 py-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
         <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="오늘 할 일 추가" placeholder="할 일 추가"
           onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />
-      </form>
+      </form>}
     </Section>
   );
 }
 
-type Entry = { key: string; at: string; title: string; detail: string; note: boolean; open: () => void };
+type Entry = { key: string; at: string; title: string; detail: string; note: boolean; open: (() => void) | undefined };
 /** an opened item only has its title: guess the icon from the file extension */
 const iconFor = (title: string) =>
   /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i.test(title) ? ImageIcon
@@ -216,7 +216,7 @@ const iconFor = (title: string) =>
   : /\.[a-z0-9]{2,5}$/i.test(title) ? FileText
   : Globe;
 
-function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenNote: (id: string) => void; onOpenItem: (id: string) => void; onNotes: () => void }) {
+export function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenNote?: (id: string) => void; onOpenItem?: (id: string) => void; onNotes?: () => void }) {
   const { list, err } = useNoteList("", null, 16);
   const [opened, setOpened] = useState<OpenedItem[] | null>(null);
   useEffect(() => void todosApi.recent().then(setOpened, () => setOpened([])), []);
@@ -224,19 +224,20 @@ function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenN
     ...(list ?? []).map((n) => {
       const preview = n.snippet?.text.trim() || "";
       const title = n.title.trim() || preview || "제목 없는 메모";
-      return { key: "n" + n.id, at: n.updatedAt, title, detail: preview && preview !== title ? preview : "메모", note: true, open: () => onOpenNote(n.id) };
+      return { key: "n" + n.id, at: n.updatedAt, title, detail: preview && preview !== title ? preview : "메모", note: true, open: onOpenNote && (() => onOpenNote(n.id)) };
     }),
-    ...(opened ?? []).map((o) => ({ key: "i" + o.itemId, at: o.lastOpened, title: o.itemTitle || "이름 없는 자료", detail: o.itemTitle?.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "자료", note: false, open: () => onOpenItem(o.itemId) })),
+    ...(opened ?? []).map((o) => ({ key: "i" + o.itemId, at: o.lastOpened, title: o.itemTitle || "이름 없는 자료", detail: o.itemTitle?.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "자료", note: false, open: onOpenItem && (() => onOpenItem(o.itemId)) })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
   return (
-    <Section id="home-recent" title="최근 작업" action={<button onClick={onNotes} className={linkBtn}>메모 모두 보기</button>}>
+    <Section id="home-recent" title="최근 작업" action={onNotes && <button onClick={onNotes} className={linkBtn}>메모 모두 보기</button>}>
       {err && <p role="alert" className="mt-3 text-sm text-bad">최근 메모를 불러오지 못했어요.</p>}
       {(!list || !opened) && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
       {list && opened && !entries.length && <p className="px-2 pt-2 text-sm text-muted-foreground">아직 쓰거나 연 것이 없어요.</p>}
       <ul className="mt-1">
-        {entries.map((e) => (
-          <li key={e.key} className="border-b border-border/70 last:border-0">
-            <button onClick={e.open} className={`${row} min-h-16`}>
+        {entries.map((e) => {
+          const Row = e.open ? "button" : "div";
+          return <li key={e.key} className="border-b border-border/70 last:border-0">
+            <Row onClick={e.open} className={`${row} min-h-16`}>
               {(() => {
                 const I = e.note ? NotebookPen : iconFor(e.title);
                 return <I className="h-4 w-4 shrink-0 text-muted-foreground" />;
@@ -246,9 +247,9 @@ function Recent({ now, onOpenNote, onOpenItem, onNotes }: { now: number; onOpenN
                 <span className="mt-0.5 block truncate text-sm text-muted-foreground">{e.detail}</span>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">{ago(e.at, now)}</span>
-            </button>
-          </li>
-        ))}
+            </Row>
+          </li>;
+        })}
       </ul>
     </Section>
   );

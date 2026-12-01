@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, NotebookPen, Search } from "lucide-react";
-import { api, notesApi, projectsApi, type ProjectHit } from "../api";
+import { NotebookPen, Search } from "lucide-react";
+import { api, notesApi } from "../api";
 import type { Evidence, Item } from "../../shared/types";
 import type { NoteSummary } from "../../shared/notes";
 import { looksLikeQuestion } from "../../shared/question";
 import { AskRow, QuickAnswer, runAsk, type Asked } from "./QuickAnswer";
 import { KIND, Segs } from "./ui";
 
-type Store="자료"|"메모"|"프로젝트 문서";
+type Store="자료"|"메모";
 
-export default function QuickResults({query,openNote,openItem,openDoc,besideNote,ai,openEvidence}:{query:string;openNote:(id:string)=>void;openItem:(it:Item)=>void;openDoc:(d:ProjectHit)=>void;besideNote?:boolean;ai?:boolean;openEvidence?:(e:Evidence)=>void}) {
-  // which of the three stores could not be searched: "no results" is only said when all three answered
-  const [result,setResult]=useState<{query:string;items:Item[];notes:NoteSummary[];docs:ProjectHit[];failed:Store[]}|null>(null);
+export default function QuickResults({query,openNote,openItem,besideNote,ai,openEvidence}:{query:string;openNote:(id:string)=>void;openItem:(it:Item)=>void;besideNote?:boolean;ai?:boolean;openEvidence?:(e:Evidence)=>void}) {
+  // which of the two stores could not be searched: "no results" is only said when all three answered
+  const [result,setResult]=useState<{query:string;items:Item[];notes:NoteSummary[];failed:Store[]}|null>(null);
   const [attempt,setAttempt]=useState(0);
   const [retrying,setRetrying]=useState(false);
   useEffect(()=>{
     const abort=new AbortController();
     const timer=setTimeout(async()=>{
-      const [items,notes,docs]=await Promise.allSettled([api.items(query,abort.signal),notesApi.list(query,{limit:5,signal:abort.signal}),projectsApi.search(query,abort.signal)]);
+      const [items,notes]=await Promise.allSettled([api.items(query,abort.signal),notesApi.list(query,{limit:5,signal:abort.signal})]);
       if(abort.signal.aborted)return;
-      const failed=([["자료",items],["메모",notes],["프로젝트 문서",docs]] as const).filter(([,r])=>r.status==="rejected").map(([n])=>n);
-      setResult({query,items:items.status==="fulfilled"?items.value.slice(0,8):[],notes:notes.status==="fulfilled"?notes.value.notes:[],docs:docs.status==="fulfilled"?docs.value.docs:[],failed});
+      const failed=([["자료",items],["메모",notes]] as const).filter(([,r])=>r.status==="rejected").map(([n])=>n);
+      setResult({query,items:items.status==="fulfilled"?items.value.slice(0,8):[],notes:notes.status==="fulfilled"?notes.value.notes:[],failed});
       setRetrying(false);
     },attempt?0:200);
     return ()=>{clearTimeout(timer);abort.abort()};
@@ -46,13 +46,12 @@ export default function QuickResults({query,openNote,openItem,openDoc,besideNote
     {asking&&askRow}
     {result.notes.map(n=><button type="button" data-recent key={n.id} onClick={()=>openNote(n.id)}><NotebookPen size={16}/><span><b>{n.title||"제목 없는 메모"}</b><small>{n.snippet?.text}</small></span></button>)}
     {result.items.map(it=>{const Icon=KIND[it.kind].Icon;return <button type="button" data-recent data-source-id={it.id} key={it.id} onClick={()=>openItem(it)}><Icon size={16}/><span><b>{it.title}</b><small>{it.passage?<Segs segs={it.passage.segs}/>:it.where.label}</small></span></button>})}
-    {result.docs.map(d=><button type="button" data-recent data-doc-id={d.docId} key={d.docId} onClick={()=>openDoc(d)}><BookOpen size={16}/><span><b>{d.path}</b><small>{d.project} · 프로젝트 문서{d.match?` · ${d.match.line}줄 ${d.match.text}`:""}</small></span></button>)}
     {result.failed.length>0 && <p role="alert" className="desk-quick-fail">
-      {result.failed.length===3?"자료·메모·프로젝트 문서를 모두":result.failed.join("·")+"를"} 검색하지 못했어요{result.failed.length<3?". 나머지 결과는 위에 있어요":""}.
+      {result.failed.length===2?"자료·메모를 모두":result.failed.join("·")+"를"} 검색하지 못했어요{result.failed.length<2?". 나머지 결과는 위에 있어요":""}.
       <button type="button" disabled={retrying} onClick={()=>{setRetrying(true);setAttempt(a=>a+1)}}>{retrying?"다시 찾는 중…":"다시 시도"}</button>
     </p>}
-    {!result.failed.length&&!result.items.length&&!result.notes.length&&!result.docs.length&&<p>일치하는 자료가 없어요.</p>}
+    {!result.failed.length&&!result.items.length&&!result.notes.length&&<p>일치하는 자료가 없어요.</p>}
     {!asking&&askRow}
-    <button type="submit" data-recent className="desk-quick-all"><Search size={16}/><span><b>모든 결과 보기</b><small>{besideNote?"쓰던 메모 옆에 결과 목록을 열어요 · Enter":"결과 목록·지도·원문을 한 탭에서 · Enter"}</small></span></button>
+    <button type="submit" data-recent className="desk-quick-all"><Search size={16}/><span><b>모든 결과 보기</b><small>{besideNote?"쓰던 메모 옆에 결과 목록을 열어요 · Enter":"검색 결과 전체를 열어요 · Enter"}</small></span></button>
   </div>;
 }

@@ -33,6 +33,7 @@ import { NoteStore } from "./notes.ts";
 import { evidenceTargets } from "../shared/evidence.ts";
 import { NO_PROJECT, shelveByProject } from "../shared/mapStructure.ts";
 import { noteRoutes } from "./notesapi.ts";
+import { TEXT_EDIT_LIMIT, textFormat } from "../shared/textResource.ts";
 
 const root = process.cwd(); // run from the web folder (npm scripts do)
 try {
@@ -213,6 +214,36 @@ async function searchItemsKk(q: string): Promise<{ items: any[]; more: boolean }
 }
 jobs.known = { get: (h) => store.uploadOf(h), set: (h, id) => store.rememberUpload(h, id), forget: (h) => store.forgetUpload(h) };
 
+const textWrites = new Set<string>();
+
+async function libraryPage(params: URLSearchParams) {
+  const query = (params.get("q") ?? "").trim().slice(0, 300);
+  const kind = params.get("kind");
+  const tag = params.get("tag");
+  let next = params.get("cursor") || null;
+  const items: Item[] = [];
+  const running = jobs.running();
+  // Keep upstream page boundaries so filtering never drops entries between pages.
+  for (let page = 0; page < 6; page++) {
+    const args = new URLSearchParams({ includeContent: String(!!query), limit: "25" });
+    if (next) args.set("cursor", next);
+    if (query) args.set("q", query);
+    else args.set("sortOrder", params.get("sort") === "oldest" ? "asc" : "desc");
+    const data = await kkJson(c, `/bookmarks${query ? "/search" : ""}?${args}`);
+    const chunks = nas.chunkMap(data.bookmarks.map((bookmark: {id: string}) => bookmark.id));
+    for (const bookmark of data.bookmarks) {
+      if (chunks.has(bookmark.id)) continue;
+      const item = toItem(bookmark, query, running.has(bookmark.id));
+      if ((!kind || item.kind === kind) && (!tag || item.tags.some((entry) => entry.name === tag))) items.push(item);
+    }
+    const last = next;
+    next = data.nextCursor || null;
+    if (last && next === last) next = null;
+    if (items.length || !next) break;
+  }
+  return { items, next };
+}
+
 /** The exact text positions refer to, plus its revision (Karakeep modifiedAt / NAS content hash). */
 async function rawText(id: string): Promise<{ text: string | null; revision: string }> {
   if (id.startsWith("nas:")) {
@@ -356,6 +387,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (await notes(req, res, u)) return;
   if (await projects(req, res, u)) return;
   let m: RegExpMatchArray | null = null;
+  if (p === "/api/library" && req.method === "GET") {
+    return send(res, 200, await libraryPage(u.searchParams));
+  }
   if (p === "/api/items" && req.method === "GET") {
     // the list stays a plain array (older pages read it so); "x-refind-more" says the search found more than it shows
     // a query is matched the way "모든 결과" matches it (words dropped one by one when the whole phrase finds
@@ -383,6 +417,40 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   m = p.match(/^\/api\/text\/((?:nas:)?[\w-]+)$/);
   if (m && req.method === "GET") return send(res, 200, await rawText(m[1]));
+  if (m && req.method === "PUT") {
+    const id = m[1];
+    if (id.startsWith("nas:") || nas.chunkMap([id]).has(id)) {
+      return send(res, 403, { error: "NAS 원본은 읽기 전용이에요" });
+    }
+    let x;
+    try {
+      x = JSON.parse(new TextDecoder().decode(await body(req, 6 * TEXT_EDIT_LIMIT + 4096)));
+    } catch {
+      throw new UserError("본문을 저장할 수 없어요. 최대 1MB까지 편집할 수 있어요");
+    }
+    if (typeof x?.text !== "string" || typeof x.revision !== "string" || Buffer.byteLength(x.text) > TEXT_EDIT_LIMIT) {
+      throw new UserError("최대 1MB의 텍스트 본문과 기존 버전이 필요해요");
+    }
+    if (textWrites.has(id)) return send(res, 409, { error: "다른 창에서 저장 중이에요. 잠시 후 다시 시도해 주세요" });
+    textWrites.add(id);
+    try {
+      const path = `/bookmarks/${id}`;
+      const previous = await kkJson(c, `${path}?includeContent=true`);
+      if (previous.content?.type !== "text" || !textFormat(previous.content.fileName ?? previous.title ?? "")) {
+        return send(res, 403, { error: "자료함에 저장한 MD·TXT 파일만 편집할 수 있어요" });
+      }
+      const revision = "kk:" + (previous.modifiedAt || previous.createdAt);
+      if (revision !== x.revision) return send(res, 409, { error: "다른 곳에서 본문이 바뀌었어요. 내 내용은 편집창에 남아 있어요. 복사한 후 자료를 다시 열어 주세요" });
+      if (previous.content.text !== x.text) {
+        await kk(c, path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: x.text }) });
+        store.forgetUploadsOf(id);
+        mapCache = null;
+      }
+      return send(res, 200, { ok: true });
+    } finally {
+      textWrites.delete(id);
+    }
+  }
   if (p === "/api/marks" && req.method === "POST") {
     const x = await jsonBody(req);
     const ok = typeof x.itemId === "string" && Number.isInteger(x.start) && Number.isInteger(x.end) && x.end > x.start && typeof x.quote === "string" && x.quote.length <= 5000;
@@ -556,6 +624,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (p === "/api/jobs") return send(res, 200, jobs.list());
 
   // ---- NAS (read-only, in place)
+  if (p === "/api/nas/search" && req.method === "GET") {
+    const query = (u.searchParams.get("q") ?? "").trim().slice(0, 300);
+    const results = query ? nas.searchLocal(query, 101) : [];
+    return send(res, 200, { items: results.slice(0, 100), more: results.length > 100 });
+  }
   if (p === "/api/nas/status") return send(res, 200, nas.status());
   if (p === "/api/nas/scan" && req.method === "POST") {
     void nas.scanAll().catch((e) => console.error("nas scan", e));

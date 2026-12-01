@@ -9,13 +9,14 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
 try {
   const p = await ctx.newPage(); p.setDefaultTimeout(7000);
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.route("**/api/projects", (r) => r.fulfill({ json: { configured: true, error: null, projects: [{ name: "proj", available: true, problem: null }] } }));
-  await p.route("**/api/projects/proj/docs", (r) => r.fulfill({ json: { project: "proj", docs: [], excluded: {} } }));
-  await p.route("**/api/mcp/log*", (r) => r.fulfill({ json: [{ id: 1, at: new Date().toISOString(), project: "proj", docId: doc, kind: "note", revision: r1, staleAgainst: null, from: 1, to: 3, status: "ok", path: "메모 · 스펙 정리", currentRevision: r2 }] }));
+  const now = new Date().toISOString();
+  await p.route(`**/api/notes/${doc}`, (r) => r.fulfill({ json: { id: doc, title: "스펙 정리", body: "# 스펙\n마감은 금요일\n끝", project: null, createdAt: now, updatedAt: now, revision: r2, version: 2, mcp: true } }));
+  await p.route(`**/api/notes/${doc}/reads`, (r) => r.fulfill({ json: [{ id: 1, at: now, project: "proj", docId: doc, kind: "note", revision: r1, staleAgainst: null, from: 1, to: 3, status: "ok", path: "메모 · 스펙 정리", currentRevision: r2 }] }));
   await p.route(`**/api/docs/${doc}/lines*`, (r) => r.fulfill({ json: { status: "ok", docId: doc, project: "proj", path: "메모 · 스펙 정리", revision: r2, lineCount: 3, from: 1, to: 3, clamped: false, nextFrom: null, lines: [{ n: 1, text: "# 스펙" }, { n: 2, text: "마감은 금요일" }, { n: 3, text: "끝" }] } }));
   await p.route(`**/api/notes/${doc}/snapshot*`, (r) => r.fulfill({ json: { docId: doc, revision: r1, at: new Date().toISOString(), lineCount: 3, from: 1, to: 3, clamped: false, nextFrom: null, lines: [{ n: 1, text: "# 스펙" }, { n: 2, text: "마감은 목요일" }, { n: 3, text: "끝" }] } }));
-  await p.goto(base + "/#view=projects");
-  await p.getByText("메모 · 스펙 정리").first().click();
+  await p.goto(base + "/#view=notes&note=" + doc);
+  await p.getByText("Claude가 이 메모를 읽은 기록", { exact: true }).click();
+  await p.getByRole("region", { name: "Claude가 읽은 기록" }).getByText("메모 · 스펙 정리", { exact: true }).click();
   const dlg = p.getByRole("dialog", { name: "원문 줄" });
   await dlg.getByText(/1줄 빠짐 · 1줄 생김/).waitFor();
   const rows = await dlg.locator("[data-block=diff] pre > div").allTextContents();

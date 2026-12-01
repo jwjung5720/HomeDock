@@ -1,10 +1,10 @@
-import { CalendarDays, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
+import { CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
 import { useState } from "react";
 import type { Health, NasStatus } from "../../shared/types";
 import { SidebarNotes } from "./Notes";
 import type { ThemePref } from "./ui";
 
-export type SideNav = "home" | "all" | "calendar" | "map" | null;
+export type SideNav = "home" | "all" | "folders" | "calendar" | "map" | null;
 
 /**
  * The one sidebar (replaces the dock, the file explorer and the tab row): find, a new memo, the three places
@@ -34,6 +34,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
       <nav className="rf-places" aria-label="작업 공간">
         {place("home", "홈", Home, onHome)}
         {place("all", "자료함", Inbox, onLibrary)}
+        {place("folders", "NAS", HardDrive, onNas, files ? files.toLocaleString() : undefined)}
         {place("calendar", "일정", CalendarDays, onCalendar)}
         {place("map", "지도", Orbit, onMap)}
       </nav>
@@ -45,10 +46,10 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
       <div className="rf-side-notes scroll-thin"><SidebarNotes byProject activeId={noteId} onPick={onPick}
         createFolder={createFolder} onNewInFolder={onNewInFolder} creatingNote={creating} /></div>
       <div className="rf-side-foot">
-        <button type="button" onClick={onNas} title="NAS 색인 상태">
+        <span className="rf-side-status">
           <span className="rf-dot" data-off={health && !health.karakeep ? "" : undefined} />
-          {health ? (health.karakeep ? "연결됨" : "저장소 연결 끊김") : "확인 중"}{files ? ` · NAS ${files.toLocaleString()}개` : ""}
-        </button>
+          {health ? (health.karakeep ? "연결됨" : "저장소 연결 끊김") : "확인 중"}
+        </span>
         <div className="relative">
           <button type="button" className="rf-icon" title="설정" aria-label="설정" aria-expanded={settings} onClick={() => setSettings((o) => !o)}><Settings size={17} /></button>
           {settings && <>
@@ -66,8 +67,8 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
 }
 
 /** a phone has no sidebar: five places along the bottom, a new memo in the middle */
-export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onSearch, creating }: {
-  current: "home" | "notes" | "all" | null; onHome: () => void; onNotes: () => void; onNew: () => void; onLibrary: () => void; onSearch: () => void; creating: boolean;
+export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onNas, onSearch, creating }: {
+  current: "home" | "notes" | "all" | "folders" | null; onHome: () => void; onNotes: () => void; onNew: () => void; onLibrary: () => void; onNas: () => void; onSearch: () => void; creating: boolean;
 }) {
   const tab = (key: string, label: string, Icon: typeof Home, run: () => void) => (
     <button type="button" aria-current={current === key ? "page" : undefined} onClick={run}><Icon size={22} strokeWidth={1.8} />{label}</button>
@@ -78,6 +79,7 @@ export function BottomBar({ current, onHome, onNotes, onNew, onLibrary, onSearch
       {tab("notes", "메모", PenLine, onNotes)}
       <button type="button" className="rf-bottom-new" aria-label="새 메모" onClick={onNew} disabled={creating}><i><Plus size={26} /></i></button>
       {tab("all", "자료함", Inbox, onLibrary)}
+      {tab("folders", "NAS", HardDrive, onNas)}
       {tab("search", "찾기", Search, onSearch)}
     </nav>
   );

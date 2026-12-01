@@ -13,6 +13,10 @@ async function j<T>(r: Response): Promise<T> {
 export const api = {
   health: () => fetch("/api/health").then((r) => j<Health>(r)),
   items: (q: string, signal?:AbortSignal) => fetch("/api/items?q=" + encodeURIComponent(q), {signal}).then((r) => j<Item[]>(r)),
+  library: (options: { q: string; kind: string; tag: string; sort: string; cursor: string }, signal?: AbortSignal) =>
+    fetch(`/api/library?${new URLSearchParams(options)}`, { signal }).then((r) => j<{ items: Item[]; next: string | null }>(r)),
+  updateText: (id: string, text: string, revision: string) =>
+    fetch(`/api/text/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, revision }) }).then((r) => j<{ ok: true }>(r)),
   item: (id: string, q: string) =>
     fetch(`/api/items/${id}?q=${encodeURIComponent(q)}`).then((r) => j<ItemDetail>(r)),
   jobs: () => fetch("/api/jobs").then((r) => j<Job[]>(r)),
@@ -50,6 +54,7 @@ export const todosApi = {
 };
 
 export const nasApi = {
+  search: (q: string, signal?: AbortSignal) => fetch("/api/nas/search?q=" + encodeURIComponent(q), { signal }).then((r) => j<{ items: Item[]; more: boolean }>(r)),
   status: () => fetch("/api/nas/status").then((r) => j<NasStatus>(r)),
   scan: () => send("POST", "/api/nas/scan").then((r) => j<NasStatus>(r)),
   folder: (root: string, dir: string) =>

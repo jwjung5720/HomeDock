@@ -816,7 +816,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
             onChange={(e) => sync?.edit({ project: e.target.value || null })}
             aria-label="프로젝트 (선택)"
             disabled={!projectChoices.length && !d.project}
-            title={!projectChoices.length ? "등록한 프로젝트가 없어요 (프로젝트 문서 화면 참고)" : undefined}
+            title={!projectChoices.length ? "등록한 프로젝트가 없어요" : undefined}
             className="-ml-1 h-7 max-w-[12rem] rounded bg-transparent px-1 text-sm text-foreground hover:bg-accent disabled:opacity-60"
           >
             <option value="">프로젝트 없음</option>
@@ -835,7 +835,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
         {!st.note?.mcp && st.note && (
           <p className="mt-4 flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            키·토큰으로 보이는 내용이 있어 Claude(MCP)는 이 메모를 찾거나 읽지 않아요. 프로젝트 문서와 같은 규칙이에요.
+            키·토큰으로 보이는 내용이 있어 Claude(MCP)는 이 메모를 찾거나 읽지 않아요.
           </p>
         )}
 
