@@ -14,6 +14,19 @@
 .rf-float-search li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rf-float-search li small{white-space:nowrap;color:hsl(var(--muted-foreground))}
 .rf-float-no-results,.rf-float-map>p{padding:12px}
+.rf-graph-start{display:flex;flex:1;min-height:0;overflow:auto;background:radial-gradient(ellipse at 50% 24%,color-mix(in srgb,hsl(var(--accent)) 80%,transparent),transparent 68%),hsl(var(--background))}
+.rf-graph-start-inner{width:min(100%,510px);margin:auto;padding:28px 18px 60px}
+.rf-graph-start h2{margin-bottom:18px;font-size:clamp(1.38rem,2.3vw,2rem);font-weight:730}
+.rf-graph-start p{margin-bottom:12px;color:hsl(var(--muted-foreground));font-size:.82rem}
+.rf-graph-start .rf-float-search{width:100%;z-index:2;margin-bottom:12px}
+.rf-graph-start-inner>ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.rf-graph-start-inner>ul button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 11px;text-align:left;border:1px solid hsl(var(--border));border-radius:8px;background:hsl(var(--card))}
+.rf-graph-start-inner>ul button:hover,.rf-graph-start-inner>ul button:focus-visible{border-color:hsl(var(--primary))}
+.rf-graph-start-inner>ul button>span:first-child{min-width:0}
+.rf-graph-start-inner strong,.rf-graph-start-inner small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-graph-start-inner strong{margin-top:2px;font-size:.88rem;font-weight:650}
+.rf-graph-start-inner small,.rf-graph-start-links{color:hsl(var(--muted-foreground));font-size:.71rem}
+.rf-graph-start-links{display:flex;align-items:center;gap:5px;white-space:nowrap}
  .rf-float-content{display:grid;grid-template-columns:minmax(0,1fr) clamp(215px,23vw,305px);min-height:0;flex:1}
 .rf-float-stage{position:relative;min-height:0;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 39%,#1d4548 0%,#13282f 48%,#101c23 100%);color:#eff9fa}
 .rf-graph-viewport,.rf-graph-labels{position:absolute;inset:0}

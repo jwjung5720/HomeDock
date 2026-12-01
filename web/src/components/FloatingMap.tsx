@@ -27,15 +27,15 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const [reset, setReset] = useState(0);
   const [filter, setFilter] = useState<MapLink["type"] | null>(null);
   const [group, setGroup] = useState<{ id: string; index: number } | null>(null);
-  const { byId, links, initial } = useMemo(() => {
-    if (!map) return { byId: new Map<string, MapNode>(), links: new Map<string, MapLink[]>(), initial: null };
+  const { byId, links, starters } = useMemo(() => {
+    if (!map) return { byId: new Map<string, MapNode>(), links: new Map<string, MapLink[]>(), starters: [] };
     const byId = new Map(map.nodes.map((node) => [node.id, node]));
     const links = mapConnections(map);
-    const initial = [...map.nodes].sort((a, b) =>
-      Number(links.has(b.id)) - Number(links.has(a.id)) || b.date.localeCompare(a.date))[0] ?? null;
-    return { byId, links, initial };
+    const starters = [...map.nodes].sort((a, b) =>
+      Number(links.has(b.id)) - Number(links.has(a.id)) || b.date.localeCompare(a.date)).slice(0, 4);
+    return { byId, links, starters };
   }, [map]);
-  const center = (focus && byId.get(focus)) || initial;
+  const center = focus ? byId.get(focus) : undefined;
   const matches = useMemo(() => {
     const terms = query.trim().normalize("NFC").toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return terms.length ? [...byId.values()].filter((node) => {
@@ -76,29 +76,47 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const previous = byId.get(trail.at(-1) ?? "");
   const incoming = previous && neighbors.find(({ node }) => node.id === previous.id)?.link;
   const open = (node: MapNode) => node.kind === "note" ? onOpenNote(node.id.slice(5)) : onOpenItem(node.id);
+  const picker = (
+    <form role="search" className="rf-float-search" onSubmit={(event) => {
+      event.preventDefault();
+      if (matches[0]) select(matches[0].id);
+    }}>
+      <Search size={16} aria-hidden />
+      <input aria-label="지도에서 시작할 자료 찾기" placeholder="시작할 자료 찾기" value={query}
+        onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }} />
+      {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X size={15} /></button>}
+      {query.trim() && <ul aria-label="지도 검색 결과">
+        {matches.map((node) => <li key={node.id}><button type="button" onClick={() => select(node.id)}>
+          <span>{node.title}</span><small>{kindName(node.kind)}</small>
+        </button></li>)}
+        {!matches.length && <li className="rf-float-no-results">찾은 자료가 없어요.</li>}
+      </ul>}
+    </form>
+  );
   return (
     <section className="rf-float-map" data-dark={dark || undefined} aria-label="3D 자료 지도">
       <header className="rf-float-top">
         <div className="rf-float-heading"><Orbit size={21} aria-hidden /><h1>3D 자료 지도</h1></div>
-        <form role="search" className="rf-float-search" onSubmit={(event) => {
-          event.preventDefault();
-          if (matches[0]) select(matches[0].id);
-        }}>
-          <Search size={16} aria-hidden />
-          <input aria-label="지도에서 시작할 자료 찾기" placeholder="시작할 자료 찾기" value={query}
-            onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }} />
-          {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X size={15} /></button>}
-          {query.trim() && <ul aria-label="지도 검색 결과">
-            {matches.map((node) => <li key={node.id}><button type="button" onClick={() => select(node.id)}>
-              <span>{node.title}</span><small>{kindName(node.kind)}</small>
-            </button></li>)}
-            {!matches.length && <li className="rf-float-no-results">찾은 자료가 없어요.</li>}
-          </ul>}
-        </form>
+        {center && picker}
       </header>
       {error ? <p role="alert">자료 지도를 불러오지 못했어요. <button onClick={retry}>다시 시도</button></p>
         : !map ? <p role="status">자료 지도를 불러오는 중…</p>
-        : !center ? <p>지도에 표시할 자료가 아직 없어요.</p>
+        : !map.nodes.length ? <p>지도에 표시할 자료가 아직 없어요.</p>
+        : !center ? <section className="rf-graph-start" aria-label="출발 자료 선택">
+          <div className="rf-graph-start-inner">
+            <h2>어떤 자료에서 시작할까요?</h2>
+            {focus && <p role="status">선택했던 자료를 찾을 수 없어요.</p>}
+            {picker}
+            <ul aria-label="추천 출발 자료">
+              {starters.map((node) => <li key={node.id}>
+                <button type="button" onClick={() => select(node.id)}>
+                  <span><small>{kindName(node.kind)} · {node.where.label}</small><strong>{node.title}</strong></span>
+                  <span className="rf-graph-start-links">연결 {new Set((links.get(node.id) ?? []).map((link) => link.a === node.id ? link.b : link.a)).size}개 <ArrowUpRight size={14} aria-hidden /></span>
+                </button>
+              </li>)}
+            </ul>
+          </div>
+        </section>
         : <>
           <div className="rf-float-content">
             <div className="rf-float-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>

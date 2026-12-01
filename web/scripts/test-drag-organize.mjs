@@ -107,8 +107,12 @@ try {
       { id: "other", title: "연결 없는 자료", kind: "link", date: "2026-11-30", group: "자료함", where: { label: "자료함" } },
     ], links: [{ a: anchor, b: source, type: "evidence", score: 1 }, { a: anchor, b: "similar", type: "similar", score: 0.8 }],
   } }));
-  await page.goto(url + "/#view=map&focus=" + encodeURIComponent(anchor));
+  await page.goto(url + "/#view=map");
   const map = page.getByRole("region", { name: "3D 자료 지도" });
+  const starts = map.getByRole("region", { name: "출발 자료 선택" });
+  await starts.getByRole("heading", { name: "어떤 자료에서 시작할까요?" }).waitFor();
+  assert.equal(await map.getByLabel("회전 가능한 3D 지도").count(), 0);
+  await starts.getByRole("button", { name: new RegExp(note.title) }).click();
   const branch = map.getByRole("button", { name: "지도 테스트 PDF 중심으로 보기" });
   await branch.waitFor();
   const canvas = map.getByLabel("회전 가능한 3D 지도");
@@ -141,7 +145,10 @@ try {
   await searchMap.fill("연결 없는");
   await searchMap.press("Enter");
   await map.getByText("연결된 자료 없음", { exact: true }).waitFor();
-  console.log("PASS: WebGL map orbits, filters real links, previews sources, recenters, goes back and fits mobile");
+  await page.goto(url + "/#view=map&focus=" + encodeURIComponent(anchor));
+  await branch.waitFor();
+  assert.equal(await starts.count(), 0);
+  console.log("PASS: choose a starting point before WebGL, orbit, filter, open source previews, and preserve direct entry");
 } finally {
   await browser?.close();
   if (server && server.exitCode === null) { const exited = once(server, "exit"); server.kill(); await exited; }
