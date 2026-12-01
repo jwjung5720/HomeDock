@@ -11,6 +11,7 @@ import { Store } from "./db.ts";
 import { KarakeepError, kk, kkJson, toDetail, toItem, type KK } from "./karakeep.ts";
 import { backfill, scanItem } from "./scan.ts";
 import { findTodos } from "./dates.ts";
+import { chatTurn, readChatRequest } from "./chat.ts";
 import { aiFromEnv } from "./ai.ts";
 import { ask, matches, plan } from "./ask.ts";
 import { hitAt, resolveMark } from "../shared/locate.ts";
@@ -453,6 +454,36 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       pairs: e.pairs.map((pr) => ({ a: hitAt(ta.text!, pr.a.start, pr.a.end), b: hitAt(tb.text!, pr.b.start, pr.b.end), aIndex: pr.a.index, bIndex: pr.b.index, score: pr.score, share: pr.share })),
     };
     return send(res, 200, out);
+  }
+  if (p === "/api/chat" && req.method === "POST") {
+    if (!ai) return send(res, 503, { error: "AI 연결이 필요해요." });
+    const input = readChatRequest(await jsonBody(req));
+    if (!input) throw new UserError("질문과 대화 범위를 확인해 주세요.");
+    const controller = new AbortController();
+    const closed = () => controller.abort();
+    res.once("close", closed);
+    res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" });
+    res.flushHeaders();
+    const emit = (event: import("../shared/chat.ts").ChatEvent) => {
+      if (!controller.signal.aborted) res.write(JSON.stringify(event) + "\n");
+    };
+    try {
+      await chatTurn(input, {
+        search: async (q) => (await searchItems(q)).items,
+        textOf: fullText,
+        generate: async (messages, delta) => {
+          if (ai.stream) await ai.stream(messages, delta, controller.signal);
+          else delta(await ai.chat(messages));
+        },
+        signal: controller.signal,
+      }, emit);
+    } catch (e) {
+      emit({ type: "error", message: e instanceof KarakeepError ? "자료함 검색에 실패했어요. 다시 시도해 주세요." : String((e as Error).message || "응답을 완료하지 못했어요").slice(0, 160) });
+    } finally {
+      res.off("close", closed);
+      if (!res.destroyed) res.end();
+    }
+    return;
   }
   if (p === "/api/ask" && (req.method === "GET" || req.method === "POST")) {
     const generate = req.method === "POST";

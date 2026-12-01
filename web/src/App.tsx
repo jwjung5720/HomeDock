@@ -1,3 +1,4 @@
+import AiChat from "./components/AiChat.tsx";
 import { PanelLeftOpen, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDays, History, Orbit, LayoutGrid, List, FolderTree, HardDrive, Loader2, Monitor, Moon, NotebookPen, Plus, Search, Sun, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
@@ -1217,6 +1218,7 @@ export default function App() {
           }}
         />
       )}
+      <AiChat configured={!!health?.ai} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />
       <JobsPopup jobs={jobs} nas={nas?.working || null} mode={jobsMode} setMode={setJobsMode} />
     </div>
   );
