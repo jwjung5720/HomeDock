@@ -34,6 +34,10 @@ export function openAiCompatible(base: string, key: string, model: string, gemin
         headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model, messages, ...(gemini ? { reasoning_effort: "low" } : { temperature: 0.2 }) }),
         signal: AbortSignal.timeout(gemini ? 20_000 : 60_000),
+      }).catch((e: Error) => {
+        // a timeout or a dropped connection: say so in the app's words, not the runtime's
+        const who = gemini ? "Gemini" : "AI";
+        throw new Error(e?.name === "TimeoutError" ? `${who} 응답이 너무 늦어요. 잠시 뒤 다시 시도해 주세요.` : `${who}에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.`);
       });
       if (!res.ok) {
         await res.body?.cancel();

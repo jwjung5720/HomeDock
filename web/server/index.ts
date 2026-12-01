@@ -17,7 +17,8 @@ import { hitAt, resolveMark } from "../shared/locate.ts";
 import { buildMap, SIMILAR_CHARS, type Doc } from "./mapdata.ts";
 import { dayItems } from "./dayitems.ts";
 import { locateBatch, type Candidate, type CandidatePage } from "./locatescan.ts";
-import type { Item, MapData, MarkChange, Related, SavedMark, SimilarEvidence } from "../shared/types.ts";
+import type { AiSummary, Item, MapData, MarkChange, Related, SavedMark, SimilarEvidence } from "../shared/types.ts";
+import { summarize } from "./summary.ts";
 import { evidence } from "./similar.ts";
 import { Nas, NasError, parseRoots } from "./nas.ts";
 import { NasSaver } from "./nasSave.ts";
@@ -458,6 +459,22 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const q = typeof value === "string" ? value.trim().slice(0, 300) : "";
     if (!q) throw new UserError("질문을 써 주세요");
     return send(res, 200, await ask(q, { search: async (s) => { const r = await searchItems(s); return Object.assign(r.items, { more: r.more }); }, textOf: fullText, ai, generate }));
+  }
+  // "AI 요약" of one original: GET reads the cached one (and says whether AI is on), POST makes it once
+  m = p.match(/^\/api\/summary\/((?:nas:)?[\w-]+)$/);
+  if (m && (req.method === "GET" || req.method === "POST")) {
+    if (!ai) return send(res, 200, { ai: false, summary: null });
+    const generate = req.method === "POST";
+    // reading the cache never fails loudly (the viewer asks on every open); making one says what went wrong
+    const read = generate ? rawText(m[1]) : rawText(m[1]).catch(() => ({ text: null }));
+    const [{ text }, title] = await Promise.all([read, generate ? itemTitle(m[1]) : Promise.resolve("")]);
+    const cache = { get: (id: string, h: string) => store.summary(id, h), put: (id: string, h: string, s: AiSummary) => store.saveSummary(id, h, s) };
+    try {
+      const r = await summarize(m[1], { title, text, ai, cache, generate });
+      return send(res, 200, { ai: true, ...r });
+    } catch (e) {
+      return send(res, 502, { error: String((e as Error).message).slice(0, 200) || "AI 요약을 만들지 못했어요" });
+    }
   }
   m = p.match(/^\/api\/items\/nas:([\w-]+)$/);
   if (m && req.method === "GET") {
