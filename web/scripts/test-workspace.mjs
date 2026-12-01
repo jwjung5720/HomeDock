@@ -190,6 +190,41 @@ try{
       assert((await firstTitle.textContent()).trim().length>0,"map card title is empty");
       assert(await firstTitle.evaluate(e=>parseFloat(getComputedStyle(e).fontSize))>=15,"map card title smaller than 15px");
       if(width===1440){await p.locator(".rf-space canvas").first().waitFor();await p.waitForTimeout(400);await p.screenshot({path:join(shots,"map.png")})}
+      if(width===1280||width===390){
+        const trail=await context.newPage();
+        try{
+          await trail.emulateMedia({reducedMotion:"reduce"});
+          const cue=(id,title,kind,date)=>({id,title,kind,date,group:"지도 테스트",where:{type:"stored",label:"시험 자료",detail:"",state:"ok"}});
+          const a=cue("mind-a","팀 회의록","note","2026-12-01"),b=cue(pdf.id,pdf.title,"pdf","2026-11-30"),
+            c=cue("mind-c","비슷한 안내서","text","2026-11-29"),d=cue("mind-d","백업 정책 부록","text","2026-11-28");
+          await trail.route("**/api/map",r=>r.fulfill({json:{basis:"project",groups:[{id:"지도 테스트",count:4}],nodes:[a,b,c,d],
+            links:[{a:a.id,b:b.id,type:"evidence",score:1},{a:a.id,b:c.id,type:"similar",score:.8},{a:b.id,b:d.id,type:"similar",score:.7}]}}));
+          await trail.goto(url+"/#view=map");
+          const card=(id)=>trail.locator(`[data-map-card="${id}"][data-on]`);
+          const center=(id)=>card(id).and(trail.locator('[data-mind-role="center"]'));
+          await card(a.id).click();
+          await center(a.id).waitFor();
+          await card(b.id).getByText("인용한 근거",{exact:true}).waitFor();
+          await card(c.id).getByText("내용 유사",{exact:true}).waitFor();
+          const boxes=await Promise.all([center(a.id),card(b.id),card(c.id)].map(el=>el.boundingBox()));
+          for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+            const [x,y]=[boxes[i],boxes[j]];
+            assert(x.x+x.width<=y.x+1 || y.x+y.width<=x.x+1 || x.y+x.height<=y.y+1 || y.y+y.height<=x.y+1,"3D mind-map cards overlap");
+          }
+          await card(b.id).click();await center(b.id).waitFor();
+          await card(d.id).click();await center(d.id).waitFor();
+          await trail.getByRole("textbox",{name:"지도에서 자료 찾기"}).fill("팀 회의록");
+          await center(d.id).waitFor();
+          await trail.locator(".rf-stage-3d").dispatchEvent("contextmenu",{button:2});
+          await center(b.id).waitFor();
+          await trail.getByRole("button",{name:"한 단계 뒤로",exact:true}).click();
+          await center(a.id).waitFor();
+          await trail.getByRole("button",{name:"자료 서가",exact:true}).click();
+          await trail.getByRole("button",{name:"단서 지도",exact:true}).click();
+          await center(a.id).waitFor();
+          console.log(`3D mind map ${width}: relationship labels, positions, two-hop/back, search and mode switch OK`);
+        }finally{await trail.close()}
+      }
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       if(width>=1000){
         // the library is one screen; its kind chips filter it
@@ -402,8 +437,10 @@ try{
         // map: a card → chosen (one Esc steps back) → Enter opens the original → back finds the same card chosen
         await command("3D 자료 지도 열기");await p.locator(".rf-space canvas").first().waitFor();
         const dock=p.getByRole("complementary",{name:"선택한 자료"});
-        const card=p.locator('.rf-mcard[data-on]:not([data-map-card^="note:"])').nth(1);await card.waitFor(); // an original, not a memo (a memo opens in the editor)
-        const cardId=await card.getAttribute("data-map-card");
+        // The starting scene can be all memos. Use the test PDF's title as a known cue for the original round trip.
+        await p.getByRole("textbox",{name:"지도에서 자료 찾기"}).fill(pdf.title);
+        const card=p.locator(`.rf-mcard[data-on][data-map-card="${pdf.id}"]`);await card.waitFor();
+        const cardId=pdf.id;
         await card.click();await dock.waitFor();
         assert.equal(await card.getAttribute("aria-pressed"),"true");
         await p.keyboard.press("Escape");await dock.waitFor({state:"detached"});

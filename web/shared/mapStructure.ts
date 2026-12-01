@@ -190,3 +190,33 @@ export function stackCopies(data: MapData, near = 0.98): Stacked {
 const sameTitle = (a: string, b: string) => a.normalize("NFC").trim().toLocaleLowerCase() === b.normalize("NFC").trim().toLocaleLowerCase();
 /** memo evidence first, then the same file, then similarity by score */
 const rankTie = (l: MapLink) => (l.type === "evidence" ? 3 : l.type === "same" ? 2 : 0) + (l.type === "similar" ? l.score : 0);
+
+/** Real document links first, then explicit project context for continuing from an unlinked note. */
+export function mindBranches(active: MapNode, nodes: MapNode[], links: MapLink[], previous?: string) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const seen = new Set([active.id, previous]);
+  const out: { node: MapNode; reason: string }[] = [];
+  const ordered = [...links].sort((a, b) => Number(b.type === "evidence") - Number(a.type === "evidence") || b.score - a.score);
+  for (const l of ordered) {
+    if (l.type === "same") continue;
+    const id = l.a === active.id ? l.b : l.a;
+    const node = byId.get(id);
+    if (!node || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ node, reason: l.type === "evidence" ? (l.a === active.id ? "인용한 근거" : "이 자료를 인용한 메모") : "내용 유사" });
+  }
+  if (active.group && active.group !== NO_PROJECT && active.group !== UNUSED_SHELF) {
+    for (const node of nodes) {
+      if (node.group === active.group && !seen.has(node.id)) out.push({ node, reason: "같은 프로젝트" });
+    }
+  }
+  return out;
+}
+
+/** Front card, side branches and the previous cue behind them. The phone keeps the trail in its toolbar. */
+export function mindSlots(branches: number, trail: boolean, narrow: boolean): Slot[] {
+  const positions = narrow
+    ? [[0, 1.05, 0], ...Array.from({length: branches}, (_, i) => [branches === 1 ? 0 : (i ? 1.5 : -1.5), -1.06, -1.3])]
+    : [[0, -0.28, 0], ...Array.from({length: branches}, (_, i) => [i ? 3.15 : -3.15, 0, -0.8]), ...(trail ? [[0, 1.85, -2.55]] : [])];
+  return positions.map(([x,y,z],col) => ({x,y,z,yaw: narrow ? 0 : -x * 0.06,row:0,col}));
+}

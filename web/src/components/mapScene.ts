@@ -3,14 +3,15 @@
 // Frames are drawn only while something moves; a resting wall asks for none.
 import * as THREE from "three";
 import type { MapLink } from "../../shared/types.ts";
-import { CARD_H, CARD_W, WALL_RADIUS, wallSlots, type Grid } from "../../shared/mapStructure.ts";
+import { CARD_H, CARD_W, WALL_RADIUS, wallSlots, type Grid, type Slot as LayoutSlot } from "../../shared/mapStructure.ts";
 
 /** `hit`: a search match, lit a little where it stands; `dim`: searched for and not a match */
 export type SceneCard = { id: string; color: string; dim: boolean; hit?: boolean };
 export type CardRect = { x: number; y: number; w: number; h: number };
 /** room the floating bars take at the edges of the view, in CSS pixels */
 export type Margins = { top: number; bottom: number; side: number };
-export type SceneTheme = { dark: boolean; bg: string; accent: string; tie: Record<MapLink["type"], string> };
+type SceneTie = MapLink["type"] | "project" | "trail";
+export type SceneTheme = { dark: boolean; bg: string; accent: string; tie: Record<SceneTie, string> };
 
 export const POOL = 12;
 const FOV = 38;
@@ -136,11 +137,12 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
 
   let theme: SceneTheme | null = null;
   let grid: Grid = { cols: 4, rows: 2 };
+  let customSlots: LayoutSlot[] | undefined;
   let margins: Margins = { top: 120, bottom: 80, side: 16 };
   let width = 1, height = 1;
   let selected: string | null = null;
   let hovered: string | null = null;
-  let links: { to: string; type: MapLink["type"] }[] = [];
+  let links: { to: string; type: SceneTie }[] = [];
   let rows = 1;
   let floorY = -3;
   // the camera: where the wall is framed, plus a small turn the pointer can add by dragging
@@ -158,7 +160,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
 
   /** how far back the camera stands so every card of a full page fits the room between the bars */
   const fit = () => {
-    const full = wallSlots(grid.cols * grid.rows, grid);
+    const full = customSlots ?? wallSlots(grid.cols * grid.rows, grid);
     const corners: THREE.Vector3[] = [];
     for (const s of full) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const c = new THREE.Vector3(sx * CARD_W / 2 * 1.04, sy * CARD_H / 2 * 1.04, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw);
@@ -296,7 +298,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       mid.z -= 0.6; // the arc runs behind the wall: the cards cover it, it shows above and between them
       const mat = new THREE.ShaderMaterial({
         vertexShader: plainVert, fragmentShader: ribbonFrag, transparent: true, depthWrite: false,
-        uniforms: { uColor: { value: new THREE.Color(theme.tie[l.type]) }, uDash: { value: l.type === "similar" ? Math.max(6, a.distanceTo(b) * 5) : 0 }, uOpacity: { value: theme.dark ? 0.9 : 0.85 } },
+        uniforms: { uColor: { value: new THREE.Color(theme.tie[l.type]) }, uDash: { value: l.type !== "evidence" && l.type !== "same" ? Math.max(6, a.distanceTo(b) * 5) : 0 }, uOpacity: { value: theme.dark ? 0.9 : 0.85 } },
       });
       ribbonMats.push(mat);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 40, l.type === "similar" ? 0.016 : 0.022, 6, false), mat);
@@ -341,9 +343,10 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       wake();
     },
     /** one page of cards; `enter` is the side new cards slide in from (-1 left, 1 right, 0 from behind) */
-    setWall(cards: SceneCard[], g: Grid, enter: -1 | 0 | 1) {
+    setWall(cards: SceneCard[], g: Grid, enter: -1 | 0 | 1, layout?: LayoutSlot[]) {
       grid = g;
-      const placed = wallSlots(cards.length, g);
+      customSlots = layout;
+      const placed = layout ?? wallSlots(cards.length, g);
       rows = Math.max(1, Math.ceil(cards.length / g.cols));
       floorY = Math.min(...placed.map((p) => p.y), 0) - CARD_H / 2 - 0.5; // just under the lowest row
       floor.position.y = floorY;
@@ -390,7 +393,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       fit();
       wake();
     },
-    setSelected(id: string | null, ties: { to: string; type: MapLink["type"] }[]) {
+    setSelected(id: string | null, ties: { to: string; type: SceneTie }[]) {
       selected = id;
       links = ties;
       ribbonKey = "";

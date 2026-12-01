@@ -4,7 +4,7 @@ import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useDark } from "./ui.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why, type NodeKind } from "./mapShared.ts";
-import { localMatches, pageStart, stackCopies, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort } from "../../shared/mapStructure.ts";
+import { localMatches, mindBranches, mindSlots, pageStart, stackCopies, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort } from "../../shared/mapStructure.ts";
 import { createCardScene, type CardRect, type CardScene, type SceneTheme } from "./mapScene.ts";
 
 /** a title as people read it: two documents with the same one are told apart on the map */
@@ -55,12 +55,12 @@ const SHELF_COLORS = {
   dark: ["#6b9bff", "#34d399", "#f0915f", "#a78bfa", "#56ccf2", "#f472b6", "#a3d65c", "#f5b942"],
 };
 const THEME: Record<"light" | "dark", SceneTheme> = {
-  light: { dark: false, bg: "#f2f4f7", accent: "#2463eb", tie: { evidence: "#0d9468", same: "#2463eb", similar: "#7c5cc4" } },
-  dark: { dark: true, bg: "#090b10", accent: "#5c9dff", tie: { evidence: "#34d399", same: "#6b9bff", similar: "#a78bfa" } },
+  light: { dark: false, bg: "#f2f4f7", accent: "#2463eb", tie: { evidence: "#0d9468", same: "#2463eb", similar: "#7c5cc4", project: "#566879", trail: "#87949f" } },
+  dark: { dark: true, bg: "#090b10", accent: "#5c9dff", tie: { evidence: "#34d399", same: "#6b9bff", similar: "#a78bfa", project: "#8b9db2", trail: "#68788b" } },
 };
 
 type Kind = "all" | "linked" | NodeKind;
-type Saved = { query: string; density: MapDensity; shelf: string | null; shelfView: boolean; kind: Kind; sort: MapSort; start: number; shelfStart: number; sel: string | null };
+type Saved = { mode?: "mind" | "shelf"; trail?: {id: string; branch: number}[]; branch?: number; query: string; density: MapDensity; shelf: string | null; shelfView: boolean; kind: Kind; sort: MapSort; start: number; shelfStart: number; sel: string | null };
 const SAVE_KEY = "refind-map-view";
 /** The map's own state survives leaving the map and coming back (and a reload in the same tab). */
 function readSaved(): Partial<Saved> {
@@ -93,6 +93,10 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   const results = useMemo(() => found && [...new Set(found.map((id) => cardOf.get(id) ?? id))], [found, cardOf]);
   const tone = dark ? "dark" : "light";
   const saved = useMemo(() => (embedded ? {} : readSaved()), [embedded]);
+  const [mode, setMode] = useState(saved.mode ?? "mind");
+  const mind = !embedded && mode === "mind";
+  const [trail, setTrail] = useState(saved.trail ?? []);
+  const [branch, setBranch] = useState(saved.branch ?? 0);
   const [query, setQuery] = useState(saved.query ?? "");
   const [density, setDensity] = useState<MapDensity>(saved.density ?? "big");
   const [shelf, setShelf] = useState<string | null>(saved.shelf ?? null);
@@ -109,6 +113,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   const [box, setBox] = useState({ w: typeof innerWidth === "number" ? innerWidth : 1200, h: 800 });
   const [announce, setAnnounce] = useState("");
 
+  const pendingFocus = useRef<string | null>(null);
   const rootRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -144,18 +149,29 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     return sortNodes(base, sort, connections);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, embedded, results, focus, byId, shelf, kind, sort, connections]);
-  const grid = wallGrid(box.w, box.h, density);
-  const per = grid.cols * grid.rows;
-  const showShelves = !embedded && shelfView;
-  const total = showShelves ? shelfList.length : list.length;
+  const grid = mind ? { cols: box.w < 560 ? 1 : 2, rows: box.w < 560 ? 3 : 2 } : wallGrid(box.w, box.h, density);
+  const per = Math.min(mind ? 4 : Infinity, grid.cols * grid.rows);
+  const showShelves = !embedded && !mind && shelfView;
+  const entryList = mind && matches ? list.filter((n) => matches.has(n.id)) : list;
+  const total = showShelves ? shelfList.length : entryList.length;
   const first = pageStart(Math.min(showShelves ? shelfStart : start, Math.max(0, total - 1)), per);
-  const page = showShelves ? [] : list.slice(first, first + per);
+  const wallPage = showShelves ? [] : list.slice(first, first + per);
   const shelfPage = showShelves ? shelfList.slice(first, first + per) : [];
   const active = sel ? byId.get(sel) ?? null : null;
   const activeTies = useMemo(() => (sel ? (connections.get(sel) ?? []) : [])
     .map((link) => ({ link, node: byId.get(link.a === sel ? link.b : link.a) }))
     .filter((t): t is { link: MapLink; node: MapNode } => !!t.node)
     .sort((a, b) => strength(b.link) - strength(a.link)), [sel, connections, byId]);
+  const previous = trail.length ? byId.get(trail[trail.length - 1].id) : undefined;
+  const narrow = box.w < 680;
+  const branches = mind && active ? mindBranches(active, data.nodes, connections.get(active.id) ?? [], previous?.id) : [];
+  const branchStart = Math.min(branch, Math.max(0, Math.ceil(branches.length / 2) - 1) * 2);
+  const visibleBranches = branches.slice(branchStart, branchStart + 2);
+  const starts = mind && !active
+    ? entryList.slice(first, first + per)
+    : [];
+  const page = mind ? (active ? [active, ...visibleBranches.map((b) => b.node), ...(previous && !narrow ? [previous] : [])] : starts) : wallPage;
+  const layout = mind && active ? mindSlots(visibleBranches.length, !!previous, narrow) : undefined;
   const matchCount = matches ? list.filter((n) => matches.has(n.id)).length : 0;
   const shelfMatches = useMemo(() => {
     const m = new Map<string, number>();
@@ -170,6 +186,12 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     else setStart(pageStart(index, per));
   };
   const turnPage = (dir: number) => {
+    if (mind && active) {
+      const next = branchStart + dir * 2;
+      if (next < 0 || next >= branches.length) return false;
+      setBranch(next);
+      return true;
+    }
     const next = first + dir * per;
     if (next < 0 || next >= total) return false;
     goTo(next);
@@ -180,7 +202,29 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     if (!id) setLook(false);
   };
   /** show this document on the wall (clearing a shelf or kind filter that hides it) and choose it */
+  const follow = (id: string) => {
+    if (id === sel) return;
+    if (sel) setTrail((t) => [...t, {id: sel, branch: branchStart}].slice(-32));
+    setBranch(0);
+    pendingFocus.current = id;
+    select(id);
+    setLook(false);
+  };
+  const returnToCue = () => {
+    const step = trail.findLast((entry) => byId.has(entry.id));
+    if (step) {
+      setTrail(trail.slice(0, trail.lastIndexOf(step)));
+      setBranch(step.branch);
+      pendingFocus.current = step.id;
+      select(step.id);
+    } else {
+      setTrail([]);
+      setBranch(0);
+      select(null);
+    }
+  };
   const show = (id: string) => {
+    if (mind) { follow(id); return; }
     if (!embedded && !list.some((n) => n.id === id)) {
       setShelf(null);
       setKind("all");
@@ -215,8 +259,8 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   }, [sel, focus]);
   /** one step back: summary → chosen card → shelf (or the shelf view) → the whole wall; search and density stay */
   const back = () => {
-    if (look) setLook(false);
-    else if (sel) select(null);
+    if (look) closeLook();
+    else if (sel) { if (mind) returnToCue(); else select(null); }
     else if (showShelves) setShelfView(false);
     else if (shelf) { setShelf(null); setStart(0); }
     else return false;
@@ -224,11 +268,12 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   };
   const canBack = look || !!sel || showShelves || !!shelf;
   const open = (id: string) => {
-    if (sel !== id) select(id);
+    if (sel !== id) { if (mind) follow(id); else select(id); }
     setLook(false);
     onOpen(id);
   };
   const step = (dir: number) => {
+    if (mind && active) { turnPage(dir); return; }
     if (!list.length) return;
     const i = sel ? list.findIndex((n) => n.id === sel) : -1;
     const next = i < 0 ? (dir > 0 ? first : Math.min(list.length - 1, first + per - 1)) : Math.max(0, Math.min(list.length - 1, i + dir));
@@ -243,12 +288,12 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
 
   // a new search keeps every card where it is; only when this page has no match does the wall turn to the first one
   useEffect(() => {
-    if (!matches?.size || showShelves) return;
+    if (mind || !matches?.size || showShelves) return;
     if (page.some((n) => matches.has(n.id))) return;
     const i = list.findIndex((n) => matches.has(n.id));
     if (i >= 0) setStart(pageStart(i, per));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matches]);
+  }, [matches, mind]);
   useEffect(() => {
     if (q.length < 2) return;
     let live = true;
@@ -259,8 +304,8 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   }, [q, byId]);
   useEffect(() => {
     if (embedded) return;
-    try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ query, density, shelf, shelfView, kind, sort, start: first, shelfStart, sel } satisfies Saved)); } catch { /* private mode: the map just starts fresh */ }
-  }, [embedded, query, density, shelf, shelfView, kind, sort, first, shelfStart, sel]);
+    try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ mode, trail, branch, query, density, shelf, shelfView, kind, sort, start: first, shelfStart, sel } satisfies Saved)); } catch { /* private mode: the map just starts fresh */ }
+  }, [embedded, mode, trail, branch, query, density, shelf, shelfView, kind, sort, first, shelfStart, sel]);
   useEffect(() => {
     const n = sel ? byId.get(sel) : null;
     setAnnounce(n ? `${n.title} 선택 · ${kindName(n.kind)} · 이어진 자료 ${activeTies.length}개 · Enter로 열기` : "");
@@ -289,12 +334,18 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     lastFirst.current = first;
     scene.current?.setWall(showShelves
       ? shelfPage.map((g) => ({ id: "shelf:" + g.id, color: shelfColor.get(g.id)!, dim: !!matches && !shelfMatches.get(g.id) }))
-      : page.map((n) => ({ id: n.id, color: kindColor(n.kind), dim: !!matches && !matches.has(n.id), hit: !!matches?.has(n.id) })), grid, dir as -1 | 0 | 1);
+      : page.map((n) => ({ id: n.id, color: kindColor(n.kind), dim: !(mind && active) && !!matches && !matches.has(n.id), hit: !!matches?.has(n.id) })), grid, dir as -1 | 0 | 1, layout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallKey, grid.cols, grid.rows, tone, failed]);
+  }, [wallKey, grid.cols, grid.rows, tone, failed, mind, narrow, sel]);
   useEffect(() => {
-    scene.current?.setSelected(sel, activeTies.map((t) => ({ to: t.node.id, type: t.link.type })));
-  }, [sel, activeTies, wallKey, failed]);
+    const links = activeTies.filter((t) => !mind || t.node.id !== previous?.id).map((t) => ({ to: t.node.id, type: t.link.type }));
+    if (mind) {
+      const extra = visibleBranches.filter((b) => b.reason === "같은 프로젝트").map((b) => ({ to: b.node.id, type: "project" as const }));
+      scene.current?.setSelected(sel, [...links, ...extra, ...(previous && !narrow ? [{ to: previous.id, type: "trail" as const }] : [])]);
+    } else {
+      scene.current?.setSelected(sel, links);
+    }
+  }, [sel, activeTies, wallKey, failed, mind, narrow, previous]);
   // the bars at the top and bottom leave the wall the room between them
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -316,7 +367,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     if (topRef.current) o.observe(topRef.current);
     if (bottomRef.current?.parentElement) o.observe(bottomRef.current.parentElement);
     return () => o.disconnect();
-  }, [embedded, failed]);
+  }, [embedded, failed, mind && !!active]);
 
   /** lay each card's words over its face: one on-screen size, hidden (with the button) when the card is not on screen */
   function place(rects: (CardRect | null)[], ids: (string | null)[]) {
@@ -328,6 +379,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
       if (!r) { el.removeAttribute("data-on"); return; }
       seen.add(id);
       el.dataset.on = "";
+      if (pendingFocus.current === id) { pendingFocus.current = null; el.focus({ preventScroll: true }); }
       el.style.transform = `translate(${Math.round(r.x * 4) / 4}px,${Math.round(r.y * 4) / 4}px)`;
       el.style.width = `${r.w}px`;
       el.style.height = `${r.h}px`;
@@ -441,14 +493,16 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   };
   const docCard = (n: MapNode) => {
     const chosen = n.id === sel;
-    const quiet = !!matches && !matches.has(n.id);
+    const quiet = !(mind && active) && !!matches && !matches.has(n.id);
     const count = ties(n.id);
+    const past = mind && !!active && previous?.id === n.id;
+    const reason = mind && active ? (chosen ? "현재 단서" : past ? "이전 단서" : visibleBranches.find((b) => b.node.id === n.id)?.reason) : undefined;
     return (
       <button key={n.id} type="button" ref={(el) => { if (el) cardEls.current.set(n.id, el); else cardEls.current.delete(n.id); }}
-        className="rf-mcard" data-map-card={n.id} style={{ "--kind": kindColor(n.kind) } as React.CSSProperties} aria-pressed={chosen} data-quiet={quiet ? "" : undefined} data-hit={matches?.has(n.id) ? "" : undefined}
-        aria-label={`${n.title} · ${kindName(n.kind)} · ${whereOf(n)}${count ? ` · 연결 ${count}개` : ""}${copies.has(n.id) ? ` · 사본 ${copies.get(n.id)!.length}개` : ""}`}
-        onClick={() => (chosen ? (embedded ? open(n.id) : setLook(true)) : select(n.id))}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); open(n.id); } }}
+        className="rf-mcard" data-map-card={n.id} data-mind-role={reason ? (chosen ? "center" : past ? "trail" : "branch") : undefined} style={{ "--kind": kindColor(n.kind) } as React.CSSProperties} aria-pressed={chosen} data-quiet={quiet ? "" : undefined} data-hit={matches?.has(n.id) ? "" : undefined}
+        aria-label={`${n.title}${reason ? ` · ${reason}` : ""} · ${kindName(n.kind)} · ${whereOf(n)}${count ? ` · 연결 ${count}개` : ""}${copies.has(n.id) ? ` · 사본 ${copies.get(n.id)!.length}개` : ""}`}
+        onClick={() => (chosen ? (embedded ? open(n.id) : setLook(true)) : past ? returnToCue() : mind ? follow(n.id) : select(n.id))}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); if (mind && !chosen) { if (past) returnToCue(); else follow(n.id); } else open(n.id); } }}
         onFocus={() => scene.current?.setHover(n.id)}
         onBlur={() => scene.current?.setHover(null)}
         onPointerMove={(e) => {
@@ -458,7 +512,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
         }}
         onPointerLeave={() => scene.current?.setHover(null)}
       >
-        <span className="rf-mcard-meta" aria-hidden>{ficon(n)}{count ? <span className="rf-ties">연결 {count}</span> : null}{copies.has(n.id) ? <span className="rf-ties rf-copies">사본 {copies.get(n.id)!.length}</span> : null}<span className="rf-date">{day(n.date)}</span></span>
+        <span className="rf-mcard-meta" aria-hidden>{reason ? <span className="rf-mind-reason">{reason}</span> : ficon(n)}{!reason && count ? <span className="rf-ties">연결 {count}</span> : null}{copies.has(n.id) ? <span className="rf-ties rf-copies">사본 {copies.get(n.id)!.length}</span> : null}<span className="rf-date">{day(n.date)}</span></span>
         <span className="rf-mcard-title">{marked(n.title, terms)}</span>
         {n.preview ? <span className="rf-mcard-sum" aria-hidden={!chosen}>{marked(n.preview, terms)}</span> : null}
         <span className="rf-mcard-foot" aria-hidden><i style={{ background: shelfColor.get(n.group) }} />{whereOf(n)}</span>
@@ -488,14 +542,14 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   };
 
   const ticks = useMemo(() => {
-    const n = showShelves ? 0 : list.length;
+    const n = showShelves || mind ? 0 : list.length;
     if (n <= 1) return [];
     const max = Math.min(n, box.w < 560 ? 24 : 48);
     return Array.from({ length: max }, (_, i) => {
       const idx = Math.floor((i * n) / max);
       return { idx, node: list[idx] };
     });
-  }, [list, showShelves, box.w]);
+  }, [list, showShelves, box.w, mind]);
   const end = Math.min(first + per, total);
   const pager = (
     <div ref={bottomRef} className="rf-orn" role="group" aria-label="장 넘기기">
@@ -510,9 +564,9 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
         ))}
       </div>}
       <button type="button" className="rf-orn-btn" onClick={() => turnPage(1)} disabled={end >= total} aria-label="다음 장"><ChevronRight size={15} /></button>
-      {!embedded && !showShelves && <div className="rf-sort" role="group" aria-label="정렬">
+      {!embedded && !showShelves && <div className="rf-sort" role="group" aria-label={mind ? "시작 단서 순서" : "정렬"}>
         {([["recent", "최신순"], ["linked", "연결순"], ["name", "이름순"]] as const).map(([k, l]) => (
-          <button key={k} type="button" aria-pressed={sort === k} onClick={() => { setSort(k); setStart(0); }}>{l}</button>
+          <button key={k} type="button" aria-pressed={sort === k} onClick={() => { setSort(k); setStart(0); }}>{mind && k === "linked" ? "연결부터" : l}</button>
         ))}
       </div>}
     </div>
@@ -526,23 +580,23 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
       <div ref={stageRef} tabIndex={-1} className={`rf-stage-3d absolute inset-0 outline-none ${failed ? "rf-plain" : ""}`}
         aria-describedby="map-keys"
         onPointerDown={onStageDown} onPointerMove={onStageMove} onPointerUp={onStageUp} onPointerCancel={() => { press.current = null; }}
-        onContextMenu={(e) => { if ((e.target as HTMLElement).closest("button")) return; e.preventDefault(); back(); }}>
+        onContextMenu={(e) => { if ((e.target as HTMLElement).closest("button")) return; if (back()) e.preventDefault(); }}>
         <div className="rf-mcards" role="list" aria-label={showShelves ? "서재 묶음" : shelf ? `${shelf} 자료` : "자료 카드"}>
           {failed && <p className="rf-plain-note" role="status">이 브라우저에서는 3D로 그릴 수 없어 목록으로 보여 드려요.</p>}
           {showShelves ? shelfPage.map(shelfCard) : page.map(docCard)}
-          {!showShelves && !page.length && <p className="rf-empty">{shelf || kind !== "all" ? "이 조건에 맞는 자료가 없어요." : "지도에 표시할 자료가 없어요."}</p>}
+          {!showShelves && !page.length && <p className="rf-empty">{shelf || kind !== "all" ? "이 조건에 맞는 자료가 없어요." : mind && matches ? "일치하는 시작 단서를 찾지 못했어요." : "지도에 표시할 자료가 없어요."}</p>}
         </div>
       </div>
 
       {!embedded && (
-        <div ref={topRef} className="rf-top">
+        <div ref={topRef} className={`rf-top ${mind ? "rf-mind-top" : ""}`}>
           <header className="rf-hud">
             {canBack && <button type="button" className="rf-pill rf-back" onClick={back} aria-label="한 단계 뒤로" title="한 단계 뒤로 (Esc)"><ArrowLeft size={15} /><span>뒤로</span></button>}
             <h1 className="rf-brand-m"><Orbit size={16} aria-hidden />자료 지도</h1>
             <label className="rf-search">
               <Search size={15} aria-hidden />
-              <input ref={searchRef} value={query} placeholder="제목·요약으로 찾기 (맞는 카드가 밝아져요)" aria-label="지도에서 자료 찾기"
-                onChange={(e) => setQuery(e.target.value)}
+              <input ref={searchRef} value={query} placeholder={mind ? "기억나는 단서로 찾기" : "제목·요약으로 찾기"} aria-label="지도에서 자료 찾기"
+                onChange={(e) => { setQuery(e.target.value); if (mind && !active) setStart(0); }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") { e.preventDefault(); nextMatch(); }
@@ -550,15 +604,23 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
                 }} />
               {query ? <button type="button" className="rf-search-x" onClick={() => { setQuery(""); searchRef.current?.focus(); }} aria-label="검색어 지우기"><X size={14} /></button> : <kbd aria-hidden>/</kbd>}
             </label>
-            <div className="rf-seg" role="group" aria-label="한 화면에 보일 카드 수">
+            <button type="button" className="rf-pill" onClick={() => { setMode(mind ? "shelf" : "mind"); setLook(false); if (mind && active) { setShelfView(false); setReveal(active.id); } }}>
+              {mind ? <Library size={15} /> : <Orbit size={15} />}{mind ? "자료 서가" : "단서 지도"}
+            </button>
+            {!mind && <><div className="rf-seg" role="group" aria-label="한 화면에 보일 카드 수">
               <button type="button" aria-pressed={density === "big"} onClick={() => setDensity("big")}>크게 {bigN.cols * bigN.rows}장</button>
               <button type="button" aria-pressed={density === "many"} onClick={() => setDensity("many")}>많이 {manyN.cols * manyN.rows}장</button>
             </div>
             <button type="button" className="rf-pill" aria-pressed={showShelves} onClick={() => { setShelfView((v) => !v); select(null); }}>
               <Library size={15} aria-hidden />{showShelves ? "문서 벽으로" : "서재 묶음"}
-            </button>
+            </button></>}
           </header>
-          <nav className="rf-subhud" aria-label="서재와 종류">
+          {mind && !active && <p className="rf-mind-intro">기억나는 자료 하나를 고르면 이어지는 단서가 펼쳐져요.</p>}
+          {mind && active ? <div className="rf-subhud" aria-label="탐색한 경로">
+            {previous ? <button type="button" className="rf-shelf" onClick={returnToCue}>이전 단서 · {previous.title}</button> : null}
+            <button type="button" className="rf-shelf" onClick={() => { setTrail([]); setBranch(0); select(null); }}>처음부터</button>
+            {matches && <button type="button" className="rf-shelf" onClick={nextMatch}>다음 일치 · {matchCount}개</button>}
+          </div> : <nav className="rf-subhud" aria-label="서재와 종류">
             <button type="button" className="rf-shelf" aria-pressed={!shelf && !showShelves} onClick={() => { setShelf(null); setShelfView(false); setStart(0); }}>
               전체 <em>{matches ? matches.size : data.nodes.length}</em>
             </button>
@@ -572,7 +634,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
             {([["all", "전체 종류"], ...kinds.map((k) => [k, kindName(k)]), ["linked", "연결 있음"]] as [Kind, string][]).map(([k, l]) => (
               <button key={k} type="button" className="rf-kchip" aria-pressed={kind === k} onClick={() => { setKind(k); setStart(0); setShelfView(false); }}>{l}</button>
             ))}
-          </nav>
+          </nav>}
         </div>
       )}
 
@@ -587,9 +649,13 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
             <button type="button" className="rf-pill rf-dock-x" onClick={() => select(null)} aria-label="선택 해제" title="선택 해제 (Esc)"><X size={14} /><span>Esc</span></button>
           </aside>
         )}
-        {pager}
+        {mind && active ? <div ref={bottomRef} className="rf-orn" role="group" aria-label="다음 단서">
+          {branches.length > 2 && <button type="button" className="rf-orn-btn" onClick={() => turnPage(-1)} disabled={!branchStart} aria-label="이전 관계"><ChevronLeft size={15} /></button>}
+          <span className="rf-orn-count">{branches.length ? `다음 단서 ${branchStart + 1}–${branchStart + visibleBranches.length} / ${branches.length}` : "이 자료에서 이어지는 단서가 없어요"}</span>
+          {branches.length > 2 && <button type="button" className="rf-orn-btn" onClick={() => turnPage(1)} disabled={branchStart + 2 >= branches.length} aria-label="다음 관계"><ChevronRight size={15} /></button>}
+        </div> : pager}
       </div>
-      {!embedded && <p id="map-keys" className="rf-hint"><b>휠 · ←→</b> 넘기기 · <b>/</b> 찾기 · <b>클릭</b> 선택 · <b>Enter</b> 열기 · <b>Esc</b> 한 단계 뒤로</p>}
+      {!embedded && <p id="map-keys" className="rf-hint">{mind ? <><b>클릭</b> 단서 따라가기 · <b>우클릭 · Esc</b> 이전 단서 · <b>Enter</b> 선택한 원문 열기</> : <><b>휠 · ←→</b> 넘기기 · <b>/</b> 찾기 · <b>클릭</b> 선택 · <b>Enter</b> 열기 · <b>Esc</b> 한 단계 뒤로</>}</p>}
       {embedded && <p id="map-keys" className="sr-only">휠이나 좌우 화살표로 넘기고, 카드를 눌러 고르고, Enter로 열어요.</p>}
 
       {look && active && (

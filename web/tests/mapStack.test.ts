@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapData, MapLink, MapNode } from "../shared/types.ts";
-import { NO_PROJECT, UNUSED_SHELF, countShelves, localMatches, shelveByProject, stackCopies } from "../shared/mapStructure.ts";
+import { NO_PROJECT, UNUSED_SHELF, mindBranches, countShelves, localMatches, shelveByProject, stackCopies } from "../shared/mapStructure.ts";
 
 const node = (id: string, title: string, over: Partial<MapNode> = {}): MapNode => ({
   id, title, kind: "text", group: "이 PC에서 넣음", where: { type: "stored", label: "이 PC에서 넣음", detail: "", state: "ok" }, date: "2026-11-30T10:00:00Z", ...over,
@@ -63,5 +63,16 @@ describe("shelveByProject", () => {
   it("still finds a document by where it is stored", () => {
     const n = node("nas", "x", { group: UNUSED_SHELF, where: { type: "nas", label: "NAS · 학교", detail: "학교/x", state: "ok" } });
     expect(localMatches([n], "학교")).toEqual(["nas"]);
+  });
+});
+
+describe("mind-map branches", () => {
+  it("shows actual evidence before similar material and keeps project context distinct", () => {
+    const a = node("a", "회의록", {group:"팀플"});
+    const nodes = [a, node("b","근거"), node("c","유사"), node("d","같은 프로젝트",{group:"팀플"}),node("e","지나온 카드",{group:"팀플"})];
+    const links = [link("a","c","similar",0.99),link("a","b","evidence")];
+    expect(mindBranches(a,nodes,links,"e").map(({node,reason})=>[node.id,reason])).toEqual([
+      ["b","인용한 근거"],["c","내용 유사"],["d","같은 프로젝트"],
+    ]);
   });
 });

@@ -179,3 +179,11 @@ kbd{font-family:inherit}
 .rf-note-preview img { max-height: 30rem; max-width: 100%; object-fit: contain; }
 .rf-note-preview a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
 .rf-note-preview :not(pre) > code { padding: .1em .35em; border-radius: .3rem; background: hsl(var(--muted)); font-size: .9em; }
+
+.rf-mind-reason{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--s-card-text);font-weight:700}
+.rf-mind-reason + .rf-date{display:none}
+.rf-mcard[data-mind-role="center"]{z-index:3}
+.rf-mcard[data-mind-role="branch"]{z-index:2}
+.rf-mcard[data-mind-role="trail"]{z-index:1}
+.rf-mind-intro{margin:2px 0 0;padding:4px 10px;color:var(--s-muted);font-size:13px}
+.rf-mind-top .rf-subhud .rf-shelf{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
