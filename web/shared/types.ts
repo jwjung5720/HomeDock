@@ -19,6 +19,12 @@ export interface Item {
   where: Where;
 }
 
+/** One row of the library: the item plus what ReFind knows about its use. */
+export interface LibraryEntry extends Item {
+  cited: number; // memos quoting it
+  lastOpened: string | null;
+}
+
 /** Where the original lives. NAS originals are read in place; "stored" = a copy kept by Karakeep. */
 export interface Where {
   type: "nas" | "stored" | "web";

@@ -2,7 +2,7 @@ import type { Note, NoteConflict, NoteContent, NoteFolder, NoteList, NoteRead, N
 import type { CitingParagraph } from "../shared/citing.ts";
 import type { CheckItem, CheckResult, SupportResult } from "../shared/support.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
-import type { AiSummary, DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
+import type { AiSummary, DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, LibraryEntry, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
 async function j<T>(r: Response): Promise<T> {
   const data = await r.json().catch(() => ({}));
@@ -13,6 +13,10 @@ async function j<T>(r: Response): Promise<T> {
 export const api = {
   health: () => fetch("/api/health").then((r) => j<Health>(r)),
   items: (q: string, signal?:AbortSignal) => fetch("/api/items?q=" + encodeURIComponent(q), {signal}).then((r) => j<Item[]>(r)),
+  /** the whole library (metadata only) for the 자료함 screen; fresh skips the server's short cache */
+  libraryAll: (fresh = false, signal?: AbortSignal) => fetch(`/api/library/all${fresh ? "?fresh=1" : ""}`, { signal }).then((r) => j<{ items: LibraryEntry[] }>(r)),
+  tagItem: (id: string, change: { add?: string[]; remove?: string[] }) => send("POST", `/api/items/${encodeURIComponent(id)}/tags`, change).then((r) => j<Item>(r)),
+  removeItem: (id: string) => send("DELETE", `/api/items/${encodeURIComponent(id)}`).then(ok),
   library: (options: { q: string; kind: string; tag: string; sort: string; cursor: string }, signal?: AbortSignal) =>
     fetch(`/api/library?${new URLSearchParams(options)}`, { signal }).then((r) => j<{ items: Item[]; next: string | null }>(r)),
   updateText: (id: string, text: string, revision: string) =>

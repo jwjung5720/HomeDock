@@ -49,10 +49,9 @@ async function check(name, run) {
 try {
   await check("자료함에서 찾은 것과 같은 단서를 Ctrl+K로 검색하고 새로고침해도 NAS 결과 유지", async (page) => {
     await page.goto(base + "/#view=all");
-    const local = page.getByRole("searchbox", { name: "자료함에서 제목과 본문 검색" });
-    await local.fill(scope);
-    await local.press("Enter");
-    await page.getByText("검색 조건에 맞는 자료가 없어요.").waitFor();
+    const local = page.getByRole("searchbox", { name: "자료함에서 찾기" });
+    await local.fill(scope); // narrows as you type; nothing in the library matches the NAS-only word
+    await page.getByText("조건에 맞는 자료가 없어요.").waitFor();
     await page.keyboard.press("Control+k");
     const search = page.getByRole("textbox", { name: "검색", exact: true });
     await search.fill(scope);

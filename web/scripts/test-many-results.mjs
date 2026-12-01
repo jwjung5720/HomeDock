@@ -11,27 +11,23 @@ try {
   page.on("pageerror", (error) => problems.push(error.message));
   const title = (index) => `정규화 강의 ${index + 1}주차.pdf`;
   const item = (index) => ({
-    id: "kkm" + index, kind: "pdf", title: title(index), where: { type: "stored", state: "ok" },
-    createdAt: "2026-11-01T00:00:00Z", tags: [], passage: { segs: [{ t: "정규화", hit: true }], page: 1 },
+    id: "kkm" + index, kind: "pdf", title: title(index), fileName: null, url: null, site: null, summary: null, thumb: null, original: null, passage: null, processing: false,
+    where: { type: "stored", label: "이 PC에서 넣음", detail: "", state: "ok" }, createdAt: new Date(Date.UTC(2026, 10, 1 + (index % 28))).toISOString(), tags: [], cited: 0, lastOpened: null,
   });
-  await page.route("**/api/library?*", (route) => {
-    const cursor = Number(new URL(route.request().url()).searchParams.get("cursor") || "0");
-    const total = 32;
-    const end = Math.min(cursor + 25, total);
-    return route.fulfill({ json: { items: Array.from({ length: end - cursor }, (_, i) => item(cursor + i)), next: end < total ? String(end) : null } });
-  });
-  await page.goto(base + "/#view=all&q=" + encodeURIComponent("정규화"));
-  const list = page.getByLabel("자료 목록", { exact: true });
-  await list.getByText(title(24), { exact: true }).waitFor();
-  assert.equal(await list.locator("[data-source-id]").count(), 25);
-  await page.getByRole("button", { name: "다음", exact: true }).click();
+  // the library loads every item at once and filters on the page; the server's text search is stubbed empty
+  await page.route("**/api/library/all*", (route) => route.fulfill({ json: { items: Array.from({ length: 32 }, (_, i) => item(i)) } }));
+  await page.route("**/api/items?q=*", (route) => route.fulfill({ json: [] }));
+  await page.goto(base + "/#view=all");
+  const list = page.getByRole("listbox", { name: "자료 목록" });
   await list.getByText(title(31), { exact: true }).waitFor();
-  assert.equal(await list.locator("[data-source-id]").count(), 7);
-  assert.ok(await page.getByRole("button", { name: "다음", exact: true }).isDisabled());
-  await page.getByRole("button", { name: "이전", exact: true }).click();
-  await list.getByText(title(0), { exact: true }).waitFor();
+  assert.equal(await list.locator("[data-row]").count(), 32, "every item in one list, no pages");
+  assert.equal(await page.getByRole("button", { name: "다음", exact: true }).count(), 0);
+  // typing narrows at once; the header says how many of how many
+  await page.getByRole("searchbox", { name: "자료함에서 찾기" }).fill("3주차");
+  await page.waitForFunction(() => document.querySelectorAll("[data-row]").length === 3); // 3주차, 13주차, 23주차
+  assert.match(await page.locator(".rf-lib-head h1").innerText(), /3 \/ 32개/);
   assert.deepEqual(problems, []);
-  console.log("library: all 32 results across two pages, next/previous, last page controls");
+  console.log("library: all 32 items in one list, instant narrowing, count of shown / all");
 } finally {
   await context.close();
   await browser.close();

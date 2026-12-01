@@ -18,7 +18,7 @@ import { hitAt, resolveMark } from "../shared/locate.ts";
 import { buildMap, SIMILAR_CHARS, type Doc } from "./mapdata.ts";
 import { dayItems } from "./dayitems.ts";
 import { locateBatch, type Candidate, type CandidatePage } from "./locatescan.ts";
-import type { AiSummary, Item, MapData, MarkChange, Related, SavedMark, SimilarEvidence } from "../shared/types.ts";
+import type { AiSummary, Item, LibraryEntry, MapData, MarkChange, Related, SavedMark, SimilarEvidence } from "../shared/types.ts";
 import { summarize } from "./summary.ts";
 import { evidence } from "./similar.ts";
 import { Nas, NasError, parseRoots } from "./nas.ts";
@@ -54,7 +54,7 @@ const port = Number(process.env.PORT || 5180);
 const projPaths = dataPaths({ ...process.env, REFIND_DATA_DIR: process.env.REFIND_DATA_DIR || join(root, "server/data") });
 const jobs = new Jobs(c, join(projPaths.dataDir, "jobs.json"));
 const store = new Store(join(projPaths.dataDir, "refind.db"));
-jobs.onDone = (id) => void scanItem(c, store, id).catch((e) => console.error("scan", id, e.message));
+jobs.onDone = (id) => { libraryCache = null; void scanItem(c, store, id).catch((e) => console.error("scan", id, e.message)); };
 const nas = new Nas(store.db, c, parseRoots(process.env.NAS_ROOTS), projPaths.dataDir);
 nas.onIndexed = (docId, name, text, savedAt) => {
   for (const f of findTodos(text, savedAt)) store.addSuggestion({ itemId: "nas:" + docId, itemTitle: name, ...f });
@@ -244,6 +244,33 @@ async function libraryPage(params: URLSearchParams) {
   return { items, next };
 }
 
+// The whole library at once (metadata only, no text): a personal library is hundreds to a few thousand items, so
+// the page can filter, count, sort and group it instantly. Cached briefly; any change in the app asks for ?fresh=1.
+let libraryCache: { at: number; items: LibraryEntry[] } | null = null;
+async function libraryAll(fresh = false): Promise<LibraryEntry[]> {
+  if (!fresh && libraryCache && Date.now() - libraryCache.at < 30_000) return libraryCache.items;
+  const running = jobs.running();
+  const found: Item[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 60; page++) {
+    const data: { bookmarks: any[]; nextCursor?: string | null } = await kkJson(c, `/bookmarks?limit=100&sortOrder=desc&includeContent=false${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    const pieces = nas.chunkMap(data.bookmarks.map((b: { id: string }) => b.id));
+    for (const b of data.bookmarks) if (!pieces.has(b.id)) found.push(toItem(b, "", running.has(b.id)));
+    const last: string | null = cursor;
+    cursor = data.nextCursor || null;
+    if (!cursor || cursor === last) break;
+  }
+  const cited = new Map<string, number>();
+  for (const s of noteStore.list({ limit: 5000 })) {
+    const n = noteStore.get(s.id);
+    if (n) for (const t of evidenceTargets(n.body)) cited.set(t, (cited.get(t) ?? 0) + 1);
+  }
+  const opened = new Map(store.openedBetween("1970-01-01T00:00:00.000Z", new Date(Date.now() + 60_000).toISOString()).map((o) => [o.itemId, o.lastOpened]));
+  const items = found.map((i) => ({ ...i, cited: cited.get(i.id) ?? 0, lastOpened: opened.get(i.id) ?? null }));
+  libraryCache = { at: Date.now(), items };
+  return items;
+}
+
 /** The exact text positions refer to, plus its revision (Karakeep modifiedAt / NAS content hash). */
 async function rawText(id: string): Promise<{ text: string | null; revision: string }> {
   if (id.startsWith("nas:")) {
@@ -387,6 +414,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (await notes(req, res, u)) return;
   if (await projects(req, res, u)) return;
   let m: RegExpMatchArray | null = null;
+  if (p === "/api/library/all" && req.method === "GET") return send(res, 200, { items: await libraryAll(u.searchParams.get("fresh") === "1") });
+  // tags of one stored item (Karakeep's own tags; NAS files have none)
+  m = p.match(/^\/api\/items\/([\w-]+)\/tags$/);
+  if (m && req.method === "POST") {
+    const x = await jsonBody(req);
+    const clean = (v: unknown) => (Array.isArray(v) ? v : []).map((t) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 20);
+    const add = clean(x?.add), remove = clean(x?.remove);
+    if (!add.length && !remove.length) throw new UserError("붙이거나 뗄 태그가 없어요");
+    if (add.length) await kkJson(c, `/bookmarks/${m[1]}/tags`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tags: add.map((tagName) => ({ tagName })) }) });
+    if (remove.length) await kkJson(c, `/bookmarks/${m[1]}/tags`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ tags: remove.map((tagName) => ({ tagName })) }) });
+    libraryCache = null;
+    return send(res, 200, toItem(await kkJson(c, `/bookmarks/${m[1]}`)));
+  }
+  // remove a stored item from the library (never a NAS file: those are read in place)
+  m = p.match(/^\/api\/items\/([\w-]+)$/);
+  if (m && req.method === "DELETE") {
+    await kk(c, `/bookmarks/${m[1]}`, { method: "DELETE" });
+    store.forgetUploadsOf(m[1]);
+    libraryCache = null;
+    mapCache = null;
+    return send(res, 204, null);
+  }
   if (p === "/api/library" && req.method === "GET") {
     return send(res, 200, await libraryPage(u.searchParams));
   }

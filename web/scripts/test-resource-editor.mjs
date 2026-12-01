@@ -34,7 +34,7 @@ try {
     if (path === "/api/items/plain-fixture") return route.fulfill({ json: { ...item, id: "plain-fixture", title: "계획.txt", text: "**TXT**" } });
     if (path === "/api/text/plain-fixture") return route.fulfill({ json: { text: "**TXT**", revision: "kk:txt" } });
     if (path === "/api/items/" + id) return route.fulfill({ json: { ...item, text } });
-    if (path === "/api/library") return route.fulfill({ json: { items: [item], next: null } });
+    if (path === "/api/library/all") return route.fulfill({ json: { items: [{ ...item, cited: 0, lastOpened: null }] } });
     if (path === "/api/items") return route.fulfill({ json: [item] });
     if (path === "/api/text/" + id) {
       if (request.method() === "PUT") {
@@ -78,7 +78,9 @@ try {
   await editor.waitFor();
   await page.getByRole("button", { name: "돌아가기" }).click();
   await page.getByLabel("작업 공간").getByRole("button", { name: "자료함" }).click();
-  await page.getByLabel("자료 목록").getByRole("button", { name: new RegExp(title) }).click();
+  // the library: choose the row, Enter opens it (a double click does too)
+  await page.getByRole("listbox", { name: "자료 목록" }).getByRole("option", { name: new RegExp(title) }).click();
+  await page.keyboard.press("Enter");
   await editor.waitFor();
   await reader.locator(".cm-strong").waitFor();
   assert.equal(writes, 1, "파일을 여는 것만으로 저장하면 안 됩니다");
@@ -97,7 +99,9 @@ try {
   await cdp.send("Input.insertText", { text: "한글" });
   await reader.getByText("저장 전", { exact: true }).waitFor();
   await page.getByRole("button", { name: "돌아가기" }).click();
-  await page.getByLabel("자료 목록").getByRole("button", { name: new RegExp(title) }).click();
+  // the library: choose the row, Enter opens it (a double click does too)
+  await page.getByRole("listbox", { name: "자료 목록" }).getByRole("option", { name: new RegExp(title) }).click();
+  await page.keyboard.press("Enter");
   assert.match(await editor.evaluate((node) => node.view.state.doc.toString()), /\n한글$/);
   assert.equal(writes, 1, "탭을 닫아도 초안은 로컬에 있고 서버의 본문은 그대로여야 합니다");
   await editor.focus();
