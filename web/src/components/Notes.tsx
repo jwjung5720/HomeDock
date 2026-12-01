@@ -1,7 +1,7 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
 import NoteGraph from "./NoteGraph";
-import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -683,6 +683,8 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
             <div role="menu" aria-label="메모 메뉴" className="rf-menu" style={{ left: more.x, top: more.y }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMore(null); } }}>
               <button role="menuitem" autoFocus onClick={() => { setMore(null); setHistory(true); }}><History size={16} />이전 버전</button>
               <button role="menuitem" onClick={() => { const m = more; setMore(null); setExporting(m); }}><Download size={16} />내보내기</button>
+              {!preview && <button role="menuitem" onClick={() => { setMore(null); dispatchEvent(new CustomEvent("refind:support-find", { detail: id })); }}><Search size={16} />이 문장 근거 찾기</button>}
+              <button role="menuitem" onClick={() => { setMore(null); setPreview(false); dispatchEvent(new CustomEvent("refind:support-check", { detail: id })); }}><ListChecks size={16} />근거 검사</button>
               <button role="menuitem" onClick={() => { setMore(null); setPreview(!preview); }}><FileSearch size={16} />{preview ? "편집으로 돌아가기" : "읽기 화면으로 보기"}</button>
               {onMap && <button role="menuitem" onClick={() => { setMore(null); onMap(id); }}><Link2 size={16} />지도에서 보기</button>}
               <button role="menuitem" onClick={() => { setMore(null); setKeys(true); }}><span className="w-4 text-center text-xs font-bold">⌘</span>단축키</button>
@@ -695,7 +697,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           {keys && <>
             <button className="fixed inset-0 z-30 cursor-default" aria-label="단축키 닫기" tabIndex={-1} onClick={() => setKeys(false)} />
             <dl role="dialog" aria-label="단축키" className="rf-keys" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setKeys(false); } }}>
-              {([["/", "줄 맨 앞에서: 인용·연결·서식 넣기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl B · Ctrl I", "굵게 · 기울임"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B (본문 밖)", "사이드바 접기·펴기"]] as const).map(([k, v]) => (
+              {([["/", "줄 맨 앞에서: 인용·연결·서식 넣기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl B · Ctrl I", "굵게 · 기울임"], ["Ctrl Shift E", "근거 찾기 (커서 문장·고른 글)"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B (본문 밖)", "사이드바 접기·펴기"]] as const).map(([k, v]) => (
                 <div key={k} className="contents"><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>
               ))}
             </dl>

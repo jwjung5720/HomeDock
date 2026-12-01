@@ -1,5 +1,6 @@
 import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
 import type { CitingParagraph } from "../shared/citing.ts";
+import type { CheckItem, CheckResult, SupportResult } from "../shared/support.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
 import type { AiSummary, DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
@@ -60,6 +61,11 @@ export const askApi = (q: string, generate = false) => (
     ? fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) })
     : fetch("/api/ask?q=" + encodeURIComponent(q))
 ).then((r) => j<AskResult>(r));
+
+export const supportApi = {
+  find: (sentence: string, signal?: AbortSignal) => fetch("/api/support/find", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sentence }), signal }).then((r) => j<SupportResult>(r)),
+  check: (items: CheckItem[], signal?: AbortSignal) => fetch("/api/support/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), signal }).then((r) => j<CheckResult>(r)),
+};
 
 export const locateApi = {
   find: (q: string, cursor: string | null = null, signal?: AbortSignal) =>

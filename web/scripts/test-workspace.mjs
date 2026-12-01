@@ -586,6 +586,37 @@ try{
           await p.unroute("**/api/ingest/file");await p.unroute("**/api/items/b6img*");await p.unroute("**/api/assets/b6img");
           await fetch(url+"/api/notes/"+b6Note.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
         }
+        // S1: 근거 찾기 and 근거 검사 (server answers mocked: no AI call from a test)
+        if(width===1280){
+          const src=await fetch(url+"/api/text/"+pdf.id).then(r=>r.json());
+          const at0=Math.max(0,(src.text||"").search(/\S/)),q0=(src.text||"x").slice(at0,at0+30);
+          const cand={itemId:pdf.id,title:pdf.title,revision:src.revision,hit:{start:at0,end:at0+q0.length,quote:q0,page:1,line:1},verdict:"뒷받침",reason:"시험용 이유"};
+          await p.route("**/api/support/find",r=>r.fulfill({json:{sentence:"",queries:["시험"],terms:[q0.slice(0,2)],candidates:[cand],ai:"on"}}));
+          await p.route("**/api/support/check",r=>r.fulfill({json:{ai:"on",results:[{n:1,verdict:"일부만",reason:"시험용 판정"}]}}));
+          const sNote=await fetch(url+"/api/notes",{method:"POST",headers:{"content-type":"application/json","sec-fetch-site":"same-origin"},body:JSON.stringify({title:"S1 근거",body:"열섬은 도심을 덥게 한다. 다음 문장.\n"})}).then(r=>r.json());
+          await p.goto(url+"/#view=notes&note="+sNote.id);
+          const sEd=p.getByRole("textbox",{name:"본문 (Markdown)"});await sEd.waitFor();
+          // the caret's sentence with the shortcut
+          await sEd.click();await p.keyboard.press("Control+Home");await p.keyboard.press("ArrowRight");await p.keyboard.press("Control+Shift+E");
+          const panel=p.getByRole("dialog",{name:"근거 찾기"});await panel.getByText("열섬은 도심을 덥게 한다.",{exact:true}).waitFor();
+          await panel.getByRole("button",{name:"근거 찾기 닫기"}).click();await panel.waitFor({state:"detached"});
+          // selected words: the bubble's 근거 찾기, then 인용 넣기 puts the usual quote + link after that line
+          await p.keyboard.press("Control+Home");await p.keyboard.press("Shift+End");
+          await p.getByRole("toolbar",{name:"고른 글자 서식"}).getByRole("button",{name:"근거 찾기"}).click();
+          await panel.getByText("시험용 이유").waitFor();
+          const sPut=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+sNote.id)&&r.ok());
+          await panel.getByRole("button",{name:"인용 넣기"}).click();await sPut;await panel.getByText("메모에 넣었어요").waitFor();
+          const sBody=(await fetch(url+"/api/notes/"+sNote.id).then(r=>r.json())).body;
+          assert(sBody.startsWith("열섬은 도심을 덥게 한다. 다음 문장.\n\n> ")&&sBody.includes("](#open="+pdf.id),"S1 citation not after the sentence: "+JSON.stringify(sBody.slice(0,200)));
+          await p.keyboard.press("Escape");await panel.waitFor({state:"detached"});
+          // 근거 검사 from the memo menu: the list, and the verdict beside the margin mark
+          await memoMenu("근거 검사");
+          const report=p.getByRole("region",{name:"근거 검사"});await report.getByText("시험용 판정",{exact:false}).waitFor();
+          await p.locator(".cm-cite-check").filter({hasText:"일부만"}).waitFor();
+          await report.getByRole("button",{name:"근거 검사 닫기"}).click();
+          await p.unroute("**/api/support/find");await p.unroute("**/api/support/check");
+          await fetch(url+"/api/notes/"+sNote.id,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
+        }
         await fetch(url+"/api/notes/"+newId,{method:"DELETE",headers:{"sec-fetch-site":"same-origin"}});
       }
       // home: a failed AI-log load says so and offers a retry (not "nothing read today"); once loaded and empty it is one quiet line
@@ -595,7 +626,7 @@ try{
       await p.unroute("**/api/mcp/log*");await fail.getByRole("button",{name:"다시 시도"}).click();await fail.waitFor({state:"detached"});
       await p.getByRole("heading",{name:"AI가 읽은 기록"}).or(p.getByText(/Claude가 읽은 문서/)).first().waitFor();
       for(let i=problems.length-1;i>=0;i--)if(/status of 503/.test(problems[i]))problems.splice(i,1);}
-      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map card → Esc → Enter → original → back to the same card OK; "+calendarNote:""));
+      assert.deepEqual(problems,[]);console.log(width+"x"+height+": "+(width<500?"photo into quick note, ":"")+"editor persistence"+(width>=1000?", quote at the caret, panel steps aside, grouped tabs":"")+", search, PDF, calendar, map, console OK"+(width===1920?"; memo → map OK":"")+(width===1280?"; 근거 찾기 (shortcut, selection) → 인용 넣기, 근거 검사 list + margin verdict":"")+(width===1280||width===1920?"; desk draft → original → quote at the caret (one memo, made only then); source → paragraphs citing it → memo beside it":"")+(width===1440?"; offline draft kept after closing the tab; export .txt/.md, NAS save, rename, copy, trash with undo/restore/delete for good, earlier version restore + undo, a closed tab's unsaved text offered after another tab saved, desk drafts kept per tab, look-alike memos told apart, pick several → trash → undo, Ctrl+Z after format/move OK; tabs kept on reload; map card → Esc → Enter → original → back to the same card OK; "+calendarNote:""));
     }finally{await context.close()}
   }
 }finally{

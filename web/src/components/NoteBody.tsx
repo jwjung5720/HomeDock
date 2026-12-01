@@ -6,9 +6,14 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
 import { diffChange, editorTheme, linkAt, livePreview } from "../livePreview.ts";
-import { citeMargin } from "../citeMargin.ts";
+import { citeMargin, redrawCiteMargin } from "../citeMargin.ts";
+import { claimsOf, plainLine, sentenceAt, type SupportCandidate } from "../../shared/support.ts";
+import { sourceName } from "../../shared/citeMargin.ts";
+import { evidenceMarkdown } from "../../shared/evidence.ts";
+import { supportChecks } from "../supportChecks.ts";
+import { CheckPanel, FindPanel, type CheckState, type FindState } from "./Support.tsx";
 import { classifyNoteLink } from "../../shared/noteLink.ts";
-import { notesApi } from "../api.ts";
+import { notesApi, supportApi } from "../api.ts";
 import { captureMarkdown } from "../noteCapture.ts";
 import type { NoteSync } from "../noteSync.ts";
 import { type EvidenceRef } from "../../shared/evidence.ts";
@@ -60,10 +65,14 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const filePicker = useRef<HTMLInputElement>(null);
   const lines = preview ? body.split("\n") : [];
   // what the editor's keys and its typing need from this render (the editor itself is made once per memo)
-  const live = useRef<{ onInput: (v: EditorView) => void; onKey: (e: KeyboardEvent) => boolean; onPaste: (e: ClipboardEvent) => boolean; onLink: (h: string, e: MouseEvent) => void; onSelect: (v: EditorView) => void }>(
-    { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {}, onSelect: () => {} });
+  const live = useRef<{ onInput: (v: EditorView) => void; onKey: (e: KeyboardEvent) => boolean; onPaste: (e: ClipboardEvent) => boolean; onLink: (h: string, e: MouseEvent) => void; onSelect: (v: EditorView) => void; findSupport: () => void; checkSupport: () => Promise<void> }>(
+    { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {}, onSelect: () => {}, findSupport: () => {}, checkSupport: async () => {} });
   // a small bar of formats over selected text (bold, italic, heading, list, task, quote)
   const [bubble, setBubble] = useState<{ x: number; y: number } | null>(null);
+  // 근거 찾기 for the selected words or the sentence at the caret; 근거 검사 of every citation in the memo
+  const [find, setFind] = useState<FindState | null>(null);
+  const [check, setCheck] = useState<CheckState | null>(null);
+  const findAbort = useRef<AbortController | null>(null);
   const host = useRef<HTMLDivElement>(null);
   /** note where the caret's line sits on screen (see the ResizeObserver below) */
   const notePlace = useRef(() => {});
@@ -185,6 +194,14 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     addEventListener("refind:back-to-note", back);
     return () => removeEventListener("refind:back-to-note", back);
   }, [sync, input, preview]);
+  // the memo's ⋯ menu: "근거 찾기" (at the remembered caret) and "근거 검사"
+  useEffect(() => {
+    const onFind = (e: Event) => { if ((e as CustomEvent<string>).detail === sync.id && !preview) live.current.findSupport(); };
+    const onCheck = (e: Event) => { if ((e as CustomEvent<string>).detail === sync.id) void live.current.checkSupport(); };
+    addEventListener("refind:support-find", onFind);
+    addEventListener("refind:support-check", onCheck);
+    return () => { removeEventListener("refind:support-find", onFind); removeEventListener("refind:support-check", onCheck); findAbort.current?.abort(); };
+  }, [sync, preview]);
   useEffect(() => {
     if (menu !== "notes") return;
     const ac = new AbortController();
@@ -305,14 +322,93 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     const view = input.current?.view;
     if (view) place(view, view.state.selection.main.head); else setAt(null);
   }
+  /** 근거 찾기: the selected words, or the sentence at the caret (or where it was last) */
+  function findSupport() {
+    const view = input.current?.view;
+    if (!view) return;
+    const doc = view.state.doc.toString();
+    const sel = view.state.selection.main;
+    const picked = sel.empty
+      ? sentenceAt(doc, view.hasFocus ? sel.head : Math.min(sync.cursor ?? sel.head, doc.length))
+      : { text: doc.slice(sel.from, sel.to).split("\n").map(plainLine).filter(Boolean).join(" "), to: sel.to };
+    const c = view.coordsAtPos(picked?.to ?? sel.head) ?? view.coordsAtPos(sel.head);
+    const at = { x: Math.max(8, Math.min(c?.left ?? 80, innerWidth - 438)), y: Math.max(8, Math.min((c?.bottom ?? 120) + 8, innerHeight - 320)) };
+    findAbort.current?.abort();
+    setBubble(null);
+    const sentence = (picked?.text ?? "").slice(0, 600);
+    if (sentence.replace(/\s/g, "").length < 4) {
+      setFind({ sentence: sentence || "(빈 줄)", to: sel.head, at, result: null, error: "근거를 찾을 문장에 커서를 두거나 글을 골라 주세요.", cited: [], citing: null });
+      return;
+    }
+    const ac = new AbortController();
+    findAbort.current = ac;
+    setFind({ sentence, to: picked!.to, at, result: null, error: "", cited: [], citing: null });
+    supportApi.find(sentence, ac.signal).then(
+      (result) => { if (!ac.signal.aborted) setFind((f) => (f && f.sentence === sentence ? { ...f, result } : f)); },
+      (e: Error) => { if (!ac.signal.aborted) setFind((f) => (f && f.sentence === sentence ? { ...f, error: `근거를 찾지 못했어요: ${e.message}` } : f)); },
+    );
+  }
+  /** 인용 넣기: the same quote + link as quoting from an original, put after the sentence's line */
+  async function citeSupport(c: SupportCandidate, i: number) {
+    if (!find) return;
+    setFind((f) => (f ? { ...f, citing: i } : f));
+    try {
+      const md = evidenceMarkdown({ itemId: c.itemId, title: c.title, revision: c.revision, hit: c.hit });
+      const view = input.current?.view;
+      sync.rememberCursor(Math.min(find.to, view?.state.doc.length ?? body.length));
+      await sync.append(md, true);
+      if (sync.state.status === "conflict" || sync.state.status === "missing") throw new Error(sync.state.status === "missing" ? "메모가 지워졌어요" : "메모를 먼저 저장해야 해요");
+      setFind((f) => (f ? { ...f, citing: null, cited: [...f.cited, i] } : f));
+      dispatchEvent(new CustomEvent("refind:back-to-note", { detail: sync.id }));
+    } catch (e) {
+      setFind((f) => (f ? { ...f, citing: null, error: `인용을 넣지 못했어요: ${(e as Error).message}` } : f));
+    }
+  }
+  /** 근거 검사: every citation with the memo words beside it, judged in one request */
+  async function checkSupport() {
+    const view = input.current?.view;
+    const doc = view?.state.doc.toString() ?? body;
+    const all = claimsOf(doc);
+    const withClaim = all.filter((c) => c.claim.trim());
+    const MAX = 20;
+    const used = withClaim.slice(0, MAX);
+    const rows = used.map((c) => {
+      const n = sourceName(c.evidence.label);
+      return { line: c.evidence.line, source: n.full + (n.where ? ` · ${n.where}` : ""), claim: c.claim };
+    });
+    const state: CheckState = { rows, skipped: withClaim.length - used.length, empty: all.length - withClaim.length, result: null, error: "" };
+    setCheck(state);
+    if (!used.length) return;
+    try {
+      const result = await supportApi.check(used.map((c) => ({ claim: c.claim, itemId: c.evidence.itemId, start: c.evidence.start, end: c.evidence.end, revision: c.evidence.revision, quote: c.evidence.quote, title: sourceName(c.evidence.label).full })));
+      for (const x of result.results) {
+        const c = used[x.n - 1];
+        if (c) supportChecks.set(c.evidence.href, c.claim, { verdict: x.verdict, reason: x.reason });
+      }
+      setCheck((s) => (s && s.rows === rows ? { ...s, result } : s));
+      const v = input.current?.view;
+      if (v && result.results.length) redrawCiteMargin(v);
+    } catch (e) {
+      setCheck((s) => (s && s.rows === rows ? { ...s, error: `검사하지 못했어요: ${(e as Error).message}` } : s));
+    }
+  }
+  function jumpToLine(line: number) {
+    const view = input.current?.view;
+    if (!view || line > view.state.doc.lines) return;
+    const l = view.state.doc.line(line);
+    view.dispatch({ selection: { anchor: l.from }, scrollIntoView: true });
+    view.focus();
+  }
   live.current = {
+    findSupport,
+    checkSupport,
     onSelect(view) {
       const sel = view.state.selection.main;
       if (sel.empty || !view.hasFocus) { setBubble((b) => (b ? null : b)); return; }
       const c = view.coordsAtPos(sel.from);
       if (!c) return;
       const y = c.top - 46 < 64 ? (view.coordsAtPos(sel.to)?.bottom ?? c.bottom) + 8 : c.top - 46;
-      setBubble({ x: Math.max(8, Math.min(c.left, innerWidth - 330)), y });
+      setBubble({ x: Math.max(8, Math.min(c.left, innerWidth - 420)), y });
     },
     onInput(view) {
       const value = view.state.doc.toString();
@@ -330,7 +426,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     },
     onKey(e) {
       if (e.isComposing) return false;
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") { setMenu(null); if (find) { findAbort.current?.abort(); setFind(null); } }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === "KeyE") { e.preventDefault(); findSupport(); return true; }
       if (menu === "format" && slash !== null && shownFormats.length) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault(); setPick(p => (p + (e.key === "ArrowDown" ? 1 : shownFormats.length - 1)) % shownFormats.length); return true;
@@ -380,7 +477,11 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       <button {...fmt(() => format("- "))}>목록</button>
       <button {...fmt(() => format("- [ ] "))}>할 일</button>
       <button {...fmt(() => format("> "))}>인용</button>
+      <span aria-hidden />
+      <button {...fmt(findSupport)} title="고른 글을 뒷받침하는 원문 찾기 (Ctrl Shift E)">근거 찾기</button>
     </div>}
+    {find && !preview && <FindPanel s={find} onClose={() => { findAbort.current?.abort(); setFind(null); input.current?.focus({ preventScroll: true }); }} onCite={(c, i) => void citeSupport(c, i)} />}
+    {check && <CheckPanel s={check} onClose={() => setCheck(null)} onJump={jumpToLine} />}
     <input hidden type="file" accept="image/*" multiple ref={filePicker} onChange={e => {
       const files = Array.from(e.target.files ?? []);
       if (files.length) void pasteImages(files, input.current?.selectionEnd ?? body.length);

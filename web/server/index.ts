@@ -23,6 +23,7 @@ import { evidence } from "./similar.ts";
 import { Nas, NasError, parseRoots } from "./nas.ts";
 import { NasSaver } from "./nasSave.ts";
 import { textOf } from "./karakeep.ts";
+import { checkSupport, findSupport, readCheckItems } from "./support.ts";
 import { AccessLog } from "./mcplog.ts";
 import { dataPaths } from "./paths.ts";
 import { DocIndex } from "./projects.ts";
@@ -475,6 +476,20 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     } catch (e) {
       return send(res, 502, { error: String((e as Error).message).slice(0, 200) || "AI 요약을 만들지 못했어요" });
     }
+  }
+  // 근거 찾기: passages in the originals that may support one memo sentence (judged by the model when set up)
+  if (p === "/api/support/find" && req.method === "POST") {
+    const v = (await jsonBody(req))?.sentence;
+    const sentence = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+    if (!sentence) throw new UserError("근거를 찾을 문장을 골라 주세요");
+    const search = async (s: string) => { const r = await searchItems(s); return Object.assign(r.items, { more: r.more }); };
+    return send(res, 200, await findSupport(sentence, { search, rawText, ai }));
+  }
+  // 근거 검사: does each cited passage support the memo sentence beside it
+  if (p === "/api/support/check" && req.method === "POST") {
+    const items = readCheckItems(await jsonBody(req));
+    if (!items) throw new UserError("검사할 인용 정보가 잘못됐어요");
+    return send(res, 200, await checkSupport(items, { rawText, ai }));
   }
   m = p.match(/^\/api\/items\/nas:([\w-]+)$/);
   if (m && req.method === "GET") {
