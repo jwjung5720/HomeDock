@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabLanes, moveWorkspaceTab, readTabGroups } from "../shared/tabGroups.ts";
+import { tabLanes, moveWorkspaceTab, readTabGroups, resourceTabKey, isResourceTab } from "../shared/tabGroups.ts";
 
 describe("workspace tab groups", () => {
   const group = { id: "project", name: "팀플", color: "blue" as const, collapsed: true };
@@ -20,4 +20,18 @@ describe("workspace tab groups", () => {
     expect(readTabGroups([group, group, {...group,id:"x",color:"bad"}, null])).toEqual([group]);
     expect(readTabGroups(undefined)).toEqual([]);
   });
+});
+
+it("creates keys only for an open memo or original and removes old navigation-only tabs", () => {
+  expect(resourceTabKey(null, null)).toBeNull();
+  expect(resourceTabKey("memo", null)).toBe("note:memo");
+  expect(resourceTabKey("memo", "nas:pdf")).toBe("source:nas:pdf");
+  const old = [
+    {key:"home",note:null,source:null}, {key:"map",note:"memo",source:null},
+    {key:"query:word:PDF",note:null,source:null}, {key:"notes",note:null,source:null},
+    {key:"note:memo",note:"memo",source:null,group:"work"},
+    {key:"source:nas:pdf",note:"memo",source:"nas:pdf",group:"work"},
+    null,
+  ];
+  expect(old.filter(isResourceTab)).toEqual([old[4],old[5]]);
 });

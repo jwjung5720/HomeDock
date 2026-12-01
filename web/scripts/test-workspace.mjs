@@ -189,6 +189,11 @@ try{
       if(width<768)await command("일정 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
       await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
       assert.equal(await workTabs.count(),0,"resource tabs appeared on the calendar");
+      const onlyResources=async()=>p.waitForFunction(()=>{
+        const raw=JSON.parse(localStorage.getItem("refind-tabs")||"{}");
+        return raw.tabs?.length>0&&raw.tabs.every(t=>t.key.startsWith("note:")||t.key.startsWith("source:"));
+      });
+      await onlyResources();
       // the map: from the sidebar's 지도 (a phone opens it from the command palette)
       const places=()=>side().getByRole("navigation",{name:"작업 공간"});
       if(width<768)await command("3D 자료 지도 열기");else await places().getByRole("button",{name:"지도",exact:true}).click();
@@ -243,6 +248,8 @@ try{
         }finally{await trail.close()}
       }
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
+      await onlyResources();
+      assert.equal(await workTabs.getByRole("tab",{name:/^(작성 데스크|지식 맵|일정|자료함)$/}).count(),0);
       if(width>=1000){
         // the library is one screen; its kind chips filter it
         await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"자료함"}).click();

@@ -43,3 +43,12 @@ export function moveWorkspaceTab<T extends Groupable>(tabs: T[], from: string, t
   next.splice(index, 0, moved);
   return next;
 }
+
+export function resourceTabKey(note: string | null, source: string | null): string | null {
+  return source ? "source:" + source : note ? "note:" + note : null;
+}
+
+export function isResourceTab(tab: { key?: unknown; note?: unknown; source?: unknown } | null): boolean {
+  const key = resourceTabKey(typeof tab?.note === "string" ? tab.note : null, typeof tab?.source === "string" ? tab.source : null);
+  return key !== null && key === tab?.key;
+}

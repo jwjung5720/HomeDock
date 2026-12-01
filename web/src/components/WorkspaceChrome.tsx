@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { tabColors, tabLanes, type TabColor, type TabGroup } from "../../shared/tabGroups.ts";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { Columns2, BookOpen, CalendarDays, ChevronRight, FileText, FolderTree, Layers, MoreHorizontal, NotebookPen, Orbit, Plus, Search, X } from "lucide-react";
+import { Columns2, ChevronRight, FileText, MoreHorizontal, NotebookPen, Plus, Search, X } from "lucide-react";
 import { syncs } from "../notesClient";
 import { KIND } from "./ui";
 import type { Kind } from "../../shared/types";
@@ -20,7 +20,6 @@ function Cited({ note, source }: { note: string; source: string }) {
 
 export const viewNames = { activity: "최근 활동", home: "작성 데스크", notes: "메모", folders: "NAS 폴더", projects: "프로젝트 문서", calendar: "일정", map: "지식 맵", all: "자료함" };
 export type WorkspaceView = keyof typeof viewNames;
-const icons = { activity: CalendarDays, home: NotebookPen, notes: NotebookPen, folders: FolderTree, projects: BookOpen, calendar: CalendarDays, map: Orbit, all: Layers };
 export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string };
 
 function NoteLabel({ id, label, remember }: { id: string; label: string; remember: (key: string, title: string) => void }) {
@@ -81,7 +80,7 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
   };
 
   const renderTab = (t:DeskTab) => {
-    const Icon = t.source ? (t.kind ? KIND[t.kind].Icon : FileText) : icons[t.view];
+    const Icon = t.source ? (t.kind ? KIND[t.kind].Icon : FileText) : NotebookPen;
     return <div key={t.key} className="desk-tab" data-active={active === t.key} data-source={t.source ? "" : undefined} draggable data-tab-key={t.key}
       onContextMenu={(e) => showMenu(e,"tab",t.key)}
       onDragStart={(e) => { e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/refind-tab",t.key); }}
