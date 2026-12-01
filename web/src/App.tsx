@@ -106,6 +106,8 @@ function writeHash(s: Parameters<typeof hashFor>[0]) {
   const moved = place(a) !== place(b) && !a.get("open") && !b.get("open");
   const url = next ? "#" + next : location.pathname;
   if (moved) history.pushState(null, "", url); else history.replaceState(null, "", url);
+  // things that belong to one screen (picking several memos, open menus) end when the place changes
+  if (place(a) !== place(b)) dispatchEvent(new Event("refind:navigated"));
 }
 
 /** Keep Tab and Shift+Tab inside a modal window. */

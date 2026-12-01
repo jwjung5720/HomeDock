@@ -191,6 +191,14 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
   const [renaming, setRenaming] = useState<string | null>(null);
   // picking several memos at once: move them to a project, or to the trash
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  // picking several memos belongs to the list you started it in: moving to another screen ends it
+  useEffect(() => {
+    if (!picked) return;
+    const end = () => setPicked(null);
+    addEventListener("refind:navigated", end);
+    addEventListener("hashchange", end);
+    return () => { removeEventListener("refind:navigated", end); removeEventListener("hashchange", end); };
+  }, [picked]);
   const projects = useProjects();
   const [bulkErr, setBulkErr] = useState("");
   const togglePick = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -243,7 +251,7 @@ export function SidebarNotes({ activeId, onPick, byProject = false, createFolder
     for (const n of list) { if (n.folderId && known.has(n.folderId)) continue; const k = n.project ?? ""; by.set(k, [...(by.get(k) ?? []), n]); }
     // projects with memos written lately come first; memos without a project last
     return [...by.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0))
-      .map(([k, items]) => ({ label: k || "프로젝트 없는 메모", items, project: k || null }));
+      .map(([k, items]) => ({ label: k || "폴더 밖 메모", items, project: k || null }));
   }, [list, q, now, byProject, folders]);
   // memos that would look the same in the list (same title, or none) get a second line to tell them apart
   const seen = useMemo(() => {

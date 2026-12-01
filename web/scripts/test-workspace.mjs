@@ -269,7 +269,7 @@ try{
       }
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       await onlyResources();
-      assert.equal(await workTabs.getByRole("tab",{name:/^(작성 데스크|지식 맵|일정|자료함)$/}).count(),0);
+      assert.equal(await workTabs.getByRole("tab",{name:/^(홈|지도|일정|자료함|NAS)$/}).count(),0);
       if(width>=1000){
         // the library is one screen; its kind chips filter it
         await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"자료함"}).click();

@@ -23,7 +23,8 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
     const away = () => setSettings(false);
     addEventListener("keydown", esc);
     addEventListener("hashchange", away);
-    return () => { removeEventListener("keydown", esc); removeEventListener("hashchange", away); };
+    addEventListener("refind:navigated", away);
+    return () => { removeEventListener("keydown", esc); removeEventListener("hashchange", away); removeEventListener("refind:navigated", away); };
   }, [settings]);
   const [createFolder, setCreateFolder] = useState(0);
   const files = nas?.configured ? nas.roots.reduce((n, r) => n + r.files, 0) : 0; // the same count the library and the NAS folders show

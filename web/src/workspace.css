@@ -462,3 +462,10 @@
 /* many tabs: they scroll sideways (wheel or trackpad) without a scrollbar drawn over the titles */
 .desk-tabbar .desk-tabs{scrollbar-width:none}
 .desk-tabbar .desk-tabs::-webkit-scrollbar{display:none}
+/* AI chat launcher: a round icon in the corner that shows its name on hover or focus, so it covers little */
+.rf-chat-launch{width:46px;padding:0;justify-content:center;border-radius:999px;overflow:hidden;transition:width .18s ease,padding .18s ease}
+.rf-chat-launch span{display:none;white-space:nowrap}
+.rf-chat-launch:hover,.rf-chat-launch:focus-visible{width:auto;padding:0 16px}
+.rf-chat-launch:hover span,.rf-chat-launch:focus-visible span{display:inline}
+@media (max-width:767px){.rf-chat-launch{width:44px;height:44px}}
+@media (prefers-reduced-motion:reduce){.rf-chat-launch{transition:none}}

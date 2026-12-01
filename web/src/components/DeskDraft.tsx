@@ -29,7 +29,7 @@ export default function DeskDraft({onNew,creating,search}:{onNew:(body?:string,t
     return ok;
   };
   return <section className="desk-draft">
-    <div className="desk-path"><FilePenLine size={15}/> 작업 공간 <span>/</span> 작성 데스크</div>
+    <div className="desk-path"><FilePenLine size={15}/> 홈 <span>/</span> 쓰는 중</div>
     <div className="desk-manuscript"><div className="desk-dateline"><span>{date}</span><i/></div>
       <h1><textarea ref={ref} rows={1} value={title} placeholder="제목 (비워 두면 첫 줄로 지어요)" aria-label="메모 제목" className="desk-title"
         onChange={e=>edit(e.target.value)}

@@ -127,7 +127,7 @@ export default function AttachNote({ itemId, title, revision, hit, activeNoteId,
     <div className="mt-2">
       {!done && desk && !activeNoteId ? (
         <div className="flex flex-wrap items-center gap-2">
-          <button disabled={busy} onMouseDown={keep} onClick={() => void toDesk()} title="작성 데스크의 글을 메모로 저장하고, 쓰던 자리에 이 문장을 인용해요"
+          <button disabled={busy} onMouseDown={keep} onClick={() => void toDesk()} title="홈에서 쓰던 글을 메모로 저장하고, 쓰던 자리에 이 문장을 인용해요"
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <NotebookPen className="h-3.5 w-3.5" />}작성 중인 메모에 인용
           </button>

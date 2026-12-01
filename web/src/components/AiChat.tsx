@@ -179,7 +179,7 @@ export default function AiChat({ configured, onOpen }: { configured: boolean; on
       </form>
     </section>
   ) : (
-    <button ref={launcher} type="button" className="rf-chat-launch" aria-label="AI 챗 열기" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button ref={launcher} type="button" className="rf-chat-launch" aria-label="AI 챗 열기" title="AI 챗 (자료에 근거해 답해요)" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <MessageCircle size={19} aria-hidden /><span>AI 챗</span>
     </button>
   ), document.body);
