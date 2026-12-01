@@ -72,6 +72,12 @@ try {
 
   await page.goto(url + "/#view=notes&note=" + note.id);
   const editor = page.getByRole("textbox", { name: "본문 (Markdown)" });
+  const shortcuts = page.locator("summary").filter({ hasText: /^단축키$/ });
+  await shortcuts.click();
+  await page.getByText("줄 위아래로 옮기기", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Claude가 이 메모를 읽은 기록", { exact: true }).count(), 0);
+  await shortcuts.click();
+  console.log("PASS: the inline memo footer opens keyboard shortcuts in place of Claude read history");
   await editor.fill("NAS에도 저장할 **최신 메모**");
   await page.getByRole("button", { name: "NAS에 저장", exact: true }).click();
   await page.getByRole("menuitem", { name: "테스트NAS에 .md로 저장" }).click();

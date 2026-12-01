@@ -1,7 +1,7 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
 import NoteGraph from "./NoteGraph";
-import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, HardDrive, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, HardDrive, History, Keyboard, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
@@ -714,6 +714,26 @@ function SaveBadge({ st, onRetry }: { st: SyncState; onRetry: () => void }) {
   );
 }
 
+function ShortcutEntries() {
+  const shortcuts = [
+    ["/", "줄 맨 앞에서: 인용·연결·서식 넣기"],
+    ["@", "다른 메모 연결"],
+    ["Ctrl K", "자료·메모 찾기, 명령"],
+    ["Alt ↑ ↓", "줄 위아래로 옮기기"],
+    ["Ctrl Alt 2", "제목으로"],
+    ["Ctrl B · Ctrl I", "굵게 · 기울임"],
+    ["Ctrl Shift E", "근거 찾기 (커서 문장·고른 글)"],
+    ["Ctrl Z", "되돌리기 (서식도)"],
+    ["Ctrl B (본문 밖)", "사이드바 접기·펴기"],
+  ];
+  return shortcuts.map(([keys, action]) => (
+    <div key={keys} className="contents">
+      <dt><kbd className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold">{keys}</kbd></dt>
+      <dd className="text-muted-foreground">{action}</dd>
+    </div>
+  ));
+}
+
 function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenEvidence, onFindSentence, onMap, panel, onPanel }: { panel?: boolean; onPanel?: () => void; id: string; onOpenNote: (id: string) => void; onSearch: () => void; projects: ProjectInfo[]; onBack: () => void; onDeleted: () => void; onOpenEvidence: (e: EvidenceRef) => void; onFindSentence?: (text: string) => void; onMap?: (noteId: string) => void }) {
   const [st, sync] = useNoteSync(id);
   const now = useNow();
@@ -728,7 +748,6 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const d = st.draft;
   const ready = !!d && st.status !== "missing";
 
-  const [readsOpen, setReadsOpen] = useState(false);
   useEffect(() => {
     const go = () => {
       const el = bodyRef.current;
@@ -836,9 +855,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           {keys && <>
             <button className="fixed inset-0 z-30 cursor-default" aria-label="단축키 닫기" tabIndex={-1} onClick={() => setKeys(false)} />
             <dl role="dialog" aria-label="단축키" className="rf-keys" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setKeys(false); } }}>
-              {([["/", "줄 맨 앞에서: 인용·연결·서식 넣기"], ["@", "다른 메모 연결"], ["Ctrl K", "자료·메모 찾기, 명령"], ["Alt ↑ ↓", "줄 위아래로 옮기기"], ["Ctrl Alt 2", "제목으로"], ["Ctrl B · Ctrl I", "굵게 · 기울임"], ["Ctrl Shift E", "근거 찾기 (커서 문장·고른 글)"], ["Ctrl Z", "되돌리기 (서식도)"], ["Ctrl B (본문 밖)", "사이드바 접기·펴기"]] as const).map(([k, v]) => (
-                <div key={k} className="contents"><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>
-              ))}
+              <ShortcutEntries />
             </dl>
           </>}
           </div>
@@ -902,14 +919,20 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           </p>
         )}
 
-        {!panel && <div className="mt-8 space-y-5 border-t border-border pt-5">
-          {evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
+        <div className="mt-8 space-y-5 border-t border-border pt-5">
+          {!panel && evidence.length > 0 && <EvidencePanel items={evidence} onOpen={onOpenEvidence} onFind={onFindSentence} onMap={onMap && (() => onMap(id))}
             onRelink={(oldHref, now) => { const body = sync?.state.draft?.body; if (sync && body !== undefined) { sync.edit({ body: relinkEvidence(body, oldHref, now) }); void sync.flush(); } }} />}
-          <details onToggle={e => setReadsOpen(e.currentTarget.open)}>
-            <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">Claude가 이 메모를 읽은 기록</summary>
-            <div className="pt-4">{readsOpen && <ReadsPanel id={id} title={noteTitle(d.title)} />}</div>
+          <details className="group">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <ChevronRight size={14} className="group-open:rotate-90" aria-hidden="true" />
+              <Keyboard size={16} aria-hidden="true" />
+              단축키
+            </summary>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-2 pl-5 text-sm" aria-label="메모 단축키">
+              <ShortcutEntries />
+            </dl>
           </details>
-        </div>}
+        </div>
       </div>
     </div>
   );
