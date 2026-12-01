@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefO
 import { EditorState, Prec, Transaction, Annotation } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history } from "@codemirror/commands";
-import { safeHistoryKeymap } from "../markdownEditing.ts";
+import { indentListItem, newTableRow, safeHistoryKeymap } from "../markdownEditing.ts";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
 import { applyInlineMark, exitTableFocus, inlineCommand, inlineMarks, insertMarkdownTemplate, markdownTemplates, moveTableCell, slashQuery, type MarkdownTemplate } from "../markdownEditing.ts";
@@ -79,6 +79,15 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     { onInput: () => {}, onKey: () => false, onPaste: () => false, onLink: () => {}, onSelect: () => {}, findSupport: () => {}, checkSupport: async () => {} });
   // a small bar of formats over selected text (bold, italic, heading, list, task, quote)
   const [bubble, setBubble] = useState<{ x: number; y: number } | null>(null);
+  const [bubbleMore, setBubbleMore] = useState(false);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  // the toolbar is centred over the selection and kept inside the window once its real width is known
+  useLayoutEffect(() => {
+    const el = bubbleRef.current;
+    if (!el || !bubble) return;
+    el.style.left = `${Math.max(8, Math.min(bubble.x - el.offsetWidth / 2, innerWidth - el.offsetWidth - 8))}px`;
+  }, [bubble, bubbleMore]);
+  useEffect(() => { if (!bubble) setBubbleMore(false); }, [bubble]);
   // 근거 찾기 for the selected words or the sentence at the caret; 근거 검사 of every citation in the memo
   const [find, setFind] = useState<FindState | null>(null);
   const [check, setCheck] = useState<CheckState | null>(null);
@@ -100,7 +109,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           })),
           history(),
           // Enter continues a list (an empty item ends it, without the blank line a "loose" list would get)
-          keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...safeHistoryKeymap]),
+          keymap.of([{ key: "Tab", run: (view) => moveTableCell(view) || indentListItem(view, 1), shift: (view) => moveTableCell(view, true) || indentListItem(view, -1) }, { key: "Enter", run: (view) => newTableRow(view) || insertNewlineContinueMarkupCommand({ nonTightLists: false })(view) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...safeHistoryKeymap]),
           markdown({ base: markdownLanguage, addKeymap: false }),
           EditorView.lineWrapping,
           placeholder("내용을 적으세요. / 서식 · @ 메모 연결 · [] 할 일"),
@@ -404,8 +413,11 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       if (sel.empty || !view.hasFocus) { setBubble((b) => (b ? null : b)); return; }
       const c = view.coordsAtPos(sel.from);
       if (!c) return;
-      const y = c.top - 46 < 64 ? (view.coordsAtPos(sel.to)?.bottom ?? c.bottom) + 8 : c.top - 46;
-      setBubble({ x: Math.max(8, Math.min(c.left, innerWidth - 420)), y });
+      const e = view.coordsAtPos(sel.to) ?? c;
+      // above the selection, or below it when there is no room above; centred on it when it is one line
+      const y = c.top - 48 < 64 ? e.bottom + 8 : c.top - 48;
+      const x = Math.abs(e.top - c.top) < 4 ? (c.left + e.right) / 2 : c.left + 160;
+      setBubble({ x, y });
     },
     onInput(view) {
       const value = view.state.doc.toString();
@@ -480,7 +492,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const pop = at ? { left: at.x, top: at.y } : undefined;
   const fmt = (run: () => void) => ({ onMouseDown: (e: React.MouseEvent) => e.preventDefault(), onClick: () => { run(); setBubble(null); } });
   return <div className="mt-5">
-    {bubble && !preview && menu === null && <div role="toolbar" aria-label="고른 글자 서식" className="rf-bubble" style={{ left: bubble.x, top: bubble.y }}>
+    {bubble && !preview && menu === null && <div ref={bubbleRef} role="toolbar" aria-label="고른 글자 서식" className="rf-bubble" style={{ left: bubble.x, top: bubble.y }}>
       <button {...fmt(() => inline("bold"))} title="굵게 (Ctrl B)"><b>B</b></button>
       <button {...fmt(() => inline("italic"))} title="기울임 (Ctrl I)"><i>I</i></button>
       <button {...fmt(() => inline("strike"))} title="취소선 (Ctrl Shift X)" aria-label="취소선"><s>S</s></button>
@@ -490,6 +502,9 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       <button {...fmt(() => format("- [ ] "))}>할 일</button>
       <button {...fmt(() => format("> "))}>인용</button>
       <span aria-hidden />
+      <button {...fmt(findSupport)} title="고른 글을 뒷받침하는 원문 찾기 (Ctrl Shift E)">근거 찾기</button>
+      <button type="button" aria-label="더 보기" aria-expanded={bubbleMore} title="근거에 추가 · 자료에 저장" onMouseDown={(e) => e.preventDefault()} onClick={() => setBubbleMore((v) => !v)}>⋯</button>
+      {bubbleMore && <div className="rf-bubble-more" role="group" aria-label="고른 글로 더 하기">
       <button {...fmt(() => {
         const editor = input.current?.view;
         if (!editor) return;
@@ -501,7 +516,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         const editor = input.current;
         if(editor)dispatchEvent(new CustomEvent("refind:capture-text",{detail:editor.value.slice(editor.selectionStart,editor.selectionEnd)}));
       })}>자료에 저장</button>
-      <button {...fmt(findSupport)} title="고른 글을 뒷받침하는 원문 찾기 (Ctrl Shift E)">근거 찾기</button>
+      </div>}
     </div>}
     {find && !preview && <FindPanel s={find} onClose={() => { findAbort.current?.abort(); setFind(null); input.current?.focus({ preventScroll: true }); }} onCite={(c, i) => void citeSupport(c, i)} />}
     {check && <CheckPanel s={check} onClose={() => setCheck(null)} onJump={jumpToLine} />}

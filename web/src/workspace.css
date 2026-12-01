@@ -277,10 +277,12 @@
 .text-warn{color:hsl(var(--warn))!important}
 
 /* 고른 글자 위 서식 막대 */
-.rf-bubble{position:fixed;z-index:40;display:flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:2px;padding:4px;border-radius:11px;background:hsl(var(--foreground));color:hsl(var(--card));box-shadow:0 10px 30px -8px rgba(15,23,42,.45)}
-.rf-bubble button{height:32px;min-width:32px;padding:0 9px;border-radius:7px;font-size:13.5px;font-weight:650}
-.rf-bubble button:hover{background:hsl(var(--card) / .14)}
-.rf-bubble span{width:1px;height:18px;background:hsl(var(--card) / .25);margin:0 3px}
+.rf-bubble{position:fixed;z-index:40;display:flex;flex-wrap:nowrap;white-space:nowrap;align-items:center;gap:2px;padding:4px;border-radius:8px;background:hsl(var(--card));color:hsl(var(--foreground));border:1px solid hsl(var(--border));box-shadow:0 8px 24px hsl(0 0% 0% / .22)}
+.rf-bubble button{height:32px;min-width:32px;padding:0 9px;border-radius:4px;font-size:13.5px;font-weight:600}
+.rf-bubble button:hover{background:hsl(var(--accent))}
+.rf-bubble>span{width:1px;height:18px;background:hsl(var(--border));margin:0 3px}
+.rf-bubble-more{position:absolute;top:calc(100% + 4px);right:0;display:grid;padding:4px;border-radius:8px;background:hsl(var(--card));border:1px solid hsl(var(--border));box-shadow:0 8px 24px hsl(0 0% 0% / .22)}
+.rf-bubble-more button{text-align:left}
 
 /* 휴대폰: 원문은 아래에서 올라오는 시트 (손잡이로 전체 화면) */
 .rf-sheet-handle{display:none}
@@ -658,3 +660,4 @@
 .rf-pdf-page .textLayer ::selection{background:hsl(48 93% 60% / .55)}
 :root[data-theme=dark] .rf-pdf-page canvas{filter:brightness(.9)}
 .rf-pdf-msg{margin:auto;padding:24px;font-size:14px;color:hsl(var(--muted-foreground));text-align:center}
+.rf-copies{font-style:normal;color:hsl(var(--muted-foreground))}

@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, Transaction } from "@codemirror/state";
+import { EditorSelection, Transaction, type EditorState, type TransactionSpec } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { historyKeymap } from "@codemirror/commands";
 import type { SyntaxNode } from "@lezer/common";
@@ -159,5 +159,70 @@ export function moveTableCell(view: EditorView, backwards = false): boolean {
   const rowText = "|  ".repeat(columns) + "|";
   view.dispatch({ changes: { from: node.to, insert: "\n" + prefix + rowText },
     selection: { anchor: node.to + prefix.length + 3 }, userEvent: "input.format", scrollIntoView: true });
+  return true;
+}
+
+const LIST = /^(\s*)((?:[-*+]|\d+[.)])(?:\s+\[[ xX]\])?)\s/;
+/**
+ * Tab / Shift+Tab on list lines: indent or outdent every selected list item by the width of its marker ("- " = 2,
+ * "1. " = 3), which is what Markdown needs for a sub-item. Returns false outside lists so Tab keeps its other uses.
+ */
+export function listIndentChanges(state: EditorState, dir: 1 | -1): TransactionSpec | null {
+  const { doc } = state;
+  const changes: { from: number; to?: number; insert?: string }[] = [];
+  const seen = new Set<number>();
+  for (const r of state.selection.ranges) {
+    for (let n = doc.lineAt(r.from).number; n <= doc.lineAt(r.to).number; n++) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      const line = doc.line(n);
+      const m = LIST.exec(line.text);
+      if (!m) continue;
+      const width = m[2].replace(/\s+\[[ xX]\]$/, "").length + 1;
+      if (dir > 0) changes.push({ from: line.from, insert: " ".repeat(width) });
+      else {
+        const lead = m[1].length;
+        const take = Math.min(lead, width);
+        if (take) changes.push({ from: line.from, to: line.from + take });
+      }
+    }
+  }
+  if (!seen.size || ![...seen].some((n) => LIST.test(doc.line(n).text))) return null;
+  return { changes, userEvent: dir > 0 ? "input.indent" : "delete.dedent" };
+}
+export function indentListItem(view: EditorView, dir: 1 | -1): boolean {
+  if (view.state.readOnly) return false;
+  const spec = listIndentChanges(view.state, dir);
+  if (!spec) return false;
+  view.dispatch(spec);
+  return true;
+}
+
+/**
+ * Enter in a table row adds an empty row below with the same number of cells and puts the caret in its first cell;
+ * Enter on an empty row leaves the table (as in Obsidian).
+ */
+export function tableRowChanges(state: EditorState): TransactionSpec | null {
+  const head = state.selection.main.head;
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(head, -1);
+  while (node && node.name !== "Table") node = node.parent;
+  if (!node || !state.selection.main.empty) return null;
+  const line = state.doc.lineAt(head);
+  if (!/^\s*\|/.test(line.text) || /^\s*\|?\s*:?-{3,}/.test(line.text)) return null;
+  // Enter on an empty row leaves the table: the row goes and a blank line ends the table
+  if (/^\s*\|(\s*\|)+\s*$/.test(line.text)) {
+    return { changes: { from: line.from - 1, to: line.to, insert: "\n\n" }, selection: { anchor: line.from + 1 }, userEvent: "input", scrollIntoView: true };
+  }
+  const header = node.getChild("TableHeader");
+  const columns = header ? Math.max(1, header.getChildren("TableCell").length) : Math.max(1, line.text.split("|").length - 2);
+  const prefix = line.text.match(/^\s*/)![0];
+  const row = prefix + "|" + "  |".repeat(columns);
+  return { changes: { from: line.to, insert: "\n" + row }, selection: { anchor: line.to + 1 + prefix.length + 2 }, userEvent: "input", scrollIntoView: true };
+}
+export function newTableRow(view: EditorView): boolean {
+  if (view.state.readOnly) return false;
+  const spec = tableRowChanges(view.state);
+  if (!spec) return false;
+  view.dispatch(spec);
   return true;
 }

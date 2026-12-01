@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from "@codemirror/view";
 import { defaultKeymap, history } from "@codemirror/commands";
-import { safeHistoryKeymap } from "../markdownEditing.ts";
+import { indentListItem, newTableRow, safeHistoryKeymap } from "../markdownEditing.ts";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { api, locateApi } from "../api.ts";
 import { bodyEditor } from "../bodyEditor.ts";
@@ -189,7 +189,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
     const raw = pending.current.text;
     const md = isMarkdown ? [
       markdown({ base: markdownLanguage, addKeymap: false }),
-      keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }]),
+      keymap.of([{ key: "Tab", run: (view) => moveTableCell(view) || indentListItem(view, 1), shift: (view) => moveTableCell(view, true) || indentListItem(view, -1) }, { key: "Enter", run: (view) => newTableRow(view) || insertNewlineContinueMarkupCommand({ nonTightLists: false })(view) }, { key: "Backspace", run: deleteMarkupBackward }]),
     ] : [];
     const editor = new EditorView({ parent: host.current, doc: raw, extensions: [
       ...md,
