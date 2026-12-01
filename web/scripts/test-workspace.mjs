@@ -44,6 +44,8 @@ try{
       p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
       p.on("console",m=>{if(m.type()==="error"&&!/ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())}); // the offline step expects failed loads
       await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
+      const workTabs=p.getByRole("tablist",{name:"작업 탭",exact:true});
+      assert.equal(await workTabs.count(),0,"resource tabs appeared on the home screen");
       if(width<500){
         // phone: a photo goes into the quick note from the 사진 넣기 button (upload mocked: nothing reaches Karakeep)
         await p.route("**/api/ingest/file",r=>r.fulfill({json:{bookmarkId:"demo",step:"저장"}}));
@@ -66,6 +68,7 @@ try{
       await newMemo();
       const title="재탐색 인터뷰 · "+width+" 해상도에서 긴 한글 제목을 기록한 작업 문서";
       await p.getByPlaceholder("제목 없음",{exact:true}).fill(title);
+      await workTabs.getByRole("tab",{name:new RegExp(title.slice(0,12))}).waitFor();
       let body="## 관찰 기록\n\n프로젝트 자료를 다시 찾을 때에는 파일명보다 읽었던 문장을 먼저 떠올렸다. 다음 인터뷰에서는 당시 기억한 단서와 실제 원문을 함께 살펴본다.\n\n- [ ] 원문과 대조하기\n- [ ] 인터뷰 질문 보완하기";
       const saved=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/")&&r.ok());
       const editor=p.getByRole("textbox",{name:"본문 (Markdown)"});
@@ -106,6 +109,7 @@ try{
       await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
       const bytes=await p.request.get(new URL(await frame.getAttribute("src"),url).href);
       assert.equal((await bytes.body()).subarray(0,5).toString(),"%PDF-");
+      await workTabs.locator(`[data-tab-key="source:${pdf.id}"] [role=tab]`).waitFor();
       // the page the search opened is in the address, so a reload opens the same page
       if(width===1280){
         const src0=await frame.getAttribute("src");const pg=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("page");
@@ -162,13 +166,17 @@ try{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       if(width<768){ // on a phone the original is a sheet over the memo; its handle makes it full height
         const handle=p.getByRole("button",{name:"원문 크게 보기"});await handle.click();await p.getByRole("button",{name:"원문 줄여 보기"}).waitFor();
-        await p.waitForFunction(()=>document.querySelector(".rf-sheet")?.getBoundingClientRect().height>=800); // after its rise
+        await p.waitForFunction(()=>{
+          const strip=document.querySelector(".desk-tabbar")?.getBoundingClientRect(), sheet=document.querySelector(".rf-sheet")?.getBoundingClientRect();
+          return strip&&sheet&&Math.abs(sheet.top-strip.bottom)<1;
+        });
+        await workTabs.locator("[aria-selected=true]").click({trial:true}); // the expanded PDF leaves the tabs clickable
       }
       await p.screenshot({path:join(shots,"workspace-"+width+".png")});
       await p.getByRole("button",{name:"돌아가기",exact:true}).click();
       const openMemo=async()=>{
         if(await p.locator('[role=dialog][aria-label="검색"]').count())await p.keyboard.press("Escape");
-        if(width<768){await bottom().getByRole("button",{name:"메모",exact:true}).click();await p.locator("main").getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();}
+        if(width<768){await bottom().getByRole("button",{name:"메모",exact:true}).click();await workTabs.waitFor({state:"detached"});await p.locator("main").getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();}
         else await side().getByRole("button",{name:new RegExp(title.slice(0,12))}).first().click();
         await editor.waitFor();
       };
@@ -180,6 +188,7 @@ try{
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       if(width<768)await command("일정 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
       await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
+      assert.equal(await workTabs.count(),0,"resource tabs appeared on the calendar");
       // the map: from the sidebar's 지도 (a phone opens it from the command palette)
       const places=()=>side().getByRole("navigation",{name:"작업 공간"});
       if(width<768)await command("3D 자료 지도 열기");else await places().getByRole("button",{name:"지도",exact:true}).click();
