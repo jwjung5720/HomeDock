@@ -15,6 +15,7 @@ import { NAS_SAVE_DIR } from "./nasSave.ts";
 const SKIP = new Set([NAS_SAVE_DIR, "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "node_modules", "lost+found"]);
 const HASH_LIMIT = 200 * 1024 * 1024; // bigger files are identified by size + time only
 const MAX_FILES = 100_000;
+const isNoteCopy = (name: string) => !name.startsWith(".") && !/[\/\\\x00]/.test(name) && /\.(md|txt)$/i.test(name);
 
 export interface Root {
   name: string;
@@ -423,6 +424,17 @@ export class Nas {
     const folder = this.folder(root, dir);
     const tree = new Set(this.tree(root));
     let writable = false;
+    const copiesDir = folder.online && (!dir || dir === NAS_SAVE_DIR)
+      ? await this.noteCopiesDirectory(root).catch(() => null) : null;
+    if (copiesDir) {
+      tree.add(NAS_SAVE_DIR);
+      if (dir === NAS_SAVE_DIR) {
+        const entries = await readdir(copiesDir, { withFileTypes: true }).catch(() => []);
+        const noteCopies = entries.filter((entry) => entry.isFile() && isNoteCopy(entry.name))
+          .map((entry) => entry.name).sort((a, b) => a.localeCompare(b, "ko"));
+        return { ...folder, writable, noteCopies, tree: [...tree].sort((a, b) => a.localeCompare(b, "ko")) };
+      }
+    }
     if (folder.online) {
       const target = await this.resolveDirectory(root, dir).catch(() => null);
       writable = !!target && await access(target, constants.W_OK | constants.X_OK).then(() => true, () => false);
@@ -436,10 +448,26 @@ export class Nas {
         known.add(name);
         tree.add(path);
       }
+      if (copiesDir && !known.has(NAS_SAVE_DIR)) folder.dirs.push({ name: NAS_SAVE_DIR, path: NAS_SAVE_DIR });
       if (dir) tree.add(dir);
       folder.dirs.sort((a, b) => a.name.localeCompare(b.name, "ko"));
     }
     return { ...folder, writable, tree: [...tree].sort((a, b) => a.localeCompare(b, "ko")) };
+  }
+
+  private async noteCopiesDirectory(root: string) {
+    const dir = join(await this.resolveDirectory(root, ""), NAS_SAVE_DIR);
+    if (!(await lstat(dir)).isDirectory()) throw new NasError(404, "메모 사본 폴더가 없어요");
+    return dir;
+  }
+
+  async noteCopyPath(root: string, name: string) {
+    if (!isNoteCopy(name)) throw new NasError(400, "메모 사본 이름을 확인해 주세요");
+    const dir = await this.noteCopiesDirectory(root).catch(() => null);
+    if (!dir) throw new NasError(404, "메모 사본 폴더가 없어요");
+    const path = join(dir, name);
+    if (!(await lstat(path).catch(() => null))?.isFile()) throw new NasError(404, "메모 사본을 찾을 수 없어요");
+    return path;
   }
 
   tree(root: string): string[] {

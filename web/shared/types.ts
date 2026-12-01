@@ -235,8 +235,9 @@ export interface FolderView {
   root: string;
   dir: string;
   online: boolean;
-  dirs: { name: string; path: string; count: number }[];
+  dirs: { name: string; path: string; count?: number }[];
   files: FolderFile[];
+  noteCopies?: string[];
 }
 
 /** "비슷한 글 근거 보기": the paragraphs behind a map link. */

@@ -2,7 +2,8 @@
 // "ReFind 메모", at the top of a configured NAS root, and only files it made itself are ever replaced.
 // The file's content comes from the note on the server, never from the request.
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { noteFile } from "../shared/noteFile.ts";
@@ -32,12 +33,26 @@ export class NasSaver {
   }
 
   /** the NAS roots a note can be saved to, and where this note already is */
-  targets(noteId: string): { name: string; saved: NasSaved[] }[] {
+  async targets(noteId: string): Promise<{ name: string; saved: NasSaved[] }[]> {
     const rows = this.db.prepare("SELECT root, ext, file, saved_at FROM nas_saves WHERE note_id = ? ORDER BY saved_at DESC").all(noteId) as { root: string; ext: "txt" | "md"; file: string; saved_at: string }[];
-    return this.roots.map((r) => ({
-      name: r.name,
-      saved: rows.filter((x) => x.root === r.name).map((x) => ({ ext: x.ext, path: `${r.name}/${NAS_SAVE_DIR}/${x.file}`, savedAt: x.saved_at })),
+    const targets = await Promise.all(this.roots.map(async (root) => {
+      try {
+        const dir = join(root.path, NAS_SAVE_DIR);
+        const existing = await lstat(dir).catch((e) => {
+          if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+          throw e;
+        });
+        if (existing && !existing.isDirectory()) return null;
+        await access(existing ? dir : root.path, constants.W_OK | constants.X_OK);
+        return {
+          name: root.name,
+          saved: rows.filter((x) => x.root === root.name).map((x) => ({ ext: x.ext, path: `${root.name}/${NAS_SAVE_DIR}/${x.file}`, savedAt: x.saved_at })),
+        };
+      } catch {
+        return null;
+      }
     }));
+    return targets.filter((target) => target !== null);
   }
 
   /** a deleted note's records go (its files on the NAS stay: they are the user's copies now) */

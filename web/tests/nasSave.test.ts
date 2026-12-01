@@ -47,8 +47,8 @@ describe("NasSaver", () => {
   });
   it("lists the roots and remembers where each note was saved", async () => {
     const { saver } = setup();
-    expect(saver.targets("n1")).toEqual([{ name: "학교NAS", saved: [] }]);
+    expect(await saver.targets("n1")).toEqual([{ name: "학교NAS", saved: [] }]);
     await saver.save(note("n1", "초안", "1"), "학교NAS", "md");
-    expect(saver.targets("n1")[0].saved.map((s) => s.path)).toEqual([`학교NAS/${NAS_SAVE_DIR}/초안.md`]);
+    expect((await saver.targets("n1"))[0].saved.map((s) => s.path)).toEqual([`학교NAS/${NAS_SAVE_DIR}/초안.md`]);
   });
 });

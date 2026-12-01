@@ -98,6 +98,7 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
   const matchesName = (name: string) => name.normalize("NFC").toLowerCase().includes(nameQuery);
   const dirs = folder?.dirs.filter((dir) => matchesName(dir.name)) ?? [];
   const files = folder?.files.filter((file) => matchesName(file.name)) ?? [];
+  const noteCopies = folder?.noteCopies?.filter(matchesName) ?? [];
   const folderLabel = [cur.root, ...crumbs].join(" / ");
   const canUpload = rs.online && folder?.writable === true && scope === "folder" && !uploadProgress;
   const uploadFiles = async (selected: File[]) => {
@@ -199,7 +200,7 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
             void uploadFiles(selected);
           }} />
           {folder?.writable === false ?
-            <span className="shrink-0 px-2 text-xs text-muted-foreground">읽기 전용 폴더</span> :
+            <span className="shrink-0 px-2 text-xs text-muted-foreground">{folder.noteCopies ? "메모 사본" : "읽기 전용 폴더"}</span> :
             <button type="button" className="rf-chip-btn flex shrink-0 items-center gap-1.5" disabled={!canUpload}
               title="현재 NAS 폴더에 새 파일 추가" onClick={() => fileInput.current?.click()}>
               <Upload size={14} aria-hidden="true" />파일 넣기
@@ -275,7 +276,7 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
               </span>
               <span className="folder-wide" />
               <span className="folder-wide" />
-              <span className="text-right text-xs text-muted-foreground">{d.count}개</span>
+              <span className="text-right text-xs text-muted-foreground">{d.count !== undefined ? `${d.count}개` : ""}</span>
             </button>
           ))}
           {files.map((f) => {
@@ -299,12 +300,20 @@ export default function Folders({ status, statusError, refreshStatus, loc, setLo
               </button>
             );
           })}
+          {noteCopies.map((name) => (
+            <a key={name} href={"/api/nas/note-copy?" + new URLSearchParams({ root: cur.root, name })}
+              target="_blank" rel="noopener noreferrer" aria-label={name} title="저장한 메모 사본 열기"
+              className="grid h-11 w-full folder-cols items-center gap-4 px-4 text-sm hover:bg-accent/60">
+              <span className="flex min-w-0 items-center gap-2.5"><NotebookText className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="truncate">{name}</span></span>
+              <span className="folder-wide text-xs text-muted-foreground">메모 사본</span><span className="folder-wide" /><span />
+            </a>
+          ))}
           {!folder && !err && <p role="status" className="p-10 text-center text-sm text-muted-foreground">폴더를 불러오는 중…</p>}
-          {folder && !dirs.length && !files.length && <p className="p-10 text-center text-sm text-muted-foreground">{nameQuery ? "이름이 일치하는 파일이나 폴더가 없어요." : "빈 폴더예요"}</p>}
+          {folder && !dirs.length && !files.length && !noteCopies.length && <p className="p-10 text-center text-sm text-muted-foreground">{nameQuery ? "이름이 일치하는 파일이나 폴더가 없어요." : "빈 폴더예요"}</p>}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-3 border-t border-border px-4 text-xs text-muted-foreground">
           <span>
-            폴더 {dirs.length}개 · 파일 {files.length}개
+            폴더 {dirs.length}개 · 파일 {files.length + noteCopies.length}개
           </span>
           <span className="ml-auto hidden sm:inline">
             읽음 {(rs.indexed + (rs.waiting ?? 0)).toLocaleString()} / {rs.files.toLocaleString()}

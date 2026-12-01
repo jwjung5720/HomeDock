@@ -69,6 +69,23 @@ try {
   await nas.getByRole("alert").filter({ hasText: "같은 이름의 파일이 이미 있어요" }).waitFor();
   assert.deepEqual(await readFile(join(share, "빈 폴더", file.name)), file.buffer);
   console.log("PASS: drop in empty nested NAS folder, list saved file, prevent same-name overwrite");
+
+  await page.goto(url + "/#view=notes&note=" + note.id);
+  const editor = page.getByRole("textbox", { name: "본문 (Markdown)" });
+  await editor.fill("NAS에도 저장할 **최신 메모**");
+  await page.getByRole("button", { name: "NAS에 저장", exact: true }).click();
+  await page.getByRole("menuitem", { name: "테스트NAS에 .md로 저장" }).click();
+  await page.getByRole("status").filter({ hasText: "저장했어요" }).waitFor();
+  const exported = join(share, "ReFind 메모", note.title + ".md");
+  assert.match(await readFile(exported, "utf8"), /NAS에도 저장할 \*\*최신 메모\*\*/);
+  await side.getByRole("button", { name: /^NAS/ }).click();
+  await nas.getByRole("button", { name: "NAS · 테스트NAS", exact: true }).click();
+  await nas.getByRole("button", { name: /^ReFind 메모/ }).first().click();
+  const copy = nas.getByRole("link", { name: note.title + ".md", exact: true });
+  const response = await page.request.get(new URL(await copy.getAttribute("href"), url).href);
+  assert.equal(response.status(), 200);
+  assert.equal(await response.text(), await readFile(exported, "utf8"));
+  console.log("PASS: save current memo to NAS and open the exported Markdown from the NAS browser");
 } finally {
   await browser?.close();
   if (server && server.exitCode === null) { const exited = once(server, "exit"); server.kill(); await exited; }

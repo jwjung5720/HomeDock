@@ -1,8 +1,8 @@
 // ReFind server: keeps the Karakeep API key out of the browser, adds ingest follow-up,
 // and serves the built web app in production.
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { WorkflowStore } from "./workflowStore.ts";
 import { workflowRoutes } from "./workflowRoutes.ts";
 import { publicPage } from "./publicPage.ts";
@@ -841,6 +841,20 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const r = u.searchParams.get("root") || "";
     if (!nas.status().roots.some((x) => x.name === r)) return send(res, 404, { error: "없는 폴더" });
     return send(res, 200, await nas.browse(r, u.searchParams.get("dir") || ""));
+  }
+  if (p === "/api/nas/note-copy" && req.method === "GET") {
+    const name = u.searchParams.get("name") || "";
+    const path = await nas.noteCopyPath(u.searchParams.get("root") || "", name);
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => {
+      throw new NasError(404, "메모 사본을 열 수 없어요");
+    });
+    res.writeHead(200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+    });
+    return file.createReadStream().on("error", () => res.destroy()).pipe(res);
   }
   m = p.match(/^\/api\/nas\/(file|thumb)\/([\w-]+)$/);
   if (m && req.method === "GET") {

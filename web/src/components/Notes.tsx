@@ -1,7 +1,7 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
 import NoteGraph from "./NoteGraph";
-import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, HardDrive, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
@@ -719,6 +719,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
   const now = useNow();
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const [exporting, setExporting] = useState<{ x: number; y: number } | null>(null);
+  const [nasSaving, setNasSaving] = useState<{ x: number; y: number } | null>(null);
   const [history, setHistory] = useState(false);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [preview, setPreview] = useState(false);
@@ -804,6 +805,11 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
           <div className="ml-auto flex items-center gap-1">
           <SaveBadge st={st} onRetry={() => void sync?.retry()} />
           {preview && <button onClick={() => setPreview(false)} className="rf-chip-btn">편집으로</button>}
+          <button type="button" aria-label="NAS에 저장" title="NAS에 저장" aria-haspopup="menu" aria-expanded={!!nasSaving}
+            className="rf-chip-btn flex h-9 shrink-0 items-center gap-1.5" onClick={(event) => {
+              const anchor = event.currentTarget.getBoundingClientRect();
+              setNasSaving({ x: anchor.right - 256, y: anchor.bottom + 6 });
+            }}><HardDrive size={16} aria-hidden="true" /><span className="hidden lg:inline">NAS에 저장</span></button>
           {onPanel && <button onClick={onPanel} aria-pressed={!!panel} aria-label="옆 패널 (원문 · 연결 · AI 기록)" title="옆 패널 (원문 · 연결 · AI 기록)"
             className={"grid h-9 w-9 place-items-center rounded-lg hover:bg-accent " + (panel ? "bg-accent text-foreground" : "text-muted-foreground")}><PanelRight className="h-[18px] w-[18px]" /></button>}
           <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore(more ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 }); }} aria-expanded={!!more} aria-haspopup="menu" aria-label="이 메모 메뉴" title="이 메모 메뉴"
@@ -825,6 +831,7 @@ function Editor({ id, onOpenNote, onSearch, projects, onBack, onDeleted, onOpenE
             </div>
           </>}
           {exporting && <NoteMenu id={id} title={d.title} at={exporting} sections={["export"]} onClose={() => setExporting(null)} />}
+          {nasSaving && <NoteMenu key={id} id={id} title={d.title} at={nasSaving} sections={["nas"]} onClose={() => setNasSaving(null)} />}
           {history && <NoteHistory id={id} onClose={() => { setHistory(false); bodyRef.current?.focus({ preventScroll: true }); }} />}
           {keys && <>
             <button className="fixed inset-0 z-30 cursor-default" aria-label="단축키 닫기" tabIndex={-1} onClick={() => setKeys(false)} />

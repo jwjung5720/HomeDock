@@ -186,7 +186,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
       if (!note) throw new ProjectError(404, "없는 메모예요");
       if (!saver) throw new ProjectError(404, "NAS가 연결돼 있지 않아요");
       if (method === "GET") {
-        json(res, 200, { targets: saver.targets(id) });
+        json(res, 200, { targets: await saver.targets(id) });
         return true;
       }
       if (method === "POST") {

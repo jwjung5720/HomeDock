@@ -7,7 +7,7 @@ import { syncs } from "../notesClient.ts";
 import { toast } from "./Toast.tsx";
 
 type Target = { name: string; saved: { ext: "txt" | "md"; path: string; savedAt: string }[] };
-export type NoteMenuSection = "open" | "edit" | "export" | "delete";
+export type NoteMenuSection = "open" | "edit" | "export" | "nas" | "delete";
 
 /** the memo as it is on screen (the draft, so the last second of typing is included) */
 async function current(id: string) {
@@ -67,7 +67,10 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
 
   useEffect(() => {
     if (has("export")) current(id).then(({ d }) => setMemoLinks(new Set(d.body.match(/#view=notes&note=n[0-9a-f]{20}/g) ?? []).size), () => {});
-    if (has("export")) notesApi.nasTargets(id).then((r) => setTargets(r.targets), () => setTargets([]));
+    if (has("export") || has("nas")) notesApi.nasTargets(id).then((r) => setTargets(r.targets), (e) => {
+      setTargets([]);
+      setMsg({ ok: false, text: (e as Error).message });
+    });
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   // stay inside the window
   useLayoutEffect(() => {
@@ -144,16 +147,18 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
         <button role="menuitem" className={item} onClick={run("txt", async () => { const { d } = await current(id); downloadNote(d.title, d.body, "txt"); })}>텍스트 파일(.txt)로 저장</button>
         <button role="menuitem" className={item} onClick={run("md", async () => { const { d } = await current(id); downloadNote(d.title, d.body, "md"); })}>Markdown(.md)으로 저장</button>
         {memoLinks > 0 && <p className="px-2.5 pb-1 text-[11px] leading-snug text-muted-foreground">이 메모가 가리키는 다른 메모 {memoLinks}개는 파일에 이름만 남아요. 내용까지 보내려면 그 메모도 따로 내보내 주세요.</p>}
+      </>}
+      {(has("export") || has("nas")) && <>
         <p className={head}>NAS에 저장</p>
         {targets === null && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">NAS 확인 중…</p>}
-        {targets?.length === 0 && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">연결된 NAS가 없어요</p>}
+        {targets?.length === 0 && <p className="px-2.5 py-1.5 text-xs text-muted-foreground">쓸 수 있는 NAS가 없어요</p>}
         {targets?.map((t) => (
           <div key={t.name}>
-            {(["txt", "md"] as const).map((ext) => (
+            {(["md", "txt"] as const).map((ext) => (
               <button key={ext} role="menuitem" className={item} disabled={!!busy} onClick={run(t.name + ext, async () => {
                 const { s } = await current(id);
                 await s.flush(); // the NAS file is written from the saved note: send what is still typing first
-                if (s.state.status === "conflict" || s.state.status === "error") throw new Error("메모를 먼저 저장해야 NAS에 쓸 수 있어요");
+                if (s.state.status !== "saved") throw new Error("메모를 먼저 저장해야 NAS에 쓸 수 있어요");
                 const r = await notesApi.saveToNas(id, t.name, ext);
                 setTargets((old) => old?.map((o) => o.name === t.name ? { ...o, saved: [{ ext, path: r.path, savedAt: new Date().toISOString() }, ...o.saved.filter((x) => x.ext !== ext)] } : o) ?? old);
                 return `${r.replaced ? "고쳐 저장" : "저장"}했어요: ${r.path}`;
