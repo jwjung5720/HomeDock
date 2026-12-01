@@ -24,6 +24,8 @@ export class Store {
         date TEXT NOT NULL, time TEXT, snippet TEXT, status TEXT NOT NULL DEFAULT 'pending',
         created_at TEXT NOT NULL, UNIQUE(item_id, date, title));
       CREATE TABLE IF NOT EXISTS scanned (item_id TEXT PRIMARY KEY, scanned_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS note_dates (
+        note_id TEXT NOT NULL, key TEXT NOT NULL, todo_id INTEGER NOT NULL, PRIMARY KEY (note_id, key));
       CREATE TABLE IF NOT EXISTS uploads (hash TEXT PRIMARY KEY, bookmark_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS uploads_bookmark ON uploads(bookmark_id);
       CREATE TABLE IF NOT EXISTS marks (
@@ -86,6 +88,33 @@ export class Store {
   }
   deleteTodo(id: number) {
     this.db.prepare("DELETE FROM todos WHERE id = ?").run(id);
+  }
+
+  /**
+   * Keep a memo's dated lines on the calendar. A new line adds a to-do once; a to-do the person deleted is not
+   * added back while its line stays; when the line goes, the to-do it made goes too unless it was already done.
+   * Returns the to-dos added this time.
+   */
+  syncNoteDates(noteId: string, noteTitle: string, found: { key: string; title: string; date: string; time: string | null }[]): Todo[] {
+    const had = this.db.prepare("SELECT key, todo_id FROM note_dates WHERE note_id = ?").all(noteId) as { key: string; todo_id: number }[];
+    const known = new Set(had.map((h) => h.key));
+    const keep = new Set(found.map((f) => f.key));
+    const added: Todo[] = [];
+    for (const f of found) {
+      if (known.has(f.key)) continue;
+      const t = this.addTodo({ title: f.title, date: f.date, time: f.time, itemId: "note:" + noteId, itemTitle: noteTitle || "메모", origin: "note" });
+      this.db.prepare("INSERT INTO note_dates (note_id, key, todo_id) VALUES (?,?,?)").run(noteId, f.key, t.id);
+      added.push(t);
+    }
+    for (const h of had) {
+      if (keep.has(h.key)) continue;
+      const t = this.todo(h.todo_id);
+      if (t && !t.done && t.origin === "note") this.deleteTodo(t.id);
+      this.db.prepare("DELETE FROM note_dates WHERE note_id = ? AND key = ?").run(noteId, h.key);
+    }
+    // the memo was renamed: its to-dos show the new name
+    if (noteTitle) this.db.prepare("UPDATE todos SET item_title = ? WHERE item_id = ? AND origin = 'note'").run(noteTitle, "note:" + noteId);
+    return added;
   }
 
   // ---- uploads (same bytes → same document)

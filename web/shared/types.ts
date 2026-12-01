@@ -62,7 +62,7 @@ export interface Todo {
   done: boolean;
   itemId: string | null; // the saved file/link this to-do came from or belongs to
   itemTitle: string | null;
-  origin: "user" | "file"; // typed by the user, or accepted from a file suggestion
+  origin: "user" | "file" | "note"; // typed by the user, accepted from a file suggestion, or read from a memo's dated line
 }
 
 export interface Suggestion {

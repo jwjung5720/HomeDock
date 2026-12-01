@@ -38,6 +38,11 @@ export const api = {
     }).then((r) => j<Job>(r)),
 };
 
+/** the server put dated lines of a memo on the calendar: say so once and refresh the to-do lists */
+const calendarNote = (r: Response) => {
+  const n = Number(r.headers.get("x-refind-calendar") || 0);
+  if (n > 0) { dispatchEvent(new CustomEvent("refind:calendar-added", { detail: n })); dispatchEvent(new Event("refind:todos-changed")); }
+};
 const send = (method: string, url: string, body?: unknown) =>
   fetch(url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); // JSON type even without a body: the server refuses other POSTs (see server/guard.ts)
 export const captureText = (text:string,title:string,requestId:string,comment:string) => send("POST","/api/ingest/text",{text,title,requestId,comment}).then(j<Job>);
@@ -122,7 +127,7 @@ export const notesApi = {
   list: (q = "", opts: { project?: string | null; limit?: number; signal?: AbortSignal } = {}) =>
     fetch(`/api/notes?q=${encodeURIComponent(q)}${opts.project ? "&project=" + encodeURIComponent(opts.project) : ""}${opts.limit ? "&limit=" + opts.limit : ""}`, { signal: opts.signal }).then((r) => j<NoteList>(r)),
   // lists of memos refresh on "refind:notes-changed" (a new memo is not a save, so they would not hear of it)
-  create: (c: Partial<NoteContent> & {folderId?: string} = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)).then((n) => (dispatchEvent(new Event("refind:notes-changed")), n)),
+  create: (c: Partial<NoteContent> & {folderId?: string} = {}) => send("POST", "/api/notes", c).then((r) => (calendarNote(r), j<Note>(r))).then((n) => (dispatchEvent(new Event("refind:notes-changed")), n)),
   get: async (id: string): Promise<Note | null> => {
     const r = await fetch(`/api/notes/${encodeURIComponent(id)}`, { cache: "no-store" });
     if (r.status === 404) return null;
@@ -143,6 +148,7 @@ export const notesApi = {
       throw new SaveError(0, "서버에 연결하지 못했어요");
     }
     const data = (await r.json().catch(() => ({}))) as any;
+    calendarNote(r);
     if (r.ok) return { ok: true, note: data as Note };
     if (r.status === 409) return { ok: false, current: (data as NoteConflict).current };
     if (r.status === 404) return { ok: false, current: null };

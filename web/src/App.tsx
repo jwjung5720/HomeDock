@@ -2,7 +2,7 @@ import AiChat from "./components/AiChat.tsx";
 import { PanelLeftOpen, Columns2, Maximize2, CalendarDays, HardDrive, History, Home, Inbox, Orbit, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
-import { api, askApi, locateApi, mapApi, nasApi, notesApi, todosApi } from "./api.ts";
+import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
 import { isResourceTab, moveWorkspaceTab, readTabGroups, resourceTabKey, TAB_INSTANCE, type TabGroup } from "../shared/tabGroups.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
@@ -33,7 +33,7 @@ import Library from "./components/Library.tsx";
 import { EvidenceBoards, WorkContext, WorkflowDialog, WorkspaceSessions, type BoardDraft } from "./components/WorkflowPanels.tsx";
 import type { WorkspaceState } from "../shared/workflow.ts";
 
-const MapPage = lazy(() => import("./components/MapPage.tsx"));
+const MemoryExplorer = lazy(() => import("./components/MemoryExplorer.tsx"));
 const views = ["home", "all", "folders", "notes", "calendar", "map"] as const;
 type View = (typeof views)[number];
 
@@ -705,6 +705,16 @@ export default function App() {
       setJobs(recent);
     }, () => {});
   }, [load]);
+  useEffect(() => { // a memo's dated lines went onto the calendar
+    const added = (e: Event) => toast(`메모의 날짜 ${(e as CustomEvent<number>).detail}개를 일정에 넣었어요`, { label: "일정 보기", run: () => navigate("calendar") });
+    addEventListener("refind:calendar-added", added);
+    return () => removeEventListener("refind:calendar-added", added);
+  });
+  useEffect(() => { // files dropped on the home page
+    const started = () => { setJobsMode("open"); pollJobs(); dispatchEvent(new Event("refind:library-changed")); };
+    addEventListener("refind:jobs-started", started);
+    return () => removeEventListener("refind:jobs-started", started);
+  }, [pollJobs]);
   useEffect(() => {
     pollJobs();
     const t = setInterval(pollJobs, 2000);
@@ -1030,10 +1040,7 @@ export default function App() {
     else await openRef(ref,view==="notes"?"note":"link");
   };
   const mapWorkflowSource = (id:string) => {
-    void mapApi().then(data=>{
-      if(!data.nodes.some(node=>node.id===id)){toast("이 자료는 아직 지도에서 볼 수 없어요.");return;}
-      closeWorkflow();setMapFocus(id);navigate("map");
-    }).catch(()=>toast("지도를 불러오지 못했어요."));
+    closeWorkflow();setMapFocus(id);navigate("map"); // 기억 탐색 starts from this item and its ties
   };
   const paletteCommands: { label: string; words: string[]; Icon: typeof Home; run: () => void }[] = [
     { label: "새 메모", words: ["새 메모", "메모 만들기", "new note"], Icon: NotebookPen, run: () => void newNote() },
@@ -1047,7 +1054,7 @@ export default function App() {
     { label: "자료함", words: ["자료함", "라이브러리", "library"], Icon: Inbox, run: () => showLibrary({}) },
     { label: "NAS", words: ["nas", "나스", "폴더", "파일"], Icon: HardDrive, run: () => navigate("folders") },
     { label: "일정", words: ["일정", "캘린더", "달력", "calendar", "할 일"], Icon: CalendarDays, run: () => navigate("calendar") },
-    { label: "지도", words: ["지도", "map", "3d"], Icon: Orbit, run: () => { setMapFocus(null); navigate("map"); } },
+    { label: "기억 탐색", words: ["기억 탐색", "기억", "탐색", "지도", "map", "3d"], Icon: Orbit, run: () => { setMapFocus(null); navigate("map"); } },
   ];
   return (
     <div className="desk-shell rf-shell flex h-full">
@@ -1078,8 +1085,8 @@ export default function App() {
           ) : view === "calendar" ? (
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
-            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">자료 지도를 불러오는 중…</p>}>
-              <MapPage visible={!fullOriginal} selected={mapFocus} onSelect={setMapFocus} onOpen={(id) => (id.startsWith("note:") ? openNote(id.slice(5)) : openItem(id))} onCompare={(a, b) => setCompare({ a, b })} />
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">기억 탐색을 여는 중…</p>}>
+              <MemoryExplorer focus={mapFocus} onOpenItem={(id, hint) => openItem(id, { hint })} onOpenNote={openNote} />
             </Suspense>
           ) : view === "home" ? (
             <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>

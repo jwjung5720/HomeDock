@@ -38,6 +38,7 @@ import { NoteStore } from "./notes.ts";
 import { evidenceTargets } from "../shared/evidence.ts";
 import { NO_PROJECT, shelveByProject } from "../shared/mapStructure.ts";
 import { collapseCopies } from "../shared/sameFile.ts";
+import { findNoteDates } from "../shared/noteDates.ts";
 import { noteRoutes } from "./notesapi.ts";
 import { TEXT_EDIT_LIMIT, textFormat } from "../shared/textResource.ts";
 
@@ -81,7 +82,8 @@ emptyTrash();
 setInterval(emptyTrash, 6 * 3_600_000).unref();
 const projects = projectRoutes(docIndex, mcpLog, noteStore);
 // Exported notes are saved separately from files explicitly uploaded in the NAS browser.
-const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined);
+const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined,
+  (n) => store.syncNoteDates(n.id, n.title.trim(), findNoteDates(n.body, new Date())).length);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 async function jsonBody(req: IncomingMessage, limit = 100_000): Promise<any> {

@@ -220,7 +220,7 @@ try{
   await sessions.getByRole("button",{name:"닫기"}).click();
   const storedSession=(await api("workspaces"))[0];
   assert.equal(storedSession.workspace.tabs.filter(row=>row.source==="mock_pdf").length,3);
-  assert(storedSession.workspace.tabs.length>=4);
+  assert(storedSession.workspace.tabs.length>=3); // the memo was only looked at (a preview tab), so opening the PDF took its place
   assert.match(storedSession.workspace.activeHash,/page=12/);
 
   const webWatch=await api("source-watch/mock_web","PUT",{enabled:true});

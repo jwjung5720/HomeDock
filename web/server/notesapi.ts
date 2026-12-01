@@ -17,7 +17,7 @@
 //   POST   /api/notes/:id/nas              {root, format: "txt"|"md"} → saved into "<root>/ReFind 메모/" (the only NAS write)
 // Writes need a JSON body and are refused from other sites (Sec-Fetch-Site), so a web page can't post here.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isNoteId, NOTE_BODY_MAX_BYTES, type NoteConflict, type NoteList, type NoteRead } from "../shared/notes.ts";
+import { isNoteId, NOTE_BODY_MAX_BYTES, type Note, type NoteConflict, type NoteList, type NoteRead } from "../shared/notes.ts";
 import { PROJECT_NAME_RE } from "../shared/projects.ts";
 import type { AccessLog } from "./mcplog.ts";
 import { checkContent, type NoteStore } from "./notes.ts";
@@ -59,7 +59,9 @@ function sameSite(req: IncomingMessage) {
   if (site !== undefined && site !== "same-origin" && site !== "none") throw new ProjectError(403, "다른 사이트에서 보낸 요청은 받지 않아요");
 }
 
-export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, saver?: NasSaver) {
+export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, saver?: NasSaver, onSaved?: (n: Note) => number) {
+  /** after a memo is written: its dated lines go to the calendar; the client is told how many were added */
+  const saved = (res: ServerResponse, n: Note) => { try { const k = onSaved?.(n) ?? 0; if (k) res.setHeader("x-refind-calendar", String(k)); } catch { /* the memo is saved either way */ } };
   /** A note may name a project only if that project is registered now. */
   async function checkProject(p: string | null | undefined) {
     if (p === null || p === undefined) return;
@@ -109,7 +111,9 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
         const x = await readJson(req);
         const c = checkContent(x, true);
         await checkProject(c.project);
-        json(res, 201, notes.create(c,new Date(),x?.folderId));
+        const made = notes.create(c,new Date(),x?.folderId);
+        saved(res, made);
+        json(res, 201, made);
         return true;
       }
       json(res, 405, { error: "지원하지 않는 요청이에요" });
@@ -152,7 +156,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
         sameSite(req);
         const x = await readJson(req);
         const r = notes.restoreVersion(v[1], vid, x.baseVersion);
-        if (r.ok) json(res, 200, { note: r.note, undo: r.undo });
+        if (r.ok) { saved(res, r.note); json(res, 200, { note: r.note, undo: r.undo }); }
         else if (!r.current) throw new ProjectError(404, "없는 메모예요");
         else if (r.missing) throw new ProjectError(404, "없는 버전이에요");
         else json(res, 409, { error: "다른 곳에서 이 메모가 먼저 바뀌었어요", current: r.current } satisfies NoteConflict);
@@ -227,7 +231,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
       // keeping the project a note already has is fine even if it was unregistered since
       if (c.project !== cur.project) await checkProject(c.project);
       const r = notes.update(id, { title: c.title!, body: c.body!, project: c.project ?? null }, x.baseVersion);
-      if (r.ok) json(res, 200, r.note);
+      if (r.ok) { saved(res, r.note); json(res, 200, r.note); }
       else json(res, r.current ? 409 : 404, { error: r.current ? "다른 곳에서 이 메모가 먼저 바뀌었어요" : "없는 메모예요", current: r.current } satisfies NoteConflict);
       return true;
     }

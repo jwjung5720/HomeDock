@@ -161,7 +161,7 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
           </div>
         </section>
         <div className="min-w-0 space-y-4 [@container(min-width:840px)]:pt-12">
-          <DayCard day={day} today={today} todos={byDay[day] || []} upcoming={upcoming} onChange={reload} onOpen={onOpen} setDay={setDay} docs={dayDocs[day] || []} onPeek={(id, why) => setPeek({ id, why })} />
+          <DayCard day={day} today={today} todos={byDay[day] || []} upcoming={upcoming} onChange={reload} onOpen={onOpen} onOpenNote={onOpenNote} setDay={setDay} docs={dayDocs[day] || []} onPeek={(id, why) => setPeek({ id, why })} />
           <DayActivityCard day={day} onOpen={onOpen} onOpenNote={onOpenNote} />
           {markChanges.length > 0 && <ChangedMarks changes={markChanges} onOpen={onOpen} />}
           {sugs.length > 0 && <Suggestions sugs={sugs} onChange={reload} onOpen={onOpen} setDay={setDay} />}
@@ -234,7 +234,7 @@ function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id
   );
 }
 
-function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, onPeek }: { day: string; today: string; todos: Todo[]; upcoming: Todo[]; onChange: () => void; onOpen: (id: string) => void; setDay: (d: string) => void; docs: DayItem[]; onPeek: (id: string, why: string) => void }) {
+function DayCard({ day, today, todos, upcoming, onChange, onOpen, onOpenNote, setDay, docs, onPeek }: { day: string; today: string; todos: Todo[]; upcoming: Todo[]; onChange: () => void; onOpen: (id: string) => void; onOpenNote?: (id: string) => void; setDay: (d: string) => void; docs: DayItem[]; onPeek: (id: string, why: string) => void }) {
   const [drafts, setDrafts] = useState<Record<string, { title: string; time: string }>>({});
   const draft = drafts[day] ?? { title: "", time: "" };
   const { title, time } = draft;
@@ -301,9 +301,9 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                   {t.time && <span>{t.time}</span>}
                   {t.itemId && (
-                    <button onClick={() => onOpen(t.itemId!)} className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1 rounded border border-border bg-background px-1.5 py-px hover:text-foreground">
-                      <FileSearch className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{t.itemTitle}</span>
+                    <button onClick={() => (t.itemId!.startsWith("note:") ? onOpenNote?.(t.itemId!.slice(5)) : onOpen(t.itemId!))} className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1 rounded border border-border bg-background px-1.5 py-px hover:text-foreground">
+                      {t.origin === "note" ? <NotebookPen className="h-3 w-3 shrink-0" /> : <FileSearch className="h-3 w-3 shrink-0" />}
+                      <span className="truncate">{t.origin === "note" ? `메모 · ${t.itemTitle}` : t.itemTitle}</span>
                     </button>
                   )}
                   {t.origin === "file" && (
