@@ -182,7 +182,9 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
     if (m[2] === "restore" && method === "POST") {
       sameSite(req);
       if (!notes.restore(id)) throw new ProjectError(404, "휴지통에 없는 메모예요");
-      json(res, 200, notes.get(id));
+      const back = notes.get(id);
+      if (back) saved(res, back); // and puts them back when it returns
+      json(res, 200, back);
       return true;
     }
     if (m[2] === "nas") {
@@ -240,7 +242,11 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
       if (u.searchParams.get("forever") === "1") {
         if (!notes.purge(id)) throw new ProjectError(404, "휴지통에 없는 메모예요");
         saver?.forget(id); // copies already saved on the NAS stay there
-      } else if (!notes.remove(id)) throw new ProjectError(404, "없는 메모예요");
+      } else {
+        const cur = notes.get(id);
+        if (!cur || !notes.remove(id)) throw new ProjectError(404, "없는 메모예요");
+        saved(res, { ...cur, body: "" }); // a memo in the trash takes its open to-dos off the calendar
+      }
       json(res, 204, null);
       return true;
     }

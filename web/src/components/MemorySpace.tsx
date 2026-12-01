@@ -34,7 +34,7 @@ export default function MemorySpace({ results, ranked, selected, onSelect }: {
     controls.minAzimuthAngle = -0.5; controls.maxAzimuthAngle = 0.5;
     controls.minZoom = 0.6; controls.maxZoom = 4;
     controls.screenSpacePanning = true;
-    controls.target.set(-1, H / 3, 0);
+    controls.target.set(-2.2, H / 3, 0); // room on the left for the source names
     const css = getComputedStyle(document.documentElement);
     const color = (v: string, fb: string) => { const raw = css.getPropertyValue(v).trim(); return raw ? new THREE.Color(`hsl(${raw.split(/\s+/).map((p, i) => (i ? p : p.replace("deg", ""))).join(",")})`) : new THREE.Color(fb); };
     const ink = color("--foreground", "#ddd"), faint = color("--muted-foreground", "#888"), line = color("--border", "#333"), hl = color("--hl", "#c9a640");
@@ -55,7 +55,7 @@ export default function MemorySpace({ results, ranked, selected, onSelect }: {
     let labels: { el: HTMLElement; v: THREE.Vector3 }[] = [];
     const size = () => {
       // the whole floor fits: the time axis plus the lane names on the left
-      const w = el.clientWidth, h = el.clientHeight, a = w / Math.max(1, h), half = Math.max(W / 2 + 3.5, (D + H) * a * 0.55);
+      const w = el.clientWidth, h = el.clientHeight, a = w / Math.max(1, h), half = Math.max(W / 2 + 6, (D + H) * a * 0.55);
       cam.left = -half; cam.right = half; cam.top = half / a; cam.bottom = -half / a;
       cam.updateProjectionMatrix(); renderer.setSize(w, h);
     };
