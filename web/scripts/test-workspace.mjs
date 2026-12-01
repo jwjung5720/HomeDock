@@ -32,6 +32,8 @@ try{
   let pdf=docs.find(d=>d.kind==="pdf"&&d.original);
   if(!pdf){const node=(await fetch(url+"/api/map").then(r=>r.json())).nodes.find(n=>n.kind==="pdf");if(node)pdf=await fetch(url+"/api/items/"+node.id).then(r=>r.json());if(!pdf?.original)pdf=undefined;}
   assert(pdf,"This acceptance test requires a searchable PDF in the local library");
+  // the palette shows 8 rows and a stored file can have many text copies (NAS pieces): ask for PDFs with its first word
+  const pdfQuery=pdf.title.split(/[_ .]/)[0]+" pdf";
   browser=await chromium.connectOverCDP(process.env.CDP_URL||"http://127.0.0.1:9333");
   for(const [width,height] of [[1280,800],[1440,900],[1920,1080],[390,844]]){
     const context=await browser.newContext({viewport:{width,height},locale:"ko-KR",timezoneId:"Asia/Seoul"});
@@ -84,7 +86,7 @@ try{
       await editor.click();await p.keyboard.press("Control+Home");await p.keyboard.press("ArrowDown");await p.keyboard.press("ArrowDown");await p.keyboard.press("End");
       const caret=await editor.evaluate(el=>el.selectionStart);assert.equal(body.slice(0,caret).split("\n").length,3);
       await p.keyboard.press("Control+k");const query=p.getByRole("textbox",{name:"검색",exact:true});
-      await query.fill(pdf.title.split(/[_ .]/)[0]);
+      await query.fill(pdfQuery);
       const row=p.locator(`[data-source-id="${pdf.id}"]`);await row.waitFor().catch(async e=>{await p.screenshot({path:join(shots,"search-failed.png")});console.error("search row missing; query:",await query.inputValue(),(await p.evaluate(()=>window.__trail.slice(-25).join("\n"))),(await p.locator("body").innerText()).slice(0,1500));throw e});
       if(width===1440)await p.screenshot({path:join(shots,"search.png")});
       await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
@@ -450,7 +452,7 @@ try{
         await quick.press("Control+Home");await quick.press("End");
         const count=async()=>(await fetch(url+"/api/notes?limit=500").then(r=>r.json())).notes.length;const n0=await count();
         await p.getByRole("button",{name:/참고할 원문 찾기/}).click();const qbox=p.getByRole("textbox",{name:"검색",exact:true});
-        await qbox.fill(pdf.title.split(/[_ .]/)[0]);await p.locator(`[data-source-id="${pdf.id}"]`).click();
+        await qbox.fill(pdfQuery);await p.locator(`[data-source-id="${pdf.id}"]`).click();
         const cite=p.getByRole("button",{name:"작성 중인 메모에 인용"});await cite.waitFor();
         assert.equal(await count(),n0,"looking at a source made a memo");
         if(width===1280)await p.screenshot({path:"/tmp/desk-cite-before.png"});
@@ -521,7 +523,7 @@ try{
         await p.goto(url+"/#view=home");await quick.waitFor();assert.equal(await quick.inputValue(),"");
         // C1: desk -> Ctrl+K -> original -> back restores the palette with the same query and candidate focus
         if(width===1920){
-          const qWord=pdf.title.split(/[_ .]/)[0];
+          const qWord=pdfQuery;
           await p.keyboard.press("Control+k");
           const c1q=p.getByRole("textbox",{name:"검색",exact:true});
           await c1q.fill(qWord);
@@ -540,7 +542,7 @@ try{
           const emptyEd=p.getByRole("textbox",{name:"본문 (Markdown)"});await emptyEd.waitFor();
           await emptyEd.click();
           await p.keyboard.press("Control+k");const b3q=p.getByRole("textbox",{name:"검색",exact:true});
-          await b3q.fill(pdf.title.split(/[_ .]/)[0]);await p.locator(`[data-source-id="${pdf.id}"]`).click();
+          await b3q.fill(pdfQuery);await p.locator(`[data-source-id="${pdf.id}"]`).click();
           const b3Put=p.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/api/notes/"+emptyNote.id)&&r.ok());
           await p.getByRole("button",{name:"이 메모에 인용"}).click();await b3Put;
           await p.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===document.activeElement.value.length&&document.activeElement.value.length>0);
