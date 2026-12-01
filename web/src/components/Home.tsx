@@ -99,7 +99,6 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
     } catch (err) { setPasteError((err as Error).message); }
     finally { setPasting(false); }
   };
-  const picker = useRef<HTMLInputElement>(null);
   const submit = async () => {
     if (!draft.trim() || creating || pasting) return;
     if (await onNew(draft)) edit("");
@@ -140,15 +139,7 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
       {pasteError && <p role="alert" className="px-4 text-xs text-bad">{pasteError}</p>}
       {pasting && <p role="status" className="px-4 text-xs">캡처 저장 중…</p>}
       <div className="flex items-center justify-end gap-3 px-3 pb-3">
-        <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => {
-          const files = Array.from(e.currentTarget.files ?? []).filter((f) => f.type.startsWith("image/"));
-          e.currentTarget.value = "";
-          if (files.length) void addImages(files, input.current?.selectionEnd ?? latest.current.length);
-        }} />
-        <button type="button" disabled={creating || pasting} onClick={() => picker.current?.click()} title="사진·캡처 넣기 (붙여넣기도 돼요)"
-          className="mr-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
-          <ImageIcon className="h-4 w-4" />사진 넣기
-        </button>
+        <span className="mr-auto pl-1 text-xs text-muted-foreground">사진은 붙여넣기 · 파일은 화면에 끌어다 놓기</span>
         <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
         <button disabled={creating || pasting || !draft.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground">
           {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장

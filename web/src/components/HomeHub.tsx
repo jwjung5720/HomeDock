@@ -6,6 +6,7 @@ import { findEvidence, checkEvidence } from "../../shared/evidence.ts";
 import { api, locateApi, notesApi, projectsApi, todosApi } from "../api.ts";
 import { ago } from "../notesClient.ts";
 import { QuickNote, TodayTodos } from "./Home.tsx";
+import { addDropped, droppedFiles, hasFiles } from "../dropFiles.ts";
 import { isoDay } from "./Calendar.tsx";
 import { isEmptyNote, useNoteList, useNow } from "./Notes.tsx";
 import { KIND } from "./ui.tsx";
@@ -101,6 +102,8 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
   const dueLoad = useLoad<Todo[]>(() => todosApi.upcoming(isoDay(new Date())).then((r) => r.filter((t) => !t.done).slice(0, 4)), "refind:todos-changed");
   const readsLoad = useLoad<LogView[]>(() => projectsApi.log());
   const [tab, setTab] = useState<"writing" | "new" | "again">("writing");
+  const [drop, setDrop] = useState(false);
+  const [dropMsg, setDropMsg] = useState("");
   const lib = libLoad.data, due = dueLoad.data, reads = readsLoad.data;
   const fresh = useMemo(() => (lib ? [...lib].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6) : null), [lib]);
   // saved a while ago and not used in any memo, not opened lately: worth another look
@@ -114,20 +117,32 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
   }, [reads, now]);
   const changedCount = checks?.changed.reduce((a, c) => a + c.n, 0) ?? 0;
   const next = due?.[0];
-  // the headline says the most pressing fact, in plain words: a near deadline, else quotes to check, else where you are
-  const headline = next && daysTo(next.date, now) <= 7
-    ? (daysTo(next.date, now) <= 0 ? `오늘, ${next.title}` : `${next.title}까지 ${daysTo(next.date, now)}일 남았어요`)
-    : changedCount ? `인용한 원문 ${changedCount}곳이 바뀌었어요` : recent.length ? `쓰는 메모 ${recent.length}개${fresh?.length ? `, 새 자료 ${fresh.length}개` : ""}` : "첫 메모를 적어 보세요";
-  const lede = changedCount && !headline.startsWith("인용한")
+  const lede = changedCount
     ? <>인용한 원문 {changedCount}곳의 문장이 바뀌었어요.<button type="button" onClick={() => onOpenNote(checks!.changed[0].id)}>바뀐 곳 보기</button></>
     : again?.length ? <>한동안 안 연 자료 {again.length}개가 있어요.<button type="button" onClick={() => setTab("again")}>다시 볼 것</button></> : null;
   const counts = { writing: recent.length, new: fresh?.length ?? 0, again: again?.length ?? 0 };
 
   return (
-    <div className="rf-home-room"><div className="rf-h">
+    <div className="rf-home-room" data-drop={drop || undefined}
+      onDragEnter={(e) => { if (hasFiles(e.dataTransfer)) { e.preventDefault(); setDrop(true); } }}
+      onDragOver={(e) => { if (hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(false); }}
+      onDrop={(e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault(); setDrop(false);
+        const dt = e.dataTransfer;
+        void droppedFiles(dt).then(async (files) => {
+          setDropMsg(`${files.length}개 파일을 넣는 중…`);
+          const r = await addDropped(files);
+          setDropMsg(r.added ? `${r.added}개를 자료함에 넣었어요${r.skipped ? ` · ${r.skipped}개는 넣을 수 없는 형식이라 건너뛰었어요` : ""}${r.failed ? ` · ${r.failed}개는 실패했어요` : ""}`
+            : r.failed ? "파일을 넣지 못했어요. 잠시 뒤 다시 해 보세요." : "넣을 수 있는 파일이 없어요 (PDF·이미지·텍스트·마크다운)");
+        });
+      }}>
+      {drop && <div className="rf-drop" aria-hidden><p>놓으면 자료함에 넣어요<small>파일이나 폴더 통째로 · PDF, 이미지, 텍스트, 마크다운</small></p></div>}
+      {dropMsg && <p role="status" className="rf-drop-msg">{dropMsg}<button type="button" aria-label="닫기" onClick={() => setDropMsg("")}>×</button></p>}
+      <div className="rf-h">
       <div className="rf-h-main">
-        <p className="rf-h-date">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</p>
-        <h1 className="rf-h-title">{headline}</h1>
+        <h1 className="rf-h-title">{`${d.getMonth() + 1}월 ${d.getDate()}일`}<span>{WEEK[d.getDay()]}요일</span></h1>
         {lede && <p className="rf-h-lede">{lede}</p>}
         <div className="rf-h-capture"><QuickNote onNew={onNew} creating={creating} /></div>
         <button type="button" className="rf-h-link" onClick={onSearch}>참고할 원문 찾기</button>
