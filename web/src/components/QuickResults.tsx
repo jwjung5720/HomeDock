@@ -45,7 +45,7 @@ export default function QuickResults({query,openNote,openItem,besideNote,ai,open
     {answer&&<QuickAnswer asked={answer} onRetry={ask} onOpen={openEvidence!}/>}
     {asking&&askRow}
     {result.notes.map(n=><button type="button" data-recent key={n.id} onClick={()=>openNote(n.id)}><NotebookPen size={16}/><span><b>{n.title||"제목 없는 메모"}</b><small>{n.snippet?.text}</small></span></button>)}
-    {result.items.map(it=>{const Icon=KIND[it.kind].Icon;return <button type="button" data-recent data-source-id={it.id} key={it.id} onClick={()=>openItem(it)}><Icon size={16}/><span><b>{it.title}</b><small>{it.passage?<Segs segs={it.passage.segs}/>:it.where.label}</small></span></button>})}
+    {result.items.map(it=>{const Icon=KIND[it.kind].Icon;return <button type="button" data-recent data-source-id={it.id} key={it.id} onClick={()=>openItem(it)}><Icon size={16}/><span><b>{it.title}</b><small>{it.passage?<Segs segs={it.passage.segs}/>:it.where.label}{it.copies?.length?<em className="rf-copies"> · {it.copies[0]}에도 있음</em>:null}</small></span></button>})}
     {result.failed.length>0 && <p role="alert" className="desk-quick-fail">
       {result.failed.length===2?"자료·메모를 모두":result.failed.join("·")+"를"} 검색하지 못했어요{result.failed.length<2?". 나머지 결과는 위에 있어요":""}.
       <button type="button" disabled={retrying} onClick={()=>{setRetrying(true);setAttempt(a=>a+1)}}>{retrying?"다시 찾는 중…":"다시 시도"}</button>

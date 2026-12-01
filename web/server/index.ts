@@ -37,6 +37,7 @@ import { projectRoutes } from "./projectsapi.ts";
 import { NoteStore } from "./notes.ts";
 import { evidenceTargets } from "../shared/evidence.ts";
 import { NO_PROJECT, shelveByProject } from "../shared/mapStructure.ts";
+import { collapseCopies } from "../shared/sameFile.ts";
 import { noteRoutes } from "./notesapi.ts";
 import { TEXT_EDIT_LIMIT, textFormat } from "../shared/textResource.ts";
 
@@ -191,6 +192,15 @@ async function searchItems(q: string): Promise<{ items: any[]; more: boolean }> 
     return { items: all.slice(0, ITEMS_MAX), more: all.length > ITEMS_MAX };
   });
 }
+/** the content hash of a document (NAS file or uploaded original), so one file stored twice is listed once */
+function fileKey(id: string, hashes = store.uploadHashes()): string | null {
+  if (id.startsWith("nas:")) { const h = nas.row(id.slice(4))?.hash; return h && !h.startsWith("size:") ? h : null; }
+  return hashes.get(id) ?? null;
+}
+function oneEach<T extends { id: string; where?: { label: string }; copies?: string[] }>(items: T[]): T[] {
+  const hashes = store.uploadHashes();
+  return collapseCopies(items, (i) => fileKey(i.id, hashes), (i) => i.where?.label ?? "");
+}
 async function searchItemsKk(q: string): Promise<{ items: any[]; more: boolean }> {
   const running = jobs.running();
   const out: any[] = [];
@@ -215,7 +225,8 @@ async function searchItemsKk(q: string): Promise<{ items: any[]; more: boolean }
     cursor = data.nextCursor ?? null;
     if (!cursor || out.length > ITEMS_MAX) break;
   }
-  return { items: out.slice(0, ITEMS_MAX), more: out.length > ITEMS_MAX || (!!q && !!cursor) };
+  const one = oneEach(out);
+  return { items: one.slice(0, ITEMS_MAX), more: one.length > ITEMS_MAX || (!!q && !!cursor) };
 }
 jobs.known = { get: (h) => store.uploadOf(h), set: (h, id) => store.rememberUpload(h, id), forget: (h) => store.forgetUpload(h) };
 
@@ -271,7 +282,13 @@ async function libraryAll(fresh = false): Promise<LibraryEntry[]> {
     if (n) for (const t of evidenceTargets(n.body)) cited.set(t, (cited.get(t) ?? 0) + 1);
   }
   const opened = new Map(store.openedBetween("1970-01-01T00:00:00.000Z", new Date(Date.now() + 60_000).toISOString()).map((o) => [o.itemId, o.lastOpened]));
-  const items = found.map((i) => ({ ...i, cited: cited.get(i.id) ?? 0, lastOpened: opened.get(i.id) ?? null }));
+  const nasByHash = new Map<string, string>();
+  for (const f of nas.all()) if (f.hash && !f.hash.startsWith("size:")) nasByHash.set(f.hash, `NAS · ${f.root}${f.rel.includes("/") ? "/" + f.rel.split("/").slice(0, -1).join("/") : ""}`);
+  const hashes = store.uploadHashes();
+  const items = found.map((i) => {
+    const onNas = nasByHash.get(hashes.get(i.id) ?? "");
+    return { ...i, cited: cited.get(i.id) ?? 0, lastOpened: opened.get(i.id) ?? null, ...(onNas ? { copies: [onNas] } : {}) };
+  });
   libraryCache = { at: Date.now(), items };
   return items;
 }
@@ -903,7 +920,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   // what was opened lately (home page "최근에 연 것")
   if (p === "/api/opens" && req.method === "GET") {
     const now = Date.now();
-    return send(res, 200, store.openedBetween(new Date(now - 30 * 864e5).toISOString(), new Date(now + 60_000).toISOString()));
+    const hashes = store.uploadHashes();
+    const seen = new Set<string>();
+    const opened = store.openedBetween(new Date(now - 30 * 864e5).toISOString(), new Date(now + 60_000).toISOString())
+      .filter((o) => { const k = fileKey(o.itemId, hashes) ?? o.itemId; if (seen.has(k)) return false; seen.add(k); return true; });
+    return send(res, 200, opened);
   }
   if (p === "/api/opens" && req.method === "POST") {
     const x = await jsonBody(req);

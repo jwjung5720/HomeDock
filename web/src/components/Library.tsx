@@ -140,7 +140,7 @@ export default function Library({ query, global, onScope, kind, tag, onQuery, on
       <span className="rf-lib-main">
         <b title={r.title}>{r.title}</b>
         {passage?.segs ? <small className="rf-lib-hit"><Segs segs={passage.segs} /></small>
-          : <small>{sourceOf(r)}{r.tags.length ? ` · ${r.tags.slice(0, 3).map((t) => "#" + t.name).join(" ")}` : ""}</small>}
+          : <small>{sourceOf(r)}{r.copies?.length ? ` · ${r.copies[0]}에도 있음` : ""}{r.tags.length ? ` · ${r.tags.slice(0, 3).map((t) => "#" + t.name).join(" ")}` : ""}</small>}
       </span>
       {!grid && <span className="rf-lib-meta">{r.cited > 0 && <em title="이 자료를 인용한 메모">메모 {r.cited}</em>}<time dateTime={r.createdAt}>{fmtDate(sort === "opened" && r.lastOpened ? r.lastOpened : r.createdAt)}</time></span>}
       {r.processing && <span className="rf-lib-busy">처리 중</span>}

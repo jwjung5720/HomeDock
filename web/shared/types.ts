@@ -17,6 +17,8 @@ export interface Item {
   passage: Passage | null; // where the query matched, when searching
   processing: boolean;
   where: Where;
+  /** other places holding the same file (same content), e.g. "이 PC에서 넣음" for a NAS file also uploaded */
+  copies?: string[];
 }
 
 /** One row of the library: the item plus what ReFind knows about its use. */
