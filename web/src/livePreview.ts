@@ -145,6 +145,13 @@ function build(view: EditorView): DecorationSet {
             }
             return false;
           }
+          case "TableHeader":
+          case "TableRow":
+            out.push(lineClass(name === "TableHeader" ? "cm-md-table cm-md-table-head" : "cm-md-table").range(doc.lineAt(n.from).from));
+            return;
+          case "TableDelimiter":
+            if (n.parent?.name === "Table") out.push(lineClass("cm-md-table cm-md-table-separator").range(doc.lineAt(n.from).from));
+            return;
           case "ListItem": {
             const mark = n.getChild("ListMark");
             if (!mark) return;
@@ -267,6 +274,9 @@ export const editorTheme = EditorView.theme({
   ".cm-strong": { fontWeight: "700" },
   ".cm-em": { fontStyle: "italic" },
   ".cm-strike": { textDecoration: "line-through" },
+  ".cm-md-table": { fontFamily: "ui-monospace, monospace", background: "hsl(var(--muted) / .42)", paddingInline: ".45rem" },
+  ".cm-md-table-head": { fontWeight: "650" },
+  ".cm-md-table-separator": { color: "hsl(var(--muted-foreground))" },
   ".cm-link": { color: "hsl(var(--primary))", textDecoration: "underline", textUnderlineOffset: "3px", cursor: "pointer" },
   ".cm-evidence": { textDecorationStyle: "dotted" },
   ".cm-bullet": { display: "inline-block", width: "1.2em", color: "hsl(var(--muted-foreground))" },

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -7,6 +7,7 @@ import { api, locateApi } from "../api.ts";
 import { bodyEditor } from "../bodyEditor.ts";
 import { editorTheme, linkAt, livePreview } from "../livePreview.ts";
 import { textColors } from "../inlineMarks.ts";
+import { applyInlineMark, exitTableFocus, inlineCommand,  insertMarkdownTemplate, isColorShortcut, markdownTemplates, moveTableCell, slashQuery, wrapMarkdown, type MarkdownTemplate } from "../markdownEditing.ts";
 
 type Version = { text: string; revision: string };
 type Position = { from: number; to: number };
@@ -45,43 +46,9 @@ function getDraft(key: string): Version | null {
   } catch { return null; }
 }
 
-function wrap(view: EditorView, opening: string, closing = opening) {
-  if (view.state.readOnly) return;
-  const changes = view.state.changeByRange((selection) => {
-    const { from, to } = selection;
-    const doc = view.state.doc;
-    const oldColor = opening.startsWith("<span data-refind-color=") && closing === "</span>"
-      && doc.sliceString(to, Math.min(doc.length, to + closing.length)) === closing
-      ? doc.sliceString(Math.max(0, from - 33), from).match(/<span data-refind-color="(?:red|blue|green|violet)">$/)?.[0]
-      : null;
-    if (oldColor && oldColor !== opening) {
-      const shift = opening.length - oldColor.length;
-      return { changes: { from: from - oldColor.length, to: from, insert: opening },
-        range: EditorSelection.range(selection.anchor + shift, selection.head + shift) };
-    }
-    const left = from - opening.length;
-    const right = to + closing.length;
-    const unwrapping = left >= 0 && right <= doc.length
-      && doc.sliceString(left, from) === opening && doc.sliceString(to, right) === closing;
-    if (unwrapping) return {
-      changes: [{ from: left, to: from }, { from: to, to: right }],
-      range: selection.map(view.state.changes([{ from: left, to: from }, { from: to, to: right }])),
-    };
-    const lines = doc.sliceString(from, to).split("\n");
-    const insert = lines.map((line) => line || lines.length === 1 ? opening + line + closing : line).join("\n");
-    return {
-      changes: { from, to, insert: view.state.toText(insert) },
-      range: selection.anchor <= selection.head
-        ? EditorSelection.range(from + opening.length, from + insert.length - closing.length)
-        : EditorSelection.range(from + insert.length - closing.length, from + opening.length),
-    };
-  });
-  view.dispatch({ ...changes, userEvent: "input.format", scrollIntoView: true });
-}
-
 const blocks = [
   ["제목", "## "], ["목록", "- "], ["할 일", "- [ ] "], ["인용", "> "],
-  ["표", "| 열 1 | 열 2 |\n| --- | --- |\n|  |  |"], ["코드 블록", "```\n\n```"],
+  ...Object.keys(markdownTemplates).map((name) => [name, ""] as const),
 ] as const;
 
 export default function ResourceTextEditor({ id, source, isMarkdown, plain, target, onSaved, onLink, onSelection }: {
@@ -186,13 +153,13 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
     if (!editor || !menu || !choice || editor.state.readOnly) return;
     if (menu.type === "color") {
       const [color] = choice;
-      wrap(editor, `<span data-refind-color="${color}">`, "</span>");
+      wrapMarkdown(editor, `<span data-refind-color="${color}">`, "</span>");
     } else {
-      const [, content] = choice;
-      editor.dispatch({
-        changes: { from: menu.start!, to: editor.state.selection.main.head, insert: editor.state.toText(content) },
-        userEvent: "input.format",
-      });
+      const [name, content] = choice;
+      const head = editor.state.selection.main.head;
+      if (Object.hasOwn(markdownTemplates, name)) insertMarkdownTemplate(editor, name as MarkdownTemplate, menu.start!, head);
+      else editor.dispatch({ changes: { from: menu.start!, to: head, insert: content },
+        selection: { anchor: menu.start! + content.length }, userEvent: "input.format", scrollIntoView: true });
     }
     setMenu(null);
     editor.focus();
@@ -209,20 +176,17 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
         setMenu({ ...menu, active });
         return true;
       }
-      if (event.key === "Enter") { applyMenu(Math.min(menu.active, formats.length - 1)); return true; }
+      if (event.key === "Enter" || (event.key === "Tab" && menu.type === "block" && !event.shiftKey)) { applyMenu(Math.min(menu.active, formats.length - 1)); return true; }
     }
-    if (!isMarkdown || !(event.ctrlKey || event.metaKey)) return false;
-    if (event.altKey && event.code === "KeyC") {
+    if (!isMarkdown) return false;
+    if (event.key === "Escape" && exitTableFocus(editor)) return true;
+    if (isColorShortcut(event)) {
       setMenu({ type: "color", active: 0 });
       return true;
     }
-    if (event.altKey) return false;
-    if (event.shiftKey && event.code === "KeyH") { wrap(editor, "<mark>", "</mark>"); return true; }
-    if (event.shiftKey) return false;
-    if (event.code === "KeyB") { wrap(editor, "**"); return true; }
-    if (event.code === "KeyI") { wrap(editor, "*"); return true; }
-    if (event.code === "KeyU") { wrap(editor, "<u>", "</u>"); return true; }
-    if (event.key === "Enter") {
+    const mark = inlineCommand(event);
+    if (mark) { applyInlineMark(editor, mark); return true; }
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
       const link = linkAt(editor, editor.state.selection.main.head);
       if (link) { actions.current.onLink(link); return true; }
     }
@@ -234,7 +198,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
     const raw = pending.current.text;
     const md = isMarkdown ? [
       markdown({ base: markdownLanguage, addKeymap: false }),
-      keymap.of([{ key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }]),
+      keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }]),
     ] : [];
     const editor = new EditorView({ parent: host.current, doc: raw, extensions: [
       ...md,
@@ -244,7 +208,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
       searchMark,
       EditorView.lineWrapping,
       editorTheme,
-      placeholder("본문을 입력하세요"),
+      placeholder(isMarkdown ? "본문을 입력하세요 · / 서식" : "본문을 입력하세요"),
       EditorView.contentAttributes.of({ "aria-label": isMarkdown ? "Markdown 파일 본문" : "텍스트 파일 본문", spellcheck: "false", "aria-multiline": "true" }),
       Prec.highest(EditorView.domEventHandlers({
         keydown(event, editorView) {
@@ -284,10 +248,8 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
           }
         }
         if (isMarkdown && (update.docChanged || update.selectionSet) && !update.view.composing) {
-          const cursor = update.state.selection.main;
-          const line = update.state.doc.lineAt(cursor.head);
-          const match = cursor.empty && line.text.slice(0, cursor.head - line.from).match(/^\/([^\s/]*)$/);
-          setMenu((previous) => previous?.type === "color" ? previous : match ? { type: "block", start: line.from, query: match[1], active: 0 } : null);
+          const command = slashQuery(update.view);
+          setMenu((previous) => previous?.type === "color" && !update.docChanged ? previous : command ? { type: "block", start: command.from, query: command.query, active: 0 } : null);
         }
       }),
     ] });
@@ -333,6 +295,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
       <div className="rf-inline-edit-status" role="status">{saving ? "저장 중…" : dirty ? "저장 전" : synced ? "저장됨" : isMarkdown ? "Markdown" : "TXT"}</div>
       {isMarkdown && <button type="button" className="rf-chip-btn" title="글자색 (Ctrl+Alt+C)" onMouseDown={(event) => event.preventDefault()}
         onClick={() => { setMenu((current) => current?.type === "color" ? null : { type: "color", active: 0 }); view.current?.focus(); }}>글자색</button>}
+      {isMarkdown && <span className="rf-inline-shortcuts" title="표에서 Tab으로 다음 셀, Esc를 누른 뒤 Tab으로 표 편집에서 나가기">/ 서식 · 표에서 Tab</span>}
       <button type="button" className="rf-chip-btn" disabled={!dirty || saving} title="저장 (Ctrl+S)" onClick={() => void actions.current.save()}>저장</button>
     </div>
     {error && <div className="rf-inline-edit-error" role="alert">{error} <button type="button" onClick={() => void reload()}>최신 본문 다시 열기</button></div>}

@@ -13,6 +13,8 @@ const item = {
 };
 let text = "# 회의 기록\r\n\r\n강조할 단서\r\n";
 let revision = "kk:1", writes = 0;
+const noteId = "n" + "4".repeat(20);
+let note = { id: noteId, title: "편집 검증 메모", body: "첫 문장\n둘째 문장", createdAt: iso, updatedAt: iso, project: null, version: 1, revision: "r1", mcp: true };
 try {
   const page = await context.newPage();
   page.setDefaultTimeout(4500);
@@ -21,6 +23,13 @@ try {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === "/api/notes/" + noteId) {
+      if (request.method() === "PUT") {
+        const { title, body, project } = request.postDataJSON();
+        note = { ...note, title, body, project, version: note.version + 1, revision: "r" + (note.version + 1) };
+      }
+      return route.fulfill({ json: note });
+    }
     if (path === "/api/opens") return route.fulfill({ json: [{ itemId: id, itemTitle: title, lastOpened: iso }] });
     if (path === "/api/items/plain-fixture") return route.fulfill({ json: { ...item, id: "plain-fixture", title: "계획.txt", text: "**TXT**" } });
     if (path === "/api/text/plain-fixture") return route.fulfill({ json: { text: "**TXT**", revision: "kk:txt" } });
@@ -114,8 +123,69 @@ try {
     assert.ok((await reader.boundingBox()).width > width * .75);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const typeAtEnd = async (target, command) => {
+    await target.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(command);
+    await page.getByRole("option", { name: new RegExp(command.slice(1)) }).first().waitFor();
+    await page.keyboard.press("Enter");
+  };
+  const value = (target) => target.evaluate((node) => node.view.state.doc.toString());
+  const table = async (target) => {
+    await typeAtEnd(target, "/표");
+    await page.keyboard.insertText("첫칸");
+    await page.keyboard.press("Tab");
+    await page.keyboard.insertText("둘째칸");
+    assert.match(await value(target), /\| 첫칸 \| 둘째칸 \|/);
+    await page.keyboard.press("Tab");
+    await page.keyboard.insertText("다음줄");
+    assert.match(await value(target), /\| 첫칸 \| 둘째칸 \|\n\| 다음줄 /);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.insertText("다시");
+    assert.match(await value(target), /\| 첫칸 \| 다시둘째칸 \|/);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    assert.equal(await target.evaluate((node) => document.activeElement === node), false);
+    assert.equal((await value(target)).match(/다음줄/g).length, 1);
+  };
+  await table(editor);
+  await typeAtEnd(editor, "/링크");
+  await page.keyboard.insertText("https://example.com");
+  assert.match(await value(editor), /\[링크 제목\]\(https:\/\/example\.com\)/);
+  await typeAtEnd(editor, "/코드");
+  await page.keyboard.insertText("const 답 = 1");
+  assert.ok((await value(editor)).includes("```\nconst 답 = 1\n```"));
+  await page.keyboard.press("Control+s");
+  await reader.getByText("저장됨", { exact: true }).waitFor();
+  assert.match(text, /\| 첫칸 \| 다시둘째칸 \|\r\n\| 다음줄/);
+  await page.goto(base + "/#view=notes&note=" + noteId);
+  const memo = page.getByRole("textbox", { name: "본문 (Markdown)" });
+  await memo.waitFor();
+  await memo.evaluate((node) => node.setSelectionRange(0, node.value.length));
+  await memo.focus();
+  await page.keyboard.press("Control+u");
+  assert.match(await value(memo), /<u>첫 문장<\/u>\n<u>둘째 문장<\/u>/);
+  await page.keyboard.press("Control+u");
+  assert.equal(await value(memo), "첫 문장\n둘째 문장");
+  await memo.evaluate((node) => node.setSelectionRange(0, "첫 문장".length));
+  await memo.focus();
+  await page.keyboard.press("Control+Alt+c");
+  await page.getByRole("listbox", { name: "글자색 선택" }).waitFor();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.match(await value(memo), /<span data-refind-color="blue">첫 문장<\/span>/);
+  await page.keyboard.press("Control+Shift+h");
+  assert.match(await value(memo), /<mark>첫 문장<\/mark>/);
+  await table(memo);
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => document.querySelector("[data-save='saved'],[data-save='idle']") !== null);
+  assert.match(note.body, /첫칸.*다시둘째칸/);
   assert.deepEqual(errors, []);
-  console.log("home and library → full-width editable Markdown, formatting and CRLF save through two entry points");
+  console.log("home and library → full-width editable Markdown, shared inline formats, slash templates, table navigation, Korean IME and CRLF save");
 } finally {
   await context.close();
   await browser.close();

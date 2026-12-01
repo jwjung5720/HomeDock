@@ -5,6 +5,8 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
+import { textColors, type TextColor } from "../inlineMarks.ts";
+import { applyInlineMark, exitTableFocus, inlineCommand, inlineMarks,  insertMarkdownTemplate, isColorShortcut, markdownTemplates, moveTableCell, slashQuery, wrapMarkdown, type MarkdownTemplate } from "../markdownEditing.ts";
 import { diffChange, editorTheme, linkAt, livePreview } from "../livePreview.ts";
 import { citeMargin, redrawCiteMargin } from "../citeMargin.ts";
 import { claimsOf, plainLine, sentenceAt, type SupportCandidate } from "../../shared/support.ts";
@@ -22,7 +24,7 @@ import { noteTitle, type NoteSummary } from "../../shared/notes.ts";
 const Markdown = lazy(() => import("./NoteMarkdown.tsx"));
 
 const formats = [
-  ["제목", "## "], ["목록", "- "], ["할 일", "- [ ] "], ["인용", "> "], ["코드", "```"],
+  ["제목", "## "], ["목록", "- "], ["할 일", "- [ ] "], ["인용", "> "],
 ] as const;
 /** a line's Markdown mark: indent, then heading, quote, task, bullet or number */
 const LINE_MARK = /^(\s*)(#{1,6} |> ?|[-*+] \[[ xX]\] |\[[ xX]\] |[-*+] |\d+[.)] )/;
@@ -43,7 +45,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     const c = view.coordsAtPos(pos);
     setAt(c ? { x: Math.max(8, Math.min(c.left, innerWidth - 348)), y: Math.min(c.bottom + 6, innerHeight - 380) } : null);
   };
-  const [menu, setMenu] = useState<"format" | "notes" | null>(null);
+  const [menu, setMenu] = useState<"format" | "notes" | "color" | null>(null);
   const [query, setQuery] = useState("");
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [error, setError] = useState("");
@@ -58,8 +60,17 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     { label: "자료 인용", hint: "자료를 찾아 원문 구절 넣기", run: () => { dropSlash(); onSearch(); } },
     { label: "메모 연결", hint: "다른 메모로 가는 링크", run: () => { dropSlash(); openNotes(); } },
     { label: "이미지", hint: "사진·캡처 넣기", run: () => { dropSlash(); filePicker.current?.click(); } },
-    ...formats.map(([label, prefix]) => ({ label, hint: prefix === "```" ? "코드 블록" : prefix.trim(), run: () => format(prefix) })),
+    ...formats.map(([label, prefix]) => ({ label, hint: prefix.trim(), run: () => format(prefix) })),
+    ...(Object.keys(markdownTemplates) as MarkdownTemplate[]).map((label) => ({
+      label, hint: label === "표" ? "Tab으로 셀 이동" : label === "링크" ? "주소 붙여넣기" : "코드 입력",
+      run: () => {
+        const view = input.current?.view;
+        const command = view && slashQuery(view);
+        if (view && command) insertMarkdownTemplate(view, label, command.from, view.state.selection.main.head);
+      },
+    })),
   ];
+  const colors = Object.entries(textColors) as [TextColor, string][];
   const shownFormats = slash === null ? actions : actions.filter(({ label }) => label.includes(slash));
   const noteTrigger = useRef<number | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
@@ -90,7 +101,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           })),
           history(),
           // Enter continues a list (an empty item ends it, without the blank line a "loose" list would get)
-          keymap.of([{ key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...historyKeymap]),
+          keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...historyKeymap]),
           markdown({ base: markdownLanguage, addKeymap: false }),
           EditorView.lineWrapping,
           placeholder("내용을 적으세요. / 서식 · @ 메모 연결 · [] 할 일"),
@@ -224,37 +235,37 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   function format(prefix: string) {
     const el = input.current;
     if (!el) return;
-    const start = body.slice(0, el.selectionStart).lastIndexOf("\n") + 1;
+    const source = el.value;
+    const start = source.slice(0, el.selectionStart).lastIndexOf("\n") + 1;
     const end = el.selectionEnd;
-    const selected = body.slice(start, end);
+    const selected = source.slice(start, end);
     const text = /^\/[^\s/]*$/.test(selected) ? "" : selected;
-    if (prefix === "```") {
-      const fence = "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), m => m[0].length + 1)));
-      const trailing = end < body.length && body[end] !== "\n" ? "\n" : "";
-      replace(fence + "\n" + text + "\n" + fence + trailing, start, end, start + fence.length + 1 + text.length);
-    } else {
-      // a line that already has a mark gets this one instead (a task stays one task, not "- [ ] - [ ]");
-      // choosing the mark it already has takes it off, like a toggle
-      const lines = text.split("\n");
-      const marks = lines.map(line => line.match(LINE_MARK));
-      const off = marks.some(Boolean) && marks.every((m, i) => m ? sameMark(m[2], prefix) : !lines[i].trim());
-      replace(lines.map((line, i) => {
-        const m = marks[i];
-        if (!m) return off ? line : prefix + line;
-        return m[1] + (off ? "" : prefix) + line.slice(m[0].length);
-      }).join("\n"), start, end);
-    }
+    // A line that already has a mark gets this one instead of nested list markers.
+    const lines = text.split("\n");
+    const marks = lines.map(line => line.match(LINE_MARK));
+    const off = marks.some(Boolean) && marks.every((m, i) => m ? sameMark(m[2], prefix) : !lines[i].trim());
+    replace(lines.map((line, i) => {
+      const m = marks[i];
+      if (!m) return off ? line : prefix + line;
+      return m[1] + (off ? "" : prefix) + line.slice(m[0].length);
+    }).join("\n"), start, end);
   }
-  /** bold or italic around the selection (or an empty pair to type into); the same again takes it off */
-  function wrap(mark: string) {
-    const el = input.current;
-    if (!el) return;
-    const { selectionStart: a, selectionEnd: b } = el;
-    const v = el.value;
-    const inner = v.slice(a, b);
-    if (v.slice(a - mark.length, a) === mark && v.slice(b, b + mark.length) === mark && (mark === "**" || v.slice(a - 2, a) !== "**")) {
-      el.view.dispatch({ changes: [{ from: a - mark.length, to: a }, { from: b, to: b + mark.length }], selection: { anchor: a - mark.length, head: b - mark.length }, userEvent: "input.format" });
-    } else el.view.dispatch({ changes: { from: a, to: b, insert: mark + inner + mark }, selection: { anchor: a + mark.length, head: b + mark.length }, userEvent: "input.format" });
+  function inline(mark: keyof typeof inlineMarks) {
+    const view = input.current?.view;
+    if (view) applyInlineMark(view, mark);
+  }
+  function chooseColor(color: TextColor) {
+    const view = input.current?.view;
+    if (view) {
+      wrapMarkdown(view, `<span data-refind-color="${color}">`, "</span>");
+      view.focus();
+    }
+    setMenu(null);
+  }
+  function openColors(view: EditorView) {
+    setPick(0);
+    place(view, view.state.selection.main.head);
+    setMenu("color");
   }
   function linkNote(n: NoteSummary) {
     setMenu(null);
@@ -420,13 +431,35 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       if (/(?:^|\s)@$/.test(before)) {
         noteTrigger.current = before.length - 1; setQuery(""); setNotes([]); setPick(0); setMenu("notes"); place(view, caret);
       } else {
-        const m = before.match(/(?:^|\n)\/([^\s/]*)$/);
-        setSlash(m ? m[1] : null); setPick(0); setMenu(m ? "format" : null); if (m && menu !== "format") place(view, caret - m[1].length - 1);
+        const command = slashQuery(view);
+        setSlash(command?.query ?? null); setPick(0); setMenu(command ? "format" : null);
+        if (command && menu !== "format") place(view, command.from);
       }
     },
     onKey(e) {
-      if (e.isComposing) return false;
-      if (e.key === "Escape") { setMenu(null); if (find) { findAbort.current?.abort(); setFind(null); } }
+      if (e.isComposing || e.keyCode === 229) return false;
+      if (e.key === "Escape" && (menu || find)) {
+        e.preventDefault(); e.stopPropagation();
+        setMenu(null);
+        if (find) { findAbort.current?.abort(); setFind(null); }
+        return true;
+      }
+      const view = input.current?.view;
+      if (e.key === "Escape" && view && exitTableFocus(view)) {
+        e.preventDefault(); e.stopPropagation(); return true;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyS") {
+        e.preventDefault(); void sync.flush(); return true;
+      }
+      if (isColorShortcut(e) && view) { e.preventDefault(); openColors(view); return true; }
+      if (menu === "color") {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          setPick((i) => (i + (e.key === "ArrowUp" ? -1 : 1) + colors.length) % colors.length);
+          return true;
+        }
+        if (e.key === "Enter") { e.preventDefault(); chooseColor(colors[pick][0]); return true; }
+      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === "KeyE") { e.preventDefault(); findSupport(); return true; }
       if (menu === "format" && slash !== null && shownFormats.length) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -447,7 +480,8 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         }
       }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "Digit2") { e.preventDefault(); format("## "); return true; }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "i")) { e.preventDefault(); wrap(e.key === "b" ? "**" : "*"); return true; }
+      const mark = inlineCommand(e);
+      if (mark) { e.preventDefault(); inline(mark); return true; }
       return false;
     },
     onPaste(e) {
@@ -470,8 +504,10 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   const fmt = (run: () => void) => ({ onMouseDown: (e: React.MouseEvent) => e.preventDefault(), onClick: () => { run(); setBubble(null); } });
   return <div className="mt-5">
     {bubble && !preview && menu === null && <div role="toolbar" aria-label="고른 글자 서식" className="rf-bubble" style={{ left: bubble.x, top: bubble.y }}>
-      <button {...fmt(() => wrap("**"))} title="굵게 (Ctrl B)"><b>B</b></button>
-      <button {...fmt(() => wrap("*"))} title="기울임 (Ctrl I)"><i>I</i></button>
+      <button {...fmt(() => inline("bold"))} title="굵게 (Ctrl B)"><b>B</b></button>
+      <button {...fmt(() => inline("italic"))} title="기울임 (Ctrl I)"><i>I</i></button>
+      <button {...fmt(() => inline("underline"))} title="밑줄 (Ctrl U)" aria-label="밑줄"><u>U</u></button>
+      <button {...fmt(() => { const view = input.current?.view; if (view) openColors(view); })} title="글자색 (Ctrl Alt C)">색</button>
       <span aria-hidden />
       <button {...fmt(() => format("## "))}>제목</button>
       <button {...fmt(() => format("- "))}>목록</button>
@@ -493,6 +529,12 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         <button key={label} role="option" aria-selected={i === pick} data-on={i === pick || undefined} onMouseDown={e => e.preventDefault()} onClick={() => { setMenu(null); run(); }}>
           <b>{label}</b><small>{hint}</small></button>)}
       {shownFormats.length ? <p className="rf-slash-f">↑↓ 고르기 · Enter 넣기 · Esc 닫기</p> : <p className="rf-slash-f">맞는 항목이 없어요</p>}
+    </div>}
+    {menu === "color" && !preview && <div role="listbox" aria-label="글자색 선택" className={"rf-slash" + (pop ? " floating" : "")} style={pop}>
+      {colors.map(([color, label], index) => <button key={color} type="button" role="option" aria-selected={index === pick}
+        data-on={index === pick || undefined} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseColor(color)}>
+        <b className={`rf-md-color-${color}`}>{label}</b></button>)}
+      <p className="rf-slash-f">↑↓ 고르기 · Enter 적용 · Esc 닫기</p>
     </div>}
     {menu === "notes" && <div className={"rf-slash" + (pop ? " floating" : "")} style={pop}>
       <input autoFocus aria-label="연결할 메모 검색" placeholder="메모 제목이나 내용 검색" className="rf-slash-in" value={query} onChange={e => { setQuery(e.target.value); setPick(0); }} onKeyDown={e => {
