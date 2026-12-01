@@ -121,6 +121,16 @@ try {
   await details.getByRole("heading", { name: "자료를 골라 보세요" }).waitFor();
   const currentDoc = map.getByRole("button", { name: "같은 달 두 번째 자료 선택" });
   await currentDoc.waitFor();
+  const beforePan = await currentDoc.boundingBox();
+  await page.mouse.move(beforePan.x + beforePan.width / 2, beforePan.y + beforePan.height / 2);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(beforePan.x + beforePan.width / 2 + 52, beforePan.y + beforePan.height / 2 + 32, { steps: 5 });
+  await page.mouse.up({ button: "middle" });
+  const panned = await currentDoc.boundingBox();
+  assert(panned.x - beforePan.x > 25 && panned.y - beforePan.y > 15, "middle drag did not pan horizontally and vertically");
+  assert.equal(await periods.getByRole("button", { name: /2026년 12월/ }).getAttribute("aria-pressed"), "true");
+  await map.getByRole("button", { name: "시점 초기화" }).click();
+  console.log("PASS: middle drag pans both axes without changing the period");
   const original = await currentDoc.boundingBox();
   await currentDoc.click();
   await details.getByRole("heading", { name: "같은 달 두 번째 자료" }).waitFor();

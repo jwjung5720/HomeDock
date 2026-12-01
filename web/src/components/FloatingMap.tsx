@@ -176,7 +176,7 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
             <button type="button" aria-label="최근 시기로" title="최근 시기로" disabled={active === 0} onClick={() => move(active - 1)}><ArrowUp size={16} /></button>
             <button type="button" aria-label="이전 시기로" title="이전 시기로" disabled={active + 1 === layers.length} onClick={() => move(active + 1)}><ArrowDown size={16} /></button>
           </div>
-          <div className="rf-graph-guide">드래그로 회전 · 휠로 앞뒤 이동</div>
+          <div className="rf-graph-guide">드래그로 회전 · 휠로 앞뒤 이동 · 휠을 눌러 드래그하면 상하좌우 이동</div>
         </div>
         {!selected ? <aside className="rf-graph-inspector rf-graph-inspector-idle" aria-label="중심 자료 미리보기">
           <h2>자료를 골라 보세요</h2>

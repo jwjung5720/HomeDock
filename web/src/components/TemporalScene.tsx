@@ -64,8 +64,13 @@ export default function TemporalScene({ layers, active, page, selected, matching
     let frame = 0, w = 1, h = 1, layer = 0, chosen: string | null = null;
     let renderedLayer = -1, layerCount = 0, downX = 0, downY = 0;
     let wheelGoal: number | null = null, wheelCommit: number | null = null;
+    let timelineZ = 0;
+    let pan: { id: number; x: number; y: number } | null = null;
     const worldTarget = new THREE.Vector3();
     const eye = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const upVector = new THREE.Vector3();
+    const panOffset = new THREE.Vector3();
     let visible = new Set<string>();
 
     const clear = () => {
@@ -91,7 +96,7 @@ export default function TemporalScene({ layers, active, page, selected, matching
     };
     const draw = () => {
       for (const book of books.values()) {
-        const distance = -book.userData.layer * GAP - controls.target.z;
+        const distance = -book.userData.layer * GAP - timelineZ;
         const opacity = THREE.MathUtils.clamp(1 - (distance - .65) / (GAP * .42), 0, 1);
         (book.material as THREE.MeshStandardMaterial).opacity = opacity;
         book.visible = opacity > .01;
@@ -127,19 +132,23 @@ export default function TemporalScene({ layers, active, page, selected, matching
       layer = index;
       chosen = id;
       const point = id ? books.get(id)?.position : null;
-      worldTarget.set(point?.x ?? 0, point?.y ?? .25, -index * GAP);
+      const destinationZ = -index * GAP;
+      worldTarget.set(point?.x ?? 0, point?.y ?? .25, destinationZ);
       eye.copy(worldTarget).add(new THREE.Vector3(point ? .55 : 0, point ? .95 : .75, 13.2 * Math.max(1, .96 / camera.aspect)));
       cancel();
       if (reduce.matches || document.hidden) {
+        timelineZ = destinationZ;
         camera.position.copy(eye); controls.target.copy(worldTarget); controls.update(); draw(); return;
       }
       const from = camera.position.clone(), lookFrom = controls.target.clone();
+      const initialZ = timelineZ;
       const start = performance.now();
       const animate = (now: number) => {
         const p = Math.min(1, (now - start) / 480);
         const e = 1 - (1 - p) ** 3;
         camera.position.lerpVectors(from, eye, e);
         controls.target.lerpVectors(lookFrom, worldTarget, e);
+        timelineZ = THREE.MathUtils.lerp(initialZ, destinationZ, e);
         controls.update();
         draw();
         frame = p < 1 && !document.hidden ? requestAnimationFrame(animate) : 0;
@@ -228,24 +237,26 @@ export default function TemporalScene({ layers, active, page, selected, matching
     const wheel = (event: WheelEvent) => {
       if (!event.deltaY || event.ctrlKey || !layerCount) return;
       event.preventDefault();
+      if (pan) return;
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? h : 1;
       const delta = THREE.MathUtils.clamp(event.deltaY * unit, -220, 220) * .017;
       const continuing = wheelGoal !== null;
       if (!continuing) cancel();
-      wheelGoal = THREE.MathUtils.clamp((wheelGoal ?? controls.target.z) - delta, -(layerCount - 1) * GAP - 3.5, 3.5);
+      wheelGoal = THREE.MathUtils.clamp((wheelGoal ?? timelineZ) - delta, -(layerCount - 1) * GAP - 3.5, 3.5);
       if (continuing) return;
       let last = performance.now();
       const travel = (now: number) => {
         frame = 0;
         if (wheelGoal === null) return;
-        const gap = wheelGoal - controls.target.z;
+        const gap = wheelGoal - timelineZ;
         const done = reduce.matches || Math.abs(gap) < .035;
         const step = done ? gap : gap * (1 - Math.exp(-Math.min(50, now - last) / 105));
         last = now;
         controls.target.z += step;
         camera.position.z += step;
+        timelineZ += step;
         controls.update();
-        const index = THREE.MathUtils.clamp(Math.round(-controls.target.z / GAP), 0, layerCount - 1);
+        const index = THREE.MathUtils.clamp(Math.round(-timelineZ / GAP), 0, layerCount - 1);
         if (index !== layer) {
           layer = index;
           wheelCommit = index;
@@ -256,6 +267,35 @@ export default function TemporalScene({ layers, active, page, selected, matching
       };
       frame = requestAnimationFrame(travel);
     };
+    const beginPan = (event: PointerEvent) => {
+      if (event.button !== 1 || pan) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      pan = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      el.setPointerCapture(event.pointerId);
+      el.dataset.panning = "";
+    };
+    const movePan = (event: PointerEvent) => {
+      if (pan?.id !== event.pointerId) return;
+      const units = 2 * camera.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / h;
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      upVector.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      panOffset.copy(right).multiplyScalar((pan.x - event.clientX) * units)
+        .addScaledVector(upVector, (event.clientY - pan.y) * units);
+      pan.x = event.clientX;
+      pan.y = event.clientY;
+      controls.target.add(panOffset);
+      camera.position.add(panOffset);
+      controls.update();
+    };
+    const endPan = (event: PointerEvent) => {
+      if (pan?.id !== event.pointerId) return;
+      pan = null;
+      delete el.dataset.panning;
+      if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+    };
+    const stopMiddleAutoscroll = (event: MouseEvent) => { if (event.button === 1) event.preventDefault(); };
     const down = (event: PointerEvent) => { downX = event.clientX; downY = event.clientY; };
     const up = (event: PointerEvent) => {
       if (event.button !== 0 || Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
@@ -266,13 +306,21 @@ export default function TemporalScene({ layers, active, page, selected, matching
       if (hit) callbacks.current.onPick(hit.object.userData.id);
     };
     const lost = () => { cancel(); setUnavailable(true); };
+    const pointerEvents = new AbortController();
+    const { signal } = pointerEvents;
+    el.addEventListener("pointerdown", beginPan, { capture: true, signal });
+    el.addEventListener("pointermove", movePan, { signal });
+    el.addEventListener("pointerup", endPan, { signal });
+    el.addEventListener("pointercancel", endPan, { signal });
+    el.addEventListener("lostpointercapture", endPan, { signal });
+    el.addEventListener("auxclick", stopMiddleAutoscroll, { signal });
     el.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("webglcontextlost", lost);
     api.current = { load, focus };
     resize();
-    return () => { cancel(); ro.disconnect(); el.removeEventListener("wheel", wheel); controls.dispose(); clear(); renderer.dispose(); canvas.remove(); api.current = null; };
+    return () => { cancel(); pointerEvents.abort(); ro.disconnect(); el.removeEventListener("wheel", wheel); controls.dispose(); clear(); renderer.dispose(); canvas.remove(); api.current = null; };
   }, []);
   useEffect(() => { api.current?.load(layers, active, page, selected, matching, ties, dark); }, [layers, active, page, selected, matching, ties, dark]);
   useEffect(() => { if (reset) api.current?.focus(active, selected); }, [reset]); // Reset is an explicit command, independent of selection.

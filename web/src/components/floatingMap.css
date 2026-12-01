@@ -30,6 +30,7 @@
 .rf-graph-viewport,.rf-graph-labels{position:absolute;inset:0}
 .rf-graph-viewport canvas{position:absolute;inset:0;display:block;cursor:grab;touch-action:none}
 .rf-graph-viewport canvas:active{cursor:grabbing}
+.rf-graph-viewport[data-panning] :is(canvas,.rf-graph-label){cursor:grabbing}
 .rf-graph-labels{pointer-events:none;isolation:isolate}
 /* 100% opaque native DOM title pills for razor-sharp 1x Korean text */
 .rf-graph-label{position:absolute;top:0;left:0;visibility:hidden;pointer-events:auto;text-align:center;max-width:min(176px,42%);width:max-content;border:1px solid hsl(var(--border));border-radius:6px;background:hsl(var(--card));color:hsl(var(--foreground));padding:4px 8px;box-shadow:0 4px 12px rgba(0,0,0,.16);line-height:1.25}
