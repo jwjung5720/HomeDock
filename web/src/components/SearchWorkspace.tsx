@@ -6,7 +6,7 @@ import { KIND_COLOR, kindName, mapConnections, strength, why } from "./mapShared
 import { alsoTied } from "../../shared/mapLinks.ts";
 import { quoteForPlace } from "../../shared/match.ts";
 import { ResultRow } from "./ResultCard.tsx";
-import { KIND, Segs, Source, STATE_LABEL, placeLabel, useDark } from "./ui.tsx";
+import { KIND, LoadFailed, Segs, Source, STATE_LABEL, placeLabel, useDark } from "./ui.tsx";
 import { useMap } from "./useMap.ts";
 
 const MapView = lazy(() => import("./MapView.tsx"));
@@ -19,6 +19,7 @@ type Props = {
   more?: boolean;
   shown: Item[]; // after the kind filter
   err: string;
+  onRetry?: () => void;
   counts: Record<string, number>;
   kind: Kind | null;
   setKind: (k: Kind | null) => void;
@@ -111,11 +112,11 @@ export default function SearchWorkspace(p: Props) {
   const results = (
     <>
       {p.head}
-      {p.err && <p role="alert" className="mt-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{p.err}</p>}
+      {p.err && <LoadFailed className="mt-4" what="검색 결과를" err={p.err} onRetry={p.onRetry} />}
       {!items && !p.err && <div className="grid place-items-center py-16 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>}
       {items && !p.err && !shown.length && (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          “{p.q}”와 맞는 원본이 없어요.<br />다른 단어로 찾거나{p.kind ? " 종류 필터를 풀어 보세요" : " 띄어쓰기를 바꿔 보세요"}.
+          “{p.q}”에 맞는 자료가 없어요.<br />다른 단어로 찾거나{p.kind ? " 종류 필터를 풀어 보세요" : " 띄어쓰기를 바꿔 보세요"}.
         </p>
       )}
       {!!shown.length && (

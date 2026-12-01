@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayItem, MarkChange, OpenedItem, Suggestion, Todo } from "../../shared/types.ts";
 import { ChangedMarks } from "./Marks.tsx";
 import QuickLook from "./QuickLook.tsx";
+import { LoadFailed } from "./ui.tsx";
 import { dayActivityApi, daysApi, locateApi, todosApi, type DayActivity } from "../api.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -70,7 +71,7 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
   };
 
   const cells: React.ReactNode[] = [];
-  for (let i = 0; i < first.getDay(); i++) cells.push(<div key={"b" + i} className="hidden bg-page sm:block" />);
+  for (let i = 0; i < first.getDay(); i++) cells.push(<div key={"b" + i} className="bg-page" />);
   for (let n = 1; n <= days; n++) {
     const d = isoDay(new Date(ym.y, ym.m, n));
     const list = byDay[d] || [];
@@ -115,8 +116,8 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 [container-type:inline-size] sm:px-12 sm:pt-12">
-      <p className="mb-1 text-sm text-muted-foreground">자료</p>
-      {err && <p className="mb-4 rounded-lg border border-bad/40 bg-bad/5 p-3 text-sm text-bad">{err}</p>}
+      <p className="mb-1 text-sm text-muted-foreground">일정</p>
+      {err && <LoadFailed className="mb-4" what="일정을" err={err} onRetry={reload} />}
       {/* two columns only when this pane is wide enough (an original docked beside it leaves less than the window) */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 [@container(min-width:840px)]:grid-cols-[minmax(0,1fr)_360px]">
         <section className="min-w-0">
@@ -128,7 +129,7 @@ export default function Calendar({ day, setDay, onOpen, onOpenNote, selected }: 
               <button onClick={() => moveMonth(-1)} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent" aria-label="이전 달">
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <button onClick={() => setDay(today)} className="h-8 rounded-md px-2.5 text-sm hover:bg-accent">
+              <button onClick={() => { setDay(today); setYm({ y: +today.slice(0, 4), m: +today.slice(5, 7) - 1 }); }} className="h-8 rounded-md px-2.5 text-sm hover:bg-accent">
                 오늘
               </button>
               <button onClick={() => moveMonth(1)} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent" aria-label="다음 달">
@@ -185,7 +186,7 @@ function DayActivityCard({ day, onOpen, onOpenNote }: { day: string; onOpen: (id
   const FOLD = 12;
   const time = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
   return (
-    <section aria-label="이날 한 일" className="rounded-lg border border-border bg-card px-3 py-3">
+    <section aria-label="이날 한 일" className="rounded-xl border border-border bg-card px-3 py-3">
       {a.notes.length > 0 && <>
         <h3 className="flex items-center gap-1.5 px-2 text-sm font-semibold"><NotebookPen className="h-3.5 w-3.5" />이날 쓴 메모 <span className="font-normal text-muted-foreground">{a.notes.length}</span></h3>
         <ul className="mt-1">
@@ -248,7 +249,7 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
   const act = (p: Promise<unknown>) => p.then(onChange, (e) => setErr(e.message));
 
   return (
-    <section className="rounded-lg border border-border bg-card">
+    <section className="rounded-xl border border-border bg-card">
       <div className="flex items-baseline gap-2 px-5 pt-5">
         <h2 className="text-lg font-semibold tracking-tight">{day === today ? "오늘" : md(day)}</h2>
         <span className="text-sm text-muted-foreground">
@@ -300,7 +301,7 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
             {openTodo === t.id && <Before todo={t} onOpen={onOpen} />}
           </div>
         ))}
-        {!todos.length && <p className="px-2 py-4 text-sm text-muted-foreground">이날은 할 일이 없어요</p>}
+        {!todos.length && <p className="px-2 py-4 text-sm text-muted-foreground">이날은 할 일이 없어요.</p>}
         <form
           className="mx-2 mt-1 flex items-center gap-2"
           onSubmit={(e) => {
@@ -405,12 +406,12 @@ function Suggestions({ sugs, onChange, onOpen, setDay }: { sugs: Suggestion[]; o
     }, (e) => setErr(e.message));
   const shown = all ? sugs : sugs.slice(0, 3);
   return (
-    <section className="rounded-lg border border-border p-4">
+    <section className="rounded-xl border border-border bg-card px-5 py-4">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
         <Sparkles className="h-4 w-4" />
         자료에서 찾은 할 일 <span className="font-normal text-muted-foreground">{sugs.length}</span>
       </h2>
-      <p className="mt-0.5 text-xs text-muted-foreground">넣은 자료 속 날짜와 ‘마감·발표·제출’ 같은 말로 찾았어요. 추가해야 캘린더에 들어가요.</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">넣은 자료 속 날짜와 ‘마감·발표·제출’ 같은 말로 찾았어요. 추가해야 일정에 들어가요.</p>
       <div className="mt-2 divide-y divide-border">
         {shown.map((s) => (
           <div key={s.id} className="py-2.5">

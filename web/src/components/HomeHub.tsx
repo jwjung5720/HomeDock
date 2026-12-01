@@ -93,7 +93,7 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
   const readsEmpty = !!today && today.docs.length === 0;
   const openedEmpty = opened?.length === 0;
   return (
-    <div className="rf-home">
+    <div className="rf-home-room"><div className="rf-home">
       <div className="rf-home-main">
         <p className="rf-home-date">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</p>
         <h1>이어서 해 볼까요?</h1>
@@ -185,6 +185,6 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
           </p>
         )}
       </aside>
-    </div>
+    </div></div>
   );
 }

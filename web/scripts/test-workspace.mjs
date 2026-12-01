@@ -165,7 +165,7 @@ try{
         await p.getByRole("button",{name:label,exact:true}).click();
       };
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
-      if(width<768)await command("캘린더 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
+      if(width<768)await command("일정 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
       await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
       // the map: from the sidebar's 지도 (a phone opens it from the command palette)
       const places=()=>side().getByRole("navigation",{name:"작업 공간"});

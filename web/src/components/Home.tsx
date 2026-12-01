@@ -40,7 +40,7 @@ export default function Home({ onNew, onOpenNote, onOpenItem, onCalendar, onNote
   return (
     <div className="mx-auto max-w-[1040px] px-5 pb-20 pt-7 sm:px-10 sm:pt-12">
       <header className="flex items-baseline justify-between gap-3">
-        <h1 className="text-[1.75rem] font-bold tracking-tight sm:text-4xl"><label htmlFor="home-note">빠른 메모</label></h1>
+        <h1 className="text-[1.75rem] font-bold tracking-tight sm:text-4xl">최근 활동과 할 일</h1>
         <time dateTime={today} className="text-sm text-muted-foreground">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</time>
       </header>
       <QuickNote onNew={onNew} creating={creating} />
@@ -103,7 +103,7 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
     if (await onNew(draft)) edit("");
   };
   return (
-    <form className="mt-4 border-y border-border bg-page px-1 py-1 focus-within:border-primary focus-within:bg-card sm:px-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="mt-4 rounded-xl border border-border bg-page px-1 py-1 focus-within:border-primary/60 focus-within:bg-card sm:px-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <textarea
         id="home-note"
         ref={input}
@@ -144,11 +144,11 @@ export function QuickNote({ onNew, creating }: { onNew: (body?: string) => Promi
           if (files.length) void addImages(files, input.current?.selectionEnd ?? latest.current.length);
         }} />
         <button type="button" disabled={creating || pasting} onClick={() => picker.current?.click()} title="사진·캡처 넣기 (붙여넣기도 돼요)"
-          className="mr-auto inline-flex min-h-10 items-center gap-1.5 rounded px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
+          className="mr-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50">
           <ImageIcon className="h-4 w-4" />사진 넣기
         </button>
         <kbd className="hidden text-xs text-muted-foreground sm:inline">Ctrl ↵</kbd>
-        <button disabled={creating || pasting || !draft.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground">
+        <button disabled={creating || pasting || !draft.trim()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:bg-muted disabled:text-muted-foreground">
           {creating && <Loader2 className="h-4 w-4 animate-spin" />}메모로 저장
         </button>
       </div>
@@ -179,7 +179,7 @@ export function TodayTodos({ today, onCalendar }: { today: string; onCalendar: (
   };
   const sorted = [...(todos ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? "99").localeCompare(b.time ?? "99"));
   return (
-    <Section id="home-todos" title="오늘 할 일" action={<button onClick={onCalendar} className={linkBtn}>캘린더</button>}>
+    <Section id="home-todos" title="오늘 할 일" action={<button onClick={onCalendar} className={linkBtn}>일정</button>}>
       {err && <p role="alert" className="mt-3 text-sm text-bad">할 일을 불러오지 못했어요 ({err})</p>}
       {!todos && !err && <p role="status" className="mt-3 text-sm text-muted-foreground">불러오는 중…</p>}
       <ul className="mt-1">

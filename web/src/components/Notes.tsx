@@ -250,7 +250,7 @@ export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId
           {bulkErr && <p className="text-bad">{bulkErr}</p>}
         </div>
       )}
-      {err && <button onClick={reload} className="px-2 text-xs text-bad">메모 다시 불러오기</button>}
+      {err && <p role="alert" className="px-2 py-1 text-xs text-bad">메모를 불러오지 못했어요. <button onClick={reload} className="font-semibold underline underline-offset-2">다시 불러오기</button></p>}
       {list?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{q ? "맞는 메모가 없어요" : "아직 메모가 없어요"}</p>}
       {q && <ul>{list?.map(row)}</ul>}
       {groups?.map((g, i) => (
@@ -434,7 +434,7 @@ export default function Notes({
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">모든 메모</h1>
           <span className="text-sm text-muted-foreground">{list ? `${list.length}개` : ""}</span>
-          <button onClick={onNew} disabled={creating} className="ml-auto inline-flex h-8 items-center gap-1.5 rounded bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">
+          <button onClick={onNew} disabled={creating} className="rf-new !my-0 !mr-0 !ml-auto !h-9 px-4">
             {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}새 메모
           </button>
         </div>
@@ -446,7 +446,7 @@ export default function Notes({
               onChange={(e) => setInput(e.target.value)}
               placeholder="제목·본문에서 찾기"
               aria-label="메모 찾기"
-              className="h-9 w-full rounded border border-border bg-background pl-9 pr-9 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20"
+              className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-9 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/20"
             />
             {input && (
               <button type="button" onClick={() => setInput("")} aria-label="찾기 지우기" className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent">
@@ -455,7 +455,7 @@ export default function Notes({
             )}
           </label>
           {projects.length > 0 && (
-            <select value={project ?? ""} onChange={(e) => setProject(e.target.value || null)} aria-label="프로젝트로 거르기" className="h-9 rounded border border-border bg-background px-2 text-sm text-muted-foreground">
+            <select value={project ?? ""} onChange={(e) => setProject(e.target.value || null)} aria-label="프로젝트로 거르기" className="h-9 rounded-lg border border-border bg-background px-2 text-sm text-muted-foreground">
               <option value="">모든 프로젝트</option>
               {projects.map((p) => (
                 <option key={p.name} value={p.name}>
@@ -473,7 +473,7 @@ export default function Notes({
         )}
         {!list && !err && <p role="status" className="mt-6 text-sm text-muted-foreground">불러오는 중…</p>}
         {list && !list.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">{q ? `“${q}”가 들어간 메모가 없어요.` : "아직 메모가 없어요. ‘새 메모’로 시작해 보세요."}</p>
+          <p className="py-12 text-center text-sm text-muted-foreground">{q ? `“${q}”에 맞는 메모가 없어요.` : "아직 메모가 없어요. ‘새 메모’로 시작해 보세요."}</p>
         )}
         {q && list && <div className="mt-4">{rows(list)}</div>}
         {groups?.map((g) => (
