@@ -18,7 +18,7 @@ function Cited({ note, source }: { note: string; source: string }) {
   return n ? <b className="desk-cited" title={`지금 메모에서 ${n}번 인용`} aria-label={`인용 ${n}`}>{n}</b> : null;
 }
 
-export const viewNames = { activity: "최근 활동", home: "홈", notes: "메모", folders: "NAS", projects: "프로젝트 문서", calendar: "일정", map: "기억 탐색", all: "자료함" };
+export const viewNames = { activity: "최근 활동", home: "홈", notes: "메모", folders: "NAS", projects: "프로젝트 문서", calendar: "일정", map: "3D 지도", all: "자료함" };
 export type WorkspaceView = keyof typeof viewNames;
 export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string; instance?: string;
   /** opened with one click and not touched yet: the next one-click open takes its place (VS Code preview tab) */

@@ -221,49 +221,37 @@ try{
         return raw.tabs?.length>0&&raw.tabs.every(t=>t.key.startsWith("note:")||t.key.startsWith("source:"));
       });
       await onlyResources();
-      // 기억 탐색: from the sidebar (a phone opens it from the command palette)
+      // The full map has no workspace tab. It opens from the sidebar or palette.
       const places=()=>side().getByRole("navigation",{name:"작업 공간"});
-      if(width<768)await command("기억 탐색");else await places().getByRole("button",{name:"기억 탐색",exact:true}).click();
-      await p.getByRole("region",{name:"기억 탐색"}).waitFor();
-      if(width>=768)assert.equal(await places().getByRole("button",{name:"기억 탐색",exact:true}).getAttribute("aria-current"),"page","sidebar 기억 탐색 not marked current");
+      if(width<768)await command("3D 지도");else await places().getByRole("button",{name:"3D 지도",exact:true}).click();
+      await p.getByRole("region",{name:"3D 자료 지도"}).waitFor();
+      if(width>=768)assert.equal(await places().getByRole("button",{name:"3D 지도",exact:true}).getAttribute("aria-current"),"page","sidebar map not marked current");
       if(width===1280||width===390){
         const ex=await context.newPage();
         try{
-          // mocked results: one PDF with a real passage, one memo; the PDF is tied to a similar document
-          const now=new Date().toISOString();
-          const it=(id,title,kind,passage)=>({id,title,kind,original:"",where:{type:"stored",label:"자료함"},tags:[],createdAt:now,passage});
-          await ex.route("**/api/items?*",r=>r.fulfill({json:[it(pdf.id,pdf.title,"pdf",{segs:[{t:"앞 ",hit:false},{t:"브랜드 신뢰",hit:true},{t:" 뒤",hit:false}],page:3})]}));
-          await ex.route("**/api/notes?*",r=>r.fulfill({json:{notes:[{id:"nmem1",title:"팀플 메모",project:null,createdAt:now,updatedAt:now,version:1,revision:"r",lineCount:2,snippet:{line:2,text:"브랜드 신뢰 사례 정리"},mcp:false}]}}));
-          await ex.route("**/api/related/*",r=>r.fulfill({json:[{node:{id:"rel-1",title:"비슷한 안내서",kind:"text",group:"",where:{type:"stored",label:"자료함"},date:now,preview:"비슷한 내용"},type:"similar",score:.8}]}));
-          await ex.route("**/api/notes/citing*",r=>r.fulfill({json:{notes:[]}}));
-          await ex.addInitScript(()=>{localStorage.removeItem("refind-mem-q");localStorage.removeItem("refind-mem-space")});
-          await ex.goto(url+"/#view=map");
-          await ex.getByRole("textbox",{name:"기억나는 내용으로 찾기"}).fill("브랜드 신뢰");
-          const rows=ex.getByRole("list",{name:"찾은 자료"}).getByRole("button");
-          await rows.filter({hasText:pdf.title}).locator("mark").first().waitFor(); // the search results, not the starting list
-          await rows.filter({hasText:"팀플 메모"}).locator("mark").first().waitFor();
-          await rows.filter({hasText:pdf.title}).first().click();
-          const panel=ex.getByRole("complementary",{name:"고른 자료"});
-          await panel.getByText("3쪽에서 찾음").waitFor();
-          assert.equal(await panel.locator("mark").first().textContent(),"브랜드 신뢰","the real passage is not shown with the searched words");
-          await panel.getByRole("button",{name:"주변 자료 보기"}).click();
-          await panel.getByText("본문 내용이 비슷함").first().waitFor();
-          await panel.getByRole("button",{name:/비슷한 안내서/}).click();
-          await panel.getByRole("button",{name:"뒤로"}).click();
-          await panel.getByText("3쪽에서 찾음").waitFor();
-          await ex.getByRole("region",{name:"기억 탐색"}).getByRole("button",{name:"메모",exact:true}).click(); // kind filter
-          assert.equal(await rows.filter({hasText:pdf.title}).count(),0,"the kind filter left a PDF");
-          await ex.getByRole("button",{name:"조건 지우기"}).first().click();
-          await ex.getByRole("button",{name:"공간",exact:true}).click();
-          await ex.locator(".rf-ms canvas").waitFor();
-          await ex.getByText("↑ 검색어와 더 잘 맞음").waitFor();
-          if(width===1280)await ex.screenshot({path:join(shots,"memory-space.png")});
-          console.log(`기억 탐색 ${width}: search, real passage with page, ties with reasons, back, filter, space view OK`);
+          await ex.emulateMedia({reducedMotion:"reduce"});
+          const node=(id,title,kind,date)=>({id,title,kind,date,group:"",where:{type:"stored",label:"자료함"}});
+          await ex.route("**/api/map",r=>r.fulfill({json:{basis:"project",groups:[],nodes:[
+            node(pdf.id,pdf.title,"pdf","2026-11-30"),node("rel-1","비슷한 안내서","text","2026-11-29"),
+          ],links:[{a:pdf.id,b:"rel-1",type:"similar",score:.8}]}}));
+          await ex.goto(url+"/#view=map&focus="+encodeURIComponent(pdf.id));
+          const graph=ex.getByRole("region",{name:"3D 자료 지도"});
+          const branch=graph.getByRole("button",{name:"비슷한 안내서 중심으로 보기"});
+          await branch.waitFor();
+          const [a,b]=await Promise.all([branch.boundingBox(),graph.locator(".rf-float-core").boundingBox()]);
+          assert(a&&b&&a.x>=0&&a.x+a.width<=width,"floating card is outside the viewport");
+          assert(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height,"floating card overlaps the center");
+          if(width===1280)await ex.screenshot({path:join(shots,"floating-map.png")});
+          await branch.click();
+          await graph.locator(".rf-float-core").getByText("비슷한 안내서",{exact:true}).waitFor();
+          await graph.getByRole("button",{name:"이전 자료"}).click();
+          await branch.waitFor();
+          console.log(`3D 지도 ${width}: related card fits, recenter and back OK`);
         }finally{await ex.close()}
       }
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
       await onlyResources();
-      assert.equal(await workTabs.getByRole("tab",{name:/^(홈|지도|기억 탐색|일정|자료함|NAS)$/}).count(),0);
+      assert.equal(await workTabs.getByRole("tab",{name:/^(홈|지도|3D 지도|일정|자료함|NAS)$/}).count(),0);
       if(width>=1000){
         // the library is one screen; its kind chips filter it
         await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"자료함"}).click();
@@ -484,18 +472,16 @@ try{
           assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("day"),originalDay);
           calendarNote="calendar → full original → same date OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
-        // 기억 탐색: find by title → choose → open the original → back finds the same one chosen
-        await command("기억 탐색");
-        const dock=p.getByRole("complementary",{name:"고른 자료"});
-        await p.getByRole("textbox",{name:"기억나는 내용으로 찾기"}).fill(pdf.title);
-        await p.getByRole("status").filter({hasText:/^\d+개/}).waitFor();
-        const row=p.getByRole("list",{name:"찾은 자료"}).getByRole("button").filter({hasText:pdf.title}).first();
-        await row.click();await dock.getByRole("heading",{name:pdf.title}).waitFor();
-        assert.equal(await row.getAttribute("aria-current"),"true");
-        await dock.getByRole("button",{name:/원문 열기/}).click();
-        await p.locator(".rf-pdf, iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor();
+        // Find a starting point by title, open its source and return to the same center.
+        await command("3D 지도");
+        const graph=p.getByRole("region",{name:"3D 자료 지도"});
+        const mapSearch=graph.getByRole("textbox",{name:"지도에서 시작할 자료 찾기"});
+        await mapSearch.fill(pdf.title);
+        await graph.getByRole("list",{name:"지도 검색 결과"}).getByRole("button").filter({hasText:pdf.title}).first().click();
+        await graph.locator(".rf-float-core").getByText(pdf.title,{exact:true}).waitFor();
+        await graph.getByRole("button",{name:"원문 열기",exact:true}).click();
         await p.getByRole("button",{name:"돌아가기",exact:true}).click();
-        await dock.getByRole("heading",{name:pdf.title}).waitFor();
+        await graph.locator(".rf-float-core").getByText(pdf.title,{exact:true}).waitFor();
       }
       if(width===1920){
         // A1: single-line link, multiline link/image/strong, and long memo open directly and via tab switch without errors or PUTs
@@ -535,9 +521,9 @@ try{
         // from a memo's citations straight to the map, with the memo chosen and its sources around it
         await p.goto(url+"/#view=notes&note="+id);assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0); // no panel: the citations sit under the memo
         await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"주변 자료 탐색"}).click();
-        const chosen=p.getByRole("complementary",{name:"고른 자료"});await chosen.getByRole("heading",{level:2}).waitFor();
-        assert((await chosen.textContent()).includes(title.slice(0,10)),"기억 탐색 did not open on the memo");
-        await chosen.getByText("이 메모가 인용함").first().waitFor();
+        const chosen=p.getByRole("region",{name:"3D 자료 지도"});
+        await chosen.locator(".rf-float-core").getByText(title,{exact:true}).waitFor();
+        await chosen.getByText("인용으로 연결",{exact:true}).first().waitFor();
       }
       if(width===1280||width===1920){
         // the desk: write, look up the original beside it, quote into the text being written (made a memo only now)

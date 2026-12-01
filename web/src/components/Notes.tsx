@@ -1023,7 +1023,7 @@ function EvidencePanel({ items, onOpen, onRelink, onFind, onMap }: { items: Retu
         <Link2 className="h-4 w-4 text-muted-foreground" />
         근거 <span className="font-normal text-muted-foreground">{items.length}</span>
         {broken > 0 && <span className="ml-auto rounded bg-hl/30 px-1.5 py-0.5 text-xs font-medium">확인 필요 {broken}</span>}
-        {onMap && <button type="button" onClick={onMap} title="이 메모에서 시작해 인용한 원문과 이어진 자료를 기억 탐색에서 보기" className={`${broken > 0 ? "" : "ml-auto"} rounded px-1.5 py-0.5 text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground`}>주변 자료 탐색</button>}
+        {onMap && <button type="button" onClick={onMap} title="이 메모에서 시작해 인용한 원문과 이어진 자료를 3D 지도에서 보기" className={`${broken > 0 ? "" : "ml-auto"} rounded px-1.5 py-0.5 text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground`}>주변 자료 탐색</button>}
       </h2>
       {!items.length && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">

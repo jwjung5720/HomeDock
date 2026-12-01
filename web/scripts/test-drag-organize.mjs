@@ -96,6 +96,30 @@ try {
   assert.equal(response.status(), 200);
   assert.equal(await response.text(), await readFile(exported, "utf8"));
   console.log("PASS: save current memo to NAS and open the exported Markdown from the NAS browser");
+
+  const anchor = "note:" + note.id;
+  const source = "nas:map-source";
+  await page.route("**/api/map", (route) => route.fulfill({ json: {
+    basis: "project", groups: [], nodes: [
+      { id: anchor, title: note.title, kind: "note", date: "2026-12-02", group: "메모", where: { label: "메모" } },
+      { id: source, title: "지도 테스트 PDF", kind: "pdf", date: "2026-12-01", group: "NAS", where: { label: "NAS" } },
+      { id: "other", title: "연결 없는 자료", kind: "link", date: "2026-11-30", group: "자료함", where: { label: "자료함" } },
+    ], links: [{ a: anchor, b: source, type: "evidence", score: 1 }],
+  } }));
+  await page.goto(url + "/#view=map&focus=" + encodeURIComponent(anchor));
+  const map = page.getByRole("region", { name: "3D 자료 지도" });
+  const branch = map.getByRole("button", { name: "지도 테스트 PDF 중심으로 보기" });
+  await branch.waitFor();
+  assert.equal(await map.getByRole("button", { name: "연결 없는 자료 중심으로 보기" }).count(), 0);
+  await branch.click();
+  await map.getByRole("button", { name: note.title + " 중심으로 보기" }).waitFor();
+  await map.locator(".rf-float-stage").click({ button: "right", position: { x: 12, y: 12 } });
+  await branch.waitFor();
+  const searchMap = map.getByRole("textbox", { name: "지도에서 시작할 자료 찾기" });
+  await searchMap.fill("연결 없는");
+  await searchMap.press("Enter");
+  await map.getByText("연결된 자료 없음", { exact: true }).waitFor();
+  console.log("PASS: 3D map expands real links, changes center, goes back and picks a filtered starting point");
 } finally {
   await browser?.close();
   if (server && server.exitCode === null) { const exited = once(server, "exit"); server.kill(); await exited; }

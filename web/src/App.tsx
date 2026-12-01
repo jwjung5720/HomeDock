@@ -33,7 +33,7 @@ import Library from "./components/Library.tsx";
 import { EvidenceBoards, WorkContext, WorkflowDialog, WorkspaceSessions, type BoardDraft } from "./components/WorkflowPanels.tsx";
 import type { WorkspaceState } from "../shared/workflow.ts";
 
-const MemoryExplorer = lazy(() => import("./components/MemoryExplorer.tsx"));
+const FloatingMap = lazy(() => import("./components/FloatingMap.tsx"));
 const views = ["home", "all", "folders", "notes", "calendar", "map"] as const;
 type View = (typeof views)[number];
 
@@ -1040,7 +1040,7 @@ export default function App() {
     else await openRef(ref,view==="notes"?"note":"link");
   };
   const mapWorkflowSource = (id:string) => {
-    closeWorkflow();setMapFocus(id);navigate("map"); // 기억 탐색 starts from this item and its ties
+    closeWorkflow();setMapFocus(id);navigate("map");
   };
   const paletteCommands: { label: string; words: string[]; Icon: typeof Home; run: () => void }[] = [
     { label: "새 메모", words: ["새 메모", "메모 만들기", "new note"], Icon: NotebookPen, run: () => void newNote() },
@@ -1054,7 +1054,7 @@ export default function App() {
     { label: "자료함", words: ["자료함", "라이브러리", "library"], Icon: Inbox, run: () => showLibrary({}) },
     { label: "NAS", words: ["nas", "나스", "폴더", "파일"], Icon: HardDrive, run: () => navigate("folders") },
     { label: "일정", words: ["일정", "캘린더", "달력", "calendar", "할 일"], Icon: CalendarDays, run: () => navigate("calendar") },
-    { label: "기억 탐색", words: ["기억 탐색", "기억", "탐색", "지도", "map", "3d"], Icon: Orbit, run: () => { setMapFocus(null); navigate("map"); } },
+    { label: "3D 지도", words: ["기억 탐색", "자료 지도", "지도", "map", "3d"], Icon: Orbit, run: () => { setMapFocus(null); navigate("map"); } },
   ];
   return (
     <div className="desk-shell rf-shell flex h-full">
@@ -1085,8 +1085,8 @@ export default function App() {
           ) : view === "calendar" ? (
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
-            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">기억 탐색을 여는 중…</p>}>
-              <MemoryExplorer focus={mapFocus} onOpenItem={(id, hint) => openItem(id, { hint })} onOpenNote={openNote} />
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">3D 지도를 여는 중…</p>}>
+              <FloatingMap focus={mapFocus} onSelect={setMapFocus} onOpenItem={openItem} onOpenNote={openNote} />
             </Suspense>
           ) : view === "home" ? (
             <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>
