@@ -324,7 +324,7 @@ function Inspector({ id, item, node, map, links, nodes, evidence, onOpen, onPick
     <div className="p-4 sm:p-5">
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {node && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: palette[node.kind] }} />}
-        <span>{kindLabel}{node ? ` · ${node.group}` : ""}</span>
+        <span>{kindLabel}{node ? ` · ${node.where.label}` : ""}</span>
         <button onClick={onClose} aria-label="선택 해제" title="선택 해제" className="ml-auto hidden h-7 w-7 place-items-center rounded hover:bg-accent lg:grid"><X className="h-4 w-4" /></button>
       </p>
       <h2 className="mt-1.5 break-words text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{title}</h2>

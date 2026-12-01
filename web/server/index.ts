@@ -28,6 +28,7 @@ import { DocIndex } from "./projects.ts";
 import { projectRoutes } from "./projectsapi.ts";
 import { NoteStore } from "./notes.ts";
 import { evidenceTargets } from "../shared/evidence.ts";
+import { NO_PROJECT, shelveByProject } from "../shared/mapStructure.ts";
 import { noteRoutes } from "./notesapi.ts";
 
 const root = process.cwd(); // run from the web folder (npm scripts do)
@@ -283,23 +284,26 @@ async function mapData(): Promise<MapData> {
   if (!degraded) mapCache = { at: Date.now(), data: built };
   return built;
 }
-/** The map plus memos that cite something on it (memos change often, so this part is never cached). */
+/**
+ * The map plus every memo (memos change often, so this part is never cached), shelved by project: a memo on its
+ * project's shelf, a document on the shelf of the memos quoting it, the rest on "메모에 아직 안 쓴 자료".
+ */
 function withNotes(m: MapData): MapData {
   const ids = new Set(m.nodes.map((n) => n.id));
   const nodes = [...m.nodes];
   const links = [...m.links];
+  const project = new Map<string, string>();
   for (const s of noteStore.list({ limit: 500 })) {
-    if (!s.title.trim() && !s.snippet) continue;
     const n = noteStore.get(s.id);
-    if (!n) continue;
-    const hit = [...evidenceTargets(n.body)].filter((t) => ids.has(t));
-    if (!hit.length) continue;
+    if (!n || (!s.title.trim() && !n.body.trim())) continue;
     const id = "note:" + s.id;
-    nodes.push({ id, title: s.title.trim() || s.snippet?.text.trim() || "제목 없는 메모", kind: "note", group: "메모", where: { type: "stored", label: "메모", detail: "ReFind 메모", state: "ok" }, date: s.updatedAt });
-    for (const t of hit) links.push({ a: id, b: t, type: "evidence", score: 1 });
+    const preview = mapPreview(n.body.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n").replace(/[*_`>]|\[\[[^\]]*\]\]/g, ""));
+    project.set(id, s.project?.trim() || NO_PROJECT);
+    nodes.push({ id, title: s.title.trim() || n.body.trim().split("\n")[0].replace(/^#+\s*/, "").slice(0, 80) || "제목 없는 메모", kind: "note", group: "메모", where: { type: "stored", label: "메모", detail: "ReFind 메모", state: "ok" }, date: s.updatedAt, ...(preview ? { preview } : {}) });
+    for (const t of evidenceTargets(n.body)) if (ids.has(t)) links.push({ a: id, b: t, type: "evidence", score: 1 });
   }
-  const memos = nodes.length - m.nodes.length;
-  return { ...m, groups: memos ? [...m.groups, { id: "메모", count: memos }] : m.groups, nodes, links };
+  const shelved = shelveByProject(nodes, links, (id) => project.get(id) ?? NO_PROJECT);
+  return { basis: "project", groups: shelved.groups, nodes: shelved.nodes, links };
 }
 async function fullText(id: string): Promise<string | null> {
   if (id.startsWith("nas:")) return nas.row(id.slice(4))?.text ?? null;

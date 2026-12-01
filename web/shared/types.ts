@@ -158,7 +158,7 @@ export interface MapNode {
   id: string; // same document id as the list ("nas:…" or Karakeep id), or "note:…" for a memo
   title: string;
   kind: Kind | "note";
-  group: string; // cluster label
+  group: string; // shelf: where it lives in the base map; the memo project using it in /api/map
   where: Where;
   date: string;
   /** tag names (for filtering linked items with the same tag filter as direct search results) */
@@ -173,7 +173,7 @@ export interface MapLink {
   score: number;
 }
 export interface MapData {
-  basis: "location"; // clusters = where it lives; "ai" once AI categories exist
+  basis: "location" | "project"; // shelves by where it lives (the cached base map), or by the project of the memos using it (what /api/map sends)
   groups: { id: string; count: number }[];
   nodes: MapNode[];
   links: MapLink[];

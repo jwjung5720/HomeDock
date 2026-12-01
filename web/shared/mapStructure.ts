@@ -35,12 +35,12 @@ export function sortNodes(nodes: readonly MapNode[], sort: MapSort, connections:
 const fold = (v: string) => v.normalize("NFC").toLocaleLowerCase();
 /** Words typed into the map's search box, folded the way they are matched. */
 export const searchTerms = (query: string) => fold(query.trim()).split(/\s+/).filter(Boolean);
-/** Documents whose title, place, summary or tags contain every word. */
+/** Documents whose title, shelf, place, summary or tags contain every word. */
 export function localMatches(nodes: readonly MapNode[], query: string): string[] {
   const terms = searchTerms(query);
   if (!terms.length) return [];
   return nodes.filter((n) => {
-    const text = fold([n.title, n.group, n.where.detail, n.preview ?? "", ...(n.tags ?? [])].join(" "));
+    const text = fold([n.title, n.group, n.where.label, n.where.detail, n.preview ?? "", ...(n.tags ?? [])].join(" "));
     return terms.every((t) => text.includes(t));
   }).map((n) => n.id);
 }
@@ -85,3 +85,108 @@ export function wallSlots(count: number, grid: Grid): Slot[] {
   }
   return out;
 }
+
+/** the shelf for documents no memo quotes yet, and for memos without a project */
+export const UNUSED_SHELF = "메모에 아직 안 쓴 자료";
+export const NO_PROJECT = "프로젝트 없음";
+
+/**
+ * Shelves by project instead of by where a file lives: a memo sits on its project's shelf, a document on the
+ * shelf of the memos that quote it (the project quoting it most; ties go to the first one met), and a document
+ * nothing quotes yet on its own shelf, last. Projects come by size, "프로젝트 없음" after them.
+ */
+export function shelveByProject(nodes: readonly MapNode[], links: readonly MapLink[], projectOf: (noteId: string) => string): { nodes: MapNode[]; groups: MapData["groups"] } {
+  const votes = new Map<string, Map<string, number>>();
+  for (const l of links) {
+    if (l.type !== "evidence") continue;
+    const [note, doc] = l.a.startsWith("note:") ? [l.a, l.b] : [l.b, l.a];
+    const p = projectOf(note);
+    const v = votes.get(doc) ?? new Map<string, number>();
+    v.set(p, (v.get(p) ?? 0) + 1);
+    votes.set(doc, v);
+  }
+  const out = nodes.map((n) => {
+    if (n.kind === "note") return { ...n, group: projectOf(n.id) };
+    const v = votes.get(n.id);
+    if (!v) return { ...n, group: UNUSED_SHELF };
+    let best = "", most = 0;
+    for (const [p, c] of v) if (c > most) { best = p; most = c; }
+    return { ...n, group: best };
+  });
+  return { nodes: out, groups: countShelves(out) };
+}
+
+/** shelf sizes in shelf order: projects by size (then name), then "프로젝트 없음", then the unused documents */
+export function countShelves(nodes: readonly MapNode[]): MapData["groups"] {
+  const count = new Map<string, number>();
+  for (const n of nodes) count.set(n.group, (count.get(n.group) ?? 0) + 1);
+  const rank = (id: string) => (id === UNUSED_SHELF ? 2 : id === NO_PROJECT ? 1 : 0);
+  return [...count].map(([id, c]) => ({ id, count: c }))
+    .sort((a, b) => rank(a.id) - rank(b.id) || b.count - a.count || a.id.localeCompare(b.id, "ko"));
+}
+
+export type Stacked = {
+  data: MapData;
+  /** for each card that stands for several stored copies: the other copies (newest first) */
+  copies: Map<string, MapNode[]>;
+  /** every document id → the id of the card it is shown as */
+  cardOf: Map<string, string>;
+};
+
+/**
+ * One card per file, however many times it was stored: copies are documents tied as "same" (the same bytes), or
+ * with the same name and practically the same text (a PDF and its extracted text, a NAS file and its upload).
+ * The card a stack shows is the copy a memo quotes, else the original format over extracted text, else the newest.
+ * Ties between copies disappear; ties of any copy are carried by the card, the strongest kept once per pair.
+ */
+export function stackCopies(data: MapData, near = 0.98): Stacked {
+  const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const parent = new Map<string, string>();
+  const root = (id: string): string => {
+    let r = id;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(id, r);
+    return r;
+  };
+  for (const l of data.links) {
+    const a = byId.get(l.a), b = byId.get(l.b);
+    if (!a || !b || a.kind === "note" || b.kind === "note") continue;
+    const copy = l.type === "same" || (l.type === "similar" && l.score >= near && sameTitle(a.title, b.title));
+    if (copy) parent.set(root(l.a), root(l.b));
+  }
+  const quoted = new Set(data.links.filter((l) => l.type === "evidence").flatMap((l) => [l.a, l.b]));
+  const better = (x: MapNode, y: MapNode) =>
+    (quoted.has(y.id) ? 1 : 0) - (quoted.has(x.id) ? 1 : 0) ||
+    (y.kind !== "text" ? 1 : 0) - (x.kind !== "text" ? 1 : 0) ||
+    y.date.localeCompare(x.date) || x.id.localeCompare(y.id);
+  const stacks = new Map<string, MapNode[]>();
+  for (const n of data.nodes) {
+    const r = root(n.id);
+    stacks.set(r, [...(stacks.get(r) ?? []), n]);
+  }
+  const cardOf = new Map<string, string>();
+  const copies = new Map<string, MapNode[]>();
+  const nodes: MapNode[] = [];
+  for (const members of stacks.values()) {
+    const [card, ...rest] = [...members].sort(better);
+    nodes.push(card);
+    for (const m of members) cardOf.set(m.id, card.id);
+    if (rest.length) copies.set(card.id, rest.sort((x, y) => y.date.localeCompare(x.date) || x.id.localeCompare(y.id)));
+  }
+  const kept = new Map<string, MapLink>();
+  for (const l of data.links) {
+    const a = cardOf.get(l.a), b = cardOf.get(l.b);
+    if (!a || !b || a === b) continue;
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    const had = kept.get(key);
+    const next = { ...l, a, b };
+    if (!had || rankTie(next) > rankTie(had)) kept.set(key, next);
+  }
+  const order = new Map(data.nodes.map((n, i) => [n.id, i]));
+  nodes.sort((x, y) => order.get(x.id)! - order.get(y.id)!);
+  const groups = data.groups.map((g) => ({ id: g.id, count: nodes.filter((n) => n.group === g.id).length })).filter((g) => g.count > 0);
+  return { data: { ...data, nodes, links: [...kept.values()], groups }, copies, cardOf };
+}
+const sameTitle = (a: string, b: string) => a.normalize("NFC").trim().toLocaleLowerCase() === b.normalize("NFC").trim().toLocaleLowerCase();
+/** memo evidence first, then the same file, then similarity by score */
+const rankTie = (l: MapLink) => (l.type === "evidence" ? 3 : l.type === "same" ? 2 : 0) + (l.type === "similar" ? l.score : 0);

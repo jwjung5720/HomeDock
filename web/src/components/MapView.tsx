@@ -4,7 +4,7 @@ import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useDark } from "./ui.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why, type NodeKind } from "./mapShared.ts";
-import { localMatches, pageStart, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort } from "../../shared/mapStructure.ts";
+import { localMatches, pageStart, stackCopies, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort } from "../../shared/mapStructure.ts";
 import { createCardScene, type CardRect, type CardScene, type SceneTheme } from "./mapScene.ts";
 
 /** a title as people read it: two documents with the same one are told apart on the map */
@@ -82,11 +82,15 @@ function marked(text: string, terms: string[]): ReactNode {
  * `embedded`: inside the search workspace — the wall shows the search results (`marked`), the workspace keeps
  * its own search and selection panel. `onSelect` reports every change of the chosen card.
  */
-export default function MapView({ data, selected: focus, onOpen, onCompare, embedded = false, onSelect, marked: results }: {
+export default function MapView({ data: raw, selected: asked, onOpen, onCompare, embedded = false, onSelect, marked: found }: {
   data: MapData; selected: string | null; onOpen: (id: string) => void; onCompare: (a: string, b: string) => void;
   embedded?: boolean; onSelect?: (id: string | null) => void; marked?: string[];
 }) {
   const dark = useDark();
+  // one card per file: copies stored several times stand behind one card (the app may still name any copy)
+  const { data, copies, cardOf } = useMemo(() => stackCopies(raw), [raw]);
+  const focus = asked ? cardOf.get(asked) ?? asked : null;
+  const results = useMemo(() => found && [...new Set(found.map((id) => cardOf.get(id) ?? id))], [found, cardOf]);
   const tone = dark ? "dark" : "light";
   const saved = useMemo(() => (embedded ? {} : readSaved()), [embedded]);
   const [query, setQuery] = useState(saved.query ?? "");
@@ -127,8 +131,8 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
   const terms = useMemo(() => searchTerms(q), [q]);
   const matches = useMemo(() => {
     if (!q) return null;
-    return new Set([...localMatches(data.nodes, q), ...(remote?.query === q ? remote.ids : [])]);
-  }, [data, q, remote]);
+    return new Set([...localMatches(raw.nodes, q).map((id) => cardOf.get(id) ?? id), ...(remote?.query === q ? remote.ids : [])]);
+  }, [raw, cardOf, q, remote]);
   const list = useMemo(() => {
     if (embedded) {
       const ids = results?.length ? results : data.nodes.map((n) => n.id);
@@ -249,7 +253,7 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
     if (q.length < 2) return;
     let live = true;
     const timer = setTimeout(() => {
-      api.items(q).then((items) => { if (live) setRemote({ query: q, ids: items.map((i) => i.id).filter((id) => byId.has(id)) }); }, () => {});
+      api.items(q).then((items) => { if (live) setRemote({ query: q, ids: items.map((i) => cardOf.get(i.id) ?? i.id).filter((id) => byId.has(id)) }); }, () => {});
     }, 300);
     return () => { live = false; clearTimeout(timer); };
   }, [q, byId]);
@@ -433,7 +437,7 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
   );
   const whereOf = (n: MapNode) => {
     const cue = twins.get(n.id);
-    return cue ? `${n.where.label} · ${cue}` : n.where.label;
+    return cue && cue !== n.where.label ? `${n.where.label} · ${cue}` : n.where.label;
   };
   const docCard = (n: MapNode) => {
     const chosen = n.id === sel;
@@ -442,7 +446,7 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
     return (
       <button key={n.id} type="button" ref={(el) => { if (el) cardEls.current.set(n.id, el); else cardEls.current.delete(n.id); }}
         className="rf-mcard" data-map-card={n.id} style={{ "--kind": kindColor(n.kind) } as React.CSSProperties} aria-pressed={chosen} data-quiet={quiet ? "" : undefined} data-hit={matches?.has(n.id) ? "" : undefined}
-        aria-label={`${n.title} · ${kindName(n.kind)} · ${whereOf(n)}${count ? ` · 연결 ${count}개` : ""}`}
+        aria-label={`${n.title} · ${kindName(n.kind)} · ${whereOf(n)}${count ? ` · 연결 ${count}개` : ""}${copies.has(n.id) ? ` · 사본 ${copies.get(n.id)!.length}개` : ""}`}
         onClick={() => (chosen ? (embedded ? open(n.id) : setLook(true)) : select(n.id))}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); open(n.id); } }}
         onFocus={() => scene.current?.setHover(n.id)}
@@ -454,7 +458,7 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
         }}
         onPointerLeave={() => scene.current?.setHover(null)}
       >
-        <span className="rf-mcard-meta" aria-hidden>{ficon(n)}{count ? <span className="rf-ties">연결 {count}</span> : null}<span className="rf-date">{day(n.date)}</span></span>
+        <span className="rf-mcard-meta" aria-hidden>{ficon(n)}{count ? <span className="rf-ties">연결 {count}</span> : null}{copies.has(n.id) ? <span className="rf-ties rf-copies">사본 {copies.get(n.id)!.length}</span> : null}<span className="rf-date">{day(n.date)}</span></span>
         <span className="rf-mcard-title">{marked(n.title, terms)}</span>
         {n.preview ? <span className="rf-mcard-sum" aria-hidden={!chosen}>{marked(n.preview, terms)}</span> : null}
         <span className="rf-mcard-foot" aria-hidden><i style={{ background: shelfColor.get(n.group) }} />{whereOf(n)}</span>
@@ -601,6 +605,20 @@ export default function MapView({ data, selected: focus, onOpen, onCompare, embe
             <p className="rf-ql-meta">{active.where.detail || active.where.label}{twins.get(active.id) ? ` · ${twins.get(active.id)}` : ""} · {day(active.date)}</p>
             <p className="rf-ql-sum">{active.preview ? marked(active.preview, terms) : "요약이 아직 없어요. 원문을 열어 확인해 보세요."}</p>
             {(active.tags?.length ?? 0) > 0 && <p className="rf-ql-tags">{active.tags!.map((t) => <span key={t}>#{t}</span>)}</p>}
+            {copies.has(active.id) && <>
+              <h3 className="rf-ql-h">같은 파일의 다른 사본 · {copies.get(active.id)!.length}</h3>
+              <ul className="rf-ql-ties">
+                {copies.get(active.id)!.slice(0, 12).map((c) => (
+                  <li key={c.id}>
+                    <button type="button" className="rf-ql-tie" onClick={() => { setLook(false); onOpen(c.id); }}>
+                      <i style={{ background: THEME[tone].tie.same }} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{sameName(c.title) !== sameName(active.title) ? `${c.title} · ` : ""}{c.where.type === "nas" ? c.where.detail : c.where.label}</span>
+                      <small>{kindName(c.kind)} · {day(c.date)} {when(c.date).split(" ").pop()}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>}
             <h3 className="rf-ql-h">연결된 자료 · {activeTies.length}</h3>
             {!activeTies.length && <p className="rf-ql-none">이어진 자료가 아직 없어요.</p>}
             <ul className="rf-ql-ties">
