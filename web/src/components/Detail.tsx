@@ -391,7 +391,7 @@ export default function Detail({
   const hasPlace = !!(notice || stale || active || passage || needsOcr || (d?.kind === "pdf" && page !== null));
 
   return (
-    <div role={docked ? "complementary" : "dialog"} aria-modal={docked ? undefined : true} aria-label={d?.title || "원본"} data-tall={tall || undefined} className={`${docked ? "flex-1 min-w-0" : "fixed inset-0 z-40 rf-sheet"} flex min-h-0 flex-col bg-background`}>
+    <div role={docked ? "complementary" : "dialog"} aria-label={d?.title || "원본"} data-tall={tall || undefined} className={`${docked ? "flex-1 min-w-0" : "fixed inset-0 z-40 rf-sheet"} flex min-h-0 flex-col bg-background`}>
       {/* on a phone the original rises from the bottom over the memo; the handle makes it full height and back */}
       {!docked && <button type="button" className="rf-sheet-handle" aria-label={tall ? "원문 줄여 보기" : "원문 크게 보기"} onClick={() => setTall((t) => !t)}><i /></button>}
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:px-3">

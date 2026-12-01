@@ -851,13 +851,13 @@ export default function App() {
         onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onMap={()=>fromPanel(()=>{setMapFocus(null);navigate("map");})} onSearch={()=>{setDrawer(false);setSearching(true);}}
         onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id)=>openNote(id)}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>fromPanel(()=>navigate("folders"))} theme={theme} pickTheme={pickTheme}/>}
-      <div className="rf-stage flex min-w-0 flex-1 flex-col">
+      <div className="rf-stage flex min-w-0 flex-1 flex-col" data-open-original={open ? "" : undefined}>
         {!sideShown && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
-        <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
+        {(open || (view === "notes" && noteId)) && <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
           select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} rememberLabel={rememberLabel}
           groupTab={groupTab} createGroup={createGroup} editGroup={editGroup} removeGroup={removeGroup}
-          create={() => void newNote()} search={() => setSearching(true)} compactLeft={!sideShown} />
+          create={() => void newNote()} search={() => setSearching(true)} compactLeft={!sideShown} />}
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {lead && open && lead.id!==open && wideEditor ? (

@@ -371,3 +371,11 @@
 .desk-tab-menu-actions button[type=submit]{color:hsl(var(--primary));font-weight:700}
 @media(max-width:767px){.desk-tabbar[data-compact-left]{padding-left:0}.desk-tabbar .desk-command{display:none}.desk-tabbar .desk-tab{max-width:65vw}.desk-tabbar .desk-action{margin-left:auto}.desk-tab-menu input{font-size:16px}}
 @media(hover:hover){.desk-tabbar .desk-tab-more{opacity:0}.desk-tab:hover .desk-tab-more,.desk-tab:focus-within .desk-tab-more{opacity:1}}
+
+
+/* A floating original leaves the workspace's resource tabs available above it. */
+.rf-stage[data-open-original] > .desk-tabbar{position:relative;z-index:41;background:hsl(var(--card))}
+.rf-stage[data-open-original] .rf-sheet{top:44px}
+@media(max-width:767px){
+ .rf-stage[data-open-original] .rf-sheet[data-tall]{height:calc(100dvh - 44px)}
+}
