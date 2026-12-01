@@ -12,6 +12,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { api, locateApi } from "./api.ts";
 import { checkEvidence } from "../shared/evidence.ts";
 import { citeBlocks, isMissing, marginState, placeWords, sourceName, type MarginState } from "../shared/citeMargin.ts";
+import { claimsOf } from "../shared/support.ts";
+import { supportChecks, verdictTone, type Checked } from "./supportChecks.ts";
 
 type Source = { text: string | null; revision: string } | { error: string };
 type Meta = { title: string; folder: string };
@@ -53,7 +55,7 @@ function load(ids: Set<string>): Promise<boolean>[] {
   return out;
 }
 
-interface MarkData { href: string; short: string; where: string; tag: string | null; label: string }
+interface MarkData { href: string; short: string; where: string; tag: string | null; label: string; check: Checked | null }
 
 class Marks extends WidgetType {
   constructor(readonly items: MarkData[], readonly open: (href: string) => void) { super(); }
@@ -86,6 +88,15 @@ class Marks extends WidgetType {
       b.addEventListener("mousedown", (e) => e.preventDefault()); // the caret stays in the text
       b.addEventListener("click", (e) => { e.preventDefault(); this.open(m.href); });
       box.append(b);
+      if (m.check) {
+        // what 근거 검사 said: the word, and the reason on hover / for screen readers
+        const c = document.createElement("span");
+        c.className = "cm-cite-check";
+        c.dataset.verdict = verdictTone(m.check.verdict);
+        c.textContent = m.check.verdict;
+        c.title = `근거 검사: ${m.check.verdict} · ${m.check.reason}`;
+        box.append(c);
+      }
     }
     return box;
   }
@@ -97,6 +108,12 @@ function build(view: EditorView, open: (href: string) => void): { deco: Decorati
   const blocks = citeBlocks(doc.toString());
   const out: Range<Decoration>[] = [];
   const ids = new Set<string>();
+  // the memo words beside each citation, only while a 근거 검사 result is around
+  const claims = supportChecks.size && blocks.length ? claimsOf(doc.toString()) : [];
+  const checkOf = (e: { href: string; line: number }) => {
+    const c = claims.find((x) => x.evidence.href === e.href && x.evidence.line === e.line);
+    return c ? supportChecks.get(e.href, c.claim) : null;
+  };
   for (const b of blocks) {
     if (b.line > doc.lines) continue;
     const line = doc.line(b.line);
@@ -120,13 +137,17 @@ function build(view: EditorView, open: (href: string) => void): { deco: Decorati
       const full = meta && meta !== "pending" ? meta.title : name.full;
       const folder = meta && meta !== "pending" && meta.folder ? `, ${meta.folder}` : "";
       const label = `근거 원문 ${full}${where ? " · " + where : ""}${folder}${st?.tag ? ` (${st.tag}: ${st.note})` : ""}. 누르면 원문의 인용한 곳을 열어요`;
-      return { href: e.href, short: name.short, where, tag: st?.tag ?? null, label };
+      const check = claims.length ? checkOf(e) : null;
+      return { href: e.href, short: name.short, where, tag: st?.tag ?? null, label: label + (check ? ` 근거 검사: ${check.verdict}, ${check.reason}` : ""), check };
     });
     out.push(Decoration.line({ class: "cm-cited" }).range(line.from));
     out.push(Decoration.widget({ widget: new Marks(items, open), side: 1 }).range(line.to));
   }
   return { deco: Decoration.set(out, true), ids };
 }
+
+/** draw the marks again (a 근거 검사 result arrived) */
+export const redrawCiteMargin = (view: EditorView) => view.dispatch({ effects: refresh.of(null) });
 
 /** the margin marks; `open` gets the citation's href (the same one the link would open) */
 export function citeMargin(open: (href: string) => void) {
