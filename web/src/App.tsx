@@ -97,7 +97,15 @@ function hashFor(s: { globalResults?: boolean; focus?: string | null; view: View
 }
 function writeHash(s: Parameters<typeof hashFor>[0]) {
   const next = hashFor(s);
-  if (location.hash.slice(1) !== next) history.replaceState(null, "", next ? "#" + next : location.pathname);
+  if (location.hash.slice(1) === next) return;
+  // Moving to another screen, memo or folder is a step the browser's Back should undo, so it gets its own history
+  // entry; typing a query, a page hint or a filter only rewrites the current one. An open original keeps its own
+  // layer entry (see viewerEntry), so changes while one is open or closing are never pushed here.
+  const a = new URLSearchParams(location.hash.slice(1)), b = new URLSearchParams(next);
+  const place = (h: URLSearchParams) => [h.get("view") ?? "", h.get("note") ?? "", h.get("loc") ?? "", h.get("day") ?? ""].join("|");
+  const moved = place(a) !== place(b) && !a.get("open") && !b.get("open");
+  const url = next ? "#" + next : location.pathname;
+  if (moved) history.pushState(null, "", url); else history.replaceState(null, "", url);
 }
 
 /** Keep Tab and Shift+Tab inside a modal window. */
