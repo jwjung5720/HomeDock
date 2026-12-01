@@ -1086,7 +1086,7 @@ export default function App() {
             <Calendar day={day} setDay={setDay} onOpen={openItem} onOpenNote={openNote} selected={open} />
           ) : view === "map" ? (
             <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">3D 지도를 여는 중…</p>}>
-              <FloatingMap focus={mapFocus} onSelect={setMapFocus} onOpenItem={openItem} onOpenNote={openNote} />
+              <FloatingMap focus={mapFocus} onSelect={setMapFocus} onOpenItem={(id, hint) => openItem(id, { hint })} onOpenNote={(id, line) => { if (line) showNoteLine(id, line); openNote(id); }} />
             </Suspense>
           ) : view === "home" ? (
             <HomeHub onNew={newNote} creating={creating} onSearch={()=>setSearching(true)} onOpenNote={openNote} onOpenItem={(id)=>openItem(id)} onCalendar={()=>navigate("calendar")} onNotes={allNotes} onLibrary={()=>showLibrary({})}/>

@@ -1,165 +1,183 @@
-import { ArrowLeft, ArrowUpRight, Orbit, Pause, Play, RotateCcw, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, CalendarDays, Orbit, RotateCcw, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import type { MapLink, MapNode } from "../../shared/types.ts";
+import { api, notesApi } from "../api.ts";
 import { kindName, mapConnections, strength } from "./mapShared.ts";
 import { useMap } from "./useMap.ts";
-import { useDark } from "./ui.tsx";
+import TemporalScene, { type TimeLayer } from "./TemporalScene.tsx";
 import "./floatingMap.css";
 
-import GraphScene, { graphColors, graphRelation } from "./GraphScene.tsx";
-
-const PAGE_SIZE = 6;
-const kinds = [
-  ["evidence", "인용"],
-  ["similar", "본문 유사"],
-  ["same", "같은 원본"],
-] as const;
+type Match = { excerpt: string; page: number | null; line: number | null };
+type OpenHint = { query?: string; page: number | null; line: number | null };
+const monthOf = (date: string) => /^\d{4}-(0[1-9]|1[0-2])/.exec(date)?.[0] ?? "";
+const monthTitle = (key: string) => key ? `${key.slice(0, 4)}년 ${Number(key.slice(5))}월` : "날짜 미상";
+const tieTitle = (link: MapLink, id: string) => link.type === "evidence"
+  ? (link.a === id ? "이 메모가 인용한 원문" : "이 자료를 인용한 메모")
+  : link.type === "same" ? "같은 원본" : "본문이 비슷함";
 
 export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }: {
-  focus: string | null; onSelect: (id: string) => void;
-  onOpenItem: (id: string) => void; onOpenNote: (id: string) => void;
+  focus: string | null; onSelect: (id: string | null) => void;
+  onOpenItem: (id: string, hint?: OpenHint) => void; onOpenNote: (id: string, line?: number | null) => void;
 }) {
   const { map, error, retry } = useMap();
-  const dark = useDark();
+  const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
-  const [trail, setTrail] = useState<string[]>([]);
-  const [paused, setPaused] = useState(false);
+  const [results, setResults] = useState<{ query: string; matches: Map<string, Match> } | null>(null);
+  const [period, setPeriod] = useState(0);
   const [reset, setReset] = useState(0);
-  const [filter, setFilter] = useState<MapLink["type"] | null>(null);
-  const [group, setGroup] = useState<{ id: string; index: number } | null>(null);
-  const { byId, links, starters } = useMemo(() => {
-    if (!map) return { byId: new Map<string, MapNode>(), links: new Map<string, MapLink[]>(), starters: [] };
-    const byId = new Map(map.nodes.map((node) => [node.id, node]));
-    const links = mapConnections(map);
-    const starters = [...map.nodes].sort((a, b) =>
-      Number(links.has(b.id)) - Number(links.has(a.id)) || b.date.localeCompare(a.date)).slice(0, 4);
-    return { byId, links, starters };
-  }, [map]);
-  const center = focus ? byId.get(focus) : undefined;
-  const matches = useMemo(() => {
-    const terms = query.trim().normalize("NFC").toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    return terms.length ? [...byId.values()].filter((node) => {
-      const text = `${node.title} ${node.preview || ""} ${node.tags?.join(" ") || ""}`.normalize("NFC").toLocaleLowerCase();
-      return terms.every((term) => text.includes(term));
-    }).slice(0, 8) : [];
-  }, [query, byId]);
-  const neighbors = useMemo(() => {
-    if (!center) return [];
-    const found = new Map<string, { node: MapNode; link: MapLink }>();
-    for (const link of [...(links.get(center.id) ?? [])].sort((a, b) =>
-      Number(b.type === "evidence") - Number(a.type === "evidence") || strength(b) - strength(a))) {
-      const id = link.a === center.id ? link.b : link.a;
-      const node = byId.get(id);
-      if (node && id !== center.id && !found.has(id)) found.set(id, { node, link });
+  const [trail, setTrail] = useState<{ period: number; id: string | null }[]>([]);
+  const { layers, byId, locations, links } = useMemo(() => {
+    const byId = new Map(map?.nodes.map((node) => [node.id, node]));
+    const buckets = new Map<string, MapNode[]>();
+    for (const node of byId.values()) {
+      const key = monthOf(node.date);
+      const month = buckets.get(key) ?? [];
+      month.push(node);
+      buckets.set(key, month);
     }
-    return [...found.values()];
-  }, [center, byId, links]);
+    const locations = new Map<string, number>();
+    const layers: TimeLayer[] = [...buckets.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([key, nodes], i) => {
+      for (const node of nodes) locations.set(node.id, i);
+      return { key, label: monthTitle(key), nodes: nodes.sort((a, b) => b.date.localeCompare(a.date)) };
+    });
+    return { layers, byId, locations, links: map ? mapConnections(map) : new Map<string, MapLink[]>() };
+  }, [map]);
 
+  useEffect(() => {
+    if (!query) return;
+    let active = true;
+    const abort = new AbortController();
+    Promise.allSettled([api.items(query, abort.signal), notesApi.list(query, { limit: 100, signal: abort.signal })]).then(([items, memos]) => {
+      if (!active) return;
+      const matches = new Map<string, Match>();
+      const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      for (const node of byId.values()) {
+        const text = [node.title, node.preview, ...node.tags ?? []].filter(Boolean).join(" ").toLocaleLowerCase();
+        if (words.every((word) => text.includes(word))) matches.set(node.id, { excerpt: "", page: null, line: null });
+      }
+      if (items.status === "fulfilled") for (const item of items.value) if (byId.has(item.id)) {
+        matches.set(item.id, { excerpt: item.passage?.segs.map((part) => part.t).join("") ?? "", page: item.passage?.page ?? null, line: null });
+      }
+      if (memos.status === "fulfilled") for (const note of memos.value.notes) if (byId.has("note:" + note.id)) {
+        matches.set("note:" + note.id, { excerpt: note.snippet?.text ?? "", page: null, line: note.snippet?.line ?? null });
+      }
+      setResults({ query, matches });
+    });
+    return () => { active = false; abort.abort(); };
+  }, [query, byId]);
+
+  const selected = focus ? byId.get(focus) : undefined;
+  const active = Math.min(selected ? locations.get(selected.id) ?? period : period, Math.max(0, layers.length - 1));
+  const matches = query && results?.query === query ? results.matches : null;
+  const matching = useMemo(() => matches ? new Set(matches.keys()) : null, [matches]);
+  const activeLayer = layers[active];
+  const edges = useMemo(() => (selected ? [...links.get(selected.id) ?? []].sort((a, b) => strength(b) - strength(a)) : []), [selected, links]);
+  const details = useMemo(() => {
+    const peers = new Map<string, { node: MapNode; link: MapLink }>();
+    if (selected) for (const link of edges) {
+      const id = link.a === selected.id ? link.b : link.a;
+      const node = byId.get(id);
+      if (node && !peers.has(id)) peers.set(id, { node, link });
+    }
+    return [...peers.values()];
+  }, [byId, selected, edges]);
+  const remember = () => setTrail((previous) => [...previous.slice(-19), { period: active, id: selected?.id ?? null }]);
   const select = (id: string) => {
-    if (center && center.id !== id) setTrail((previous) => [...previous.slice(-19), center.id]);
-    setGroup(null);
-    setFilter(null);
-    setQuery("");
+    if (selected?.id === id) return;
+    remember();
+    setPeriod(locations.get(id) ?? active);
     onSelect(id);
+  };
+  const move = (i: number) => {
+    if (i === active && !selected) return;
+    remember();
+    setPeriod(Math.min(Math.max(i, 0), layers.length - 1));
+    onSelect(null);
   };
   const back = () => {
-    const id = trail.at(-1);
-    if (!id) return;
+    const last = trail.at(-1);
+    if (!last) return;
     setTrail((previous) => previous.slice(0, -1));
-    setGroup(null);
-    setFilter(null);
-    onSelect(id);
+    setPeriod(last.period);
+    onSelect(last.id);
   };
-  const applicable = useMemo(() => filter ? neighbors.filter(({ link }) => link.type === filter) : neighbors, [neighbors, filter]);
-  const index = group && group.id === center?.id ? group.index : 0;
-  const current = useMemo(() => applicable.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE), [applicable, index]);
-  const previous = byId.get(trail.at(-1) ?? "");
-  const incoming = previous && neighbors.find(({ node }) => node.id === previous.id)?.link;
-  const open = (node: MapNode) => node.kind === "note" ? onOpenNote(node.id.slice(5)) : onOpenItem(node.id);
-  const picker = (
-    <form role="search" className="rf-float-search" onSubmit={(event) => {
-      event.preventDefault();
-      if (matches[0]) select(matches[0].id);
-    }}>
-      <Search size={16} aria-hidden />
-      <input aria-label="지도에서 시작할 자료 찾기" placeholder="시작할 자료 찾기" value={query}
-        onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }} />
-      {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery("")}><X size={15} /></button>}
-      {query.trim() && <ul aria-label="지도 검색 결과">
-        {matches.map((node) => <li key={node.id}><button type="button" onClick={() => select(node.id)}>
-          <span>{node.title}</span><small>{kindName(node.kind)}</small>
-        </button></li>)}
-        {!matches.length && <li className="rf-float-no-results">찾은 자료가 없어요.</li>}
-      </ul>}
-    </form>
-  );
-  return (
-    <section className="rf-float-map" data-dark={dark || undefined} aria-label="3D 자료 지도">
-      <header className="rf-float-top">
-        <div className="rf-float-heading"><Orbit size={21} aria-hidden /><h1>3D 자료 지도</h1></div>
-        {center && picker}
-      </header>
-      {error ? <p role="alert">자료 지도를 불러오지 못했어요. <button onClick={retry}>다시 시도</button></p>
-        : !map ? <p role="status">자료 지도를 불러오는 중…</p>
-        : !map.nodes.length ? <p>지도에 표시할 자료가 아직 없어요.</p>
-        : !center ? <section className="rf-graph-start" aria-label="출발 자료 선택">
-          <div className="rf-graph-start-inner">
-            <h2>어떤 자료에서 시작할까요?</h2>
-            {focus && <p role="status">선택했던 자료를 찾을 수 없어요.</p>}
-            {picker}
-            <ul aria-label="추천 출발 자료">
-              {starters.map((node) => <li key={node.id}>
-                <button type="button" onClick={() => select(node.id)}>
-                  <span><small>{kindName(node.kind)} · {node.where.label}</small><strong>{node.title}</strong></span>
-                  <span className="rf-graph-start-links">연결 {new Set((links.get(node.id) ?? []).map((link) => link.a === node.id ? link.b : link.a)).size}개 <ArrowUpRight size={14} aria-hidden /></span>
-                </button>
-              </li>)}
-            </ul>
+  const hit = selected && matches?.get(selected.id);
+  const open = (node: MapNode) => {
+    if (node.kind === "note") return onOpenNote(node.id.slice(5), hit?.line);
+    return onOpenItem(node.id, hit?.page || hit?.line ? { query, page: hit?.page ?? null, line: hit?.line ?? null } : undefined);
+  };
+  const resultRows = matches ? [...matches.keys()].map((id) => byId.get(id)!).filter(Boolean) : [];
+  const displayed = query ? resultRows : activeLayer?.nodes ?? [];
+
+  return <section className="rf-float-map rf-time-map" aria-label="3D 자료 지도">
+    <header className="rf-float-top">
+      <div className="rf-float-heading"><Orbit size={19} aria-hidden /><h1>3D 자료 지도</h1></div>
+      {activeLayer && <span className="rf-time-current">{activeLayer.label}</span>}
+    </header>
+    {error ? <p role="alert">자료 지도를 불러오지 못했어요. <button onClick={retry}>다시 시도</button></p>
+      : !map ? <p role="status">자료 지도를 불러오는 중…</p>
+      : !layers.length ? <p>지도에 표시할 자료가 아직 없어요.</p>
+      : <div className="rf-float-content rf-time-content">
+        <nav className="rf-time-sidebar" aria-label="검색과 시기 이동">
+          <form className="rf-float-search" role="search" onSubmit={(event) => { event.preventDefault(); setQuery(input.trim()); }}>
+            <Search size={16} aria-hidden />
+            <input aria-label="지도에서 시작할 자료 찾기" placeholder="기억나는 단서로 검색" value={input} onChange={(event) => setInput(event.target.value)} />
+            {input && <button type="button" aria-label="검색어 지우기" onClick={() => { setInput(""); setQuery(""); }}><X size={15} /></button>}
+          </form>
+          <div className="rf-time-periods" aria-label="시기">
+            <h2><CalendarDays size={14} /> 저장 시기</h2>
+            {layers.map((group, i) => {
+              const count = matching ? group.nodes.filter((n) => matching.has(n.id)).length : group.nodes.length;
+              return <button type="button" key={group.key} aria-pressed={active === i} onClick={() => move(i)}>
+                <strong>{group.label}</strong><small>{count}개</small>
+              </button>;
+            })}
           </div>
-        </section>
-        : <>
-          <div className="rf-float-content">
-            <div className="rf-float-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
-              <GraphScene center={center} branches={current} paused={paused} reset={reset} onSelect={select} />
-              <div className="rf-graph-tools">
-                <button type="button" aria-label="시점 초기화" title="시점 초기화" onClick={() => setReset((n) => n + 1)}><RotateCcw size={16} /></button>
-                <button type="button" aria-pressed={paused} aria-label={paused ? "움직임 재개" : "움직임 멈추기"} title={paused ? "움직임 재개" : "움직임 멈추기"}
-                  onClick={() => setPaused((value) => !value)}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
-              </div>
-              <div className="rf-graph-guide">드래그해 회전 · 휠로 확대</div>
+          <div className="rf-time-results">
+            <h2>{query ? `검색 결과 ${matches?.size ?? ""}` : "이 시기의 자료"}</h2>
+            {query && !matches ? <p role="status">자료를 찾는 중…</p> : !displayed.length ? <p>해당하는 자료가 없어요.</p> : (
+              <ul aria-label={query ? "지도 검색 결과" : "이 시기의 자료"}>
+                {displayed.map((node) => <li key={node.id}><button type="button" aria-pressed={selected?.id === node.id} onClick={() => select(node.id)}>
+                  <strong>{node.title}</strong><small>{query ? monthTitle(monthOf(node.date)) + " · " : ""}{kindName(node.kind)}</small>
+                </button></li>)}
+              </ul>
+            )}
+          </div>
+        </nav>
+        <div className="rf-float-stage rf-time-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
+          <TemporalScene layers={layers} active={active} selected={selected?.id ?? null} matching={matching} ties={edges} reset={reset} onPick={select}
+            onMove={(delta) => { if (active + delta >= 0 && active + delta < layers.length) move(active + delta); }} />
+          <div className="rf-time-stage-title">
+            <small>{active + 1} / {layers.length}</small>
+            <h2>{query ? `“${query}”의 자료` : activeLayer.label}</h2>
+          </div>
+          <div className="rf-graph-tools">
+            <button type="button" aria-label="시점 초기화" title="시점 초기화" onClick={() => setReset((n) => n + 1)}><RotateCcw size={16} /></button>
+            <button type="button" aria-label="최근 시기로" title="최근 시기로" disabled={active === 0} onClick={() => move(active - 1)}><ArrowUp size={16} /></button>
+            <button type="button" aria-label="이전 시기로" title="이전 시기로" disabled={active + 1 === layers.length} onClick={() => move(active + 1)}><ArrowDown size={16} /></button>
+          </div>
+          <div className="rf-graph-guide">드래그로 회전 · 휠로 시기 이동</div>
+        </div>
+        <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
+          {trail.length > 0 && <button type="button" className="rf-graph-back" onClick={back}><ArrowLeft size={15} /> 이전 자료</button>}
+          {selected ? <>
+            <div className="rf-graph-inspector-top">
+              <small>{kindName(selected.kind)} · {monthTitle(monthOf(selected.date))}</small>
+              <h2>{selected.title}</h2>
+              <p className="rf-graph-place">{selected.where.detail || selected.where.label}{hit?.page ? ` · ${hit.page}쪽` : hit?.line ? ` · ${hit.line}줄` : ""}</p>
+              {(hit?.excerpt || selected.preview) && <blockquote>{hit?.excerpt || selected.preview}</blockquote>}
+              <button type="button" className="rf-float-open" onClick={() => open(selected)}>{selected.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} /></button>
             </div>
-            <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
-              <div className="rf-graph-inspector-top">
-                {previous && <button type="button" className="rf-graph-back" onClick={back} title={previous.title}><ArrowLeft size={15} /> 이전 자료</button>}
-                <small>{kindName(center.kind)} · {center.where.label}</small>
-                <h2>{center.title}</h2>
-                {incoming && previous && <p className="rf-graph-incoming" style={{ borderColor: graphColors[incoming.type] }}>
-                  {previous.title}에서 이동 · {graphRelation(incoming, previous.id)}
-                </p>}
-                {center.where.detail && <p className="rf-graph-place">{center.where.detail}</p>}
-                {center.preview && <blockquote>{center.preview}</blockquote>}
-                <button type="button" className="rf-float-open" onClick={() => open(center)}>
-                  {center.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} />
+            <div className="rf-graph-filters">
+              <h3>{details.length ? `연결된 자료 ${details.length}개` : "연결된 자료 없음"}</h3>
+              <ul className="rf-time-related" aria-label="연결된 자료">{details.map(({ node, link }) => <li key={node.id}>
+                <button type="button" aria-label={`${node.title} 중심으로 보기`} onClick={() => select(node.id)}>
+                  <strong>{node.title}</strong><small>{monthTitle(monthOf(node.date))} · {tieTitle(link, selected.id)}</small>
                 </button>
-              </div>
-              <div className="rf-graph-filters">
-                <h3>{neighbors.length ? `관련 자료 ${neighbors.length}개` : "연결된 자료 없음"}</h3>
-                {neighbors.length > 0 && <div className="rf-graph-filter-buttons" role="group" aria-label="연결 종류">
-                  <button type="button" aria-pressed={filter === null} onClick={() => { setFilter(null); setGroup(null); }}>전체</button>
-                  {kinds.filter(([type]) => neighbors.some(({ link }) => link.type === type)).map(([type, name]) => (
-                    <button key={type} type="button" aria-pressed={filter === type} onClick={() => { setFilter(type); setGroup(null); }}>
-                      <i aria-hidden="true" style={{ background: graphColors[type] }} />{name}
-                    </button>
-                  ))}
-                </div>}
-                {applicable.length > PAGE_SIZE && <button type="button" className="rf-chip-btn" aria-label="다음 관련 자료"
-                  onClick={() => setGroup({ id: center.id, index: (index + 1) % Math.ceil(applicable.length / PAGE_SIZE) })}>
-                  다음 연결 · {index + 1}/{Math.ceil(applicable.length / PAGE_SIZE)}
-                </button>}
-              </div>
-            </aside>
-          </div>
-        </>}
-    </section>
-  );
+              </li>)}</ul>
+            </div>
+          </> : <div className="rf-graph-inspector-top"><h2>자료를 골라 보세요</h2><p className="rf-graph-place">선택하면 본문 미리보기와 연결된 자료가 표시됩니다.</p></div>}
+        </aside>
+      </div>}
+  </section>;
 }

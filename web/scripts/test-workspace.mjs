@@ -236,17 +236,14 @@ try{
           ],links:[{a:pdf.id,b:"rel-1",type:"similar",score:.8}]}}));
           await ex.goto(url+"/#view=map&focus="+encodeURIComponent(pdf.id));
           const graph=ex.getByRole("region",{name:"3D 자료 지도"});
-          const branch=graph.getByRole("button",{name:"비슷한 안내서 중심으로 보기"});
-          await branch.waitFor();
-          const [a,b]=await Promise.all([branch.boundingBox(),graph.locator(".rf-float-core").boundingBox()]);
-          assert(a&&b&&a.x>=0&&a.x+a.width<=width,"floating card is outside the viewport");
-          assert(a.x>=b.x+b.width||b.x>=a.x+a.width||a.y>=b.y+b.height||b.y>=a.y+a.height,"floating card overlaps the center");
+          const inspection=graph.getByRole("complementary",{name:"중심 자료 미리보기"});
+          await inspection.getByRole("heading",{name:pdf.title,exact:true}).waitFor();
           if(width===1280)await ex.screenshot({path:join(shots,"floating-map.png")});
-          await branch.click();
-          await graph.locator(".rf-float-core").getByText("비슷한 안내서",{exact:true}).waitFor();
-          await graph.getByRole("button",{name:"이전 자료"}).click();
-          await branch.waitFor();
-          console.log(`3D 지도 ${width}: related card fits, recenter and back OK`);
+          await inspection.getByRole("button",{name:"비슷한 안내서 중심으로 보기"}).click();
+          await inspection.getByRole("heading",{name:"비슷한 안내서",exact:true}).waitFor();
+          await inspection.getByRole("button",{name:"이전 자료"}).click();
+          await inspection.getByRole("heading",{name:pdf.title,exact:true}).waitFor();
+          console.log(`3D 지도 ${width}: period link and back OK`);
         }finally{await ex.close()}
       }
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
@@ -476,12 +473,12 @@ try{
         await command("3D 지도");
         const graph=p.getByRole("region",{name:"3D 자료 지도"});
         const mapSearch=graph.getByRole("textbox",{name:"지도에서 시작할 자료 찾기"});
-        await mapSearch.fill(pdf.title);
+        await mapSearch.fill(pdf.title);await mapSearch.press("Enter");
         await graph.getByRole("list",{name:"지도 검색 결과"}).getByRole("button").filter({hasText:pdf.title}).first().click();
-        await graph.locator(".rf-float-core").getByText(pdf.title,{exact:true}).waitFor();
+        await graph.getByRole("complementary",{name:"중심 자료 미리보기"}).getByRole("heading",{name:pdf.title,exact:true}).waitFor();
         await graph.getByRole("button",{name:"원문 열기",exact:true}).click();
         await p.getByRole("button",{name:"돌아가기",exact:true}).click();
-        await graph.locator(".rf-float-core").getByText(pdf.title,{exact:true}).waitFor();
+        await graph.getByRole("complementary",{name:"중심 자료 미리보기"}).getByRole("heading",{name:pdf.title,exact:true}).waitFor();
       }
       if(width===1920){
         // A1: single-line link, multiline link/image/strong, and long memo open directly and via tab switch without errors or PUTs
@@ -522,8 +519,8 @@ try{
         await p.goto(url+"/#view=notes&note="+id);assert.equal(await p.getByRole("tablist",{name:"옆 패널"}).count(),0); // no panel: the citations sit under the memo
         await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"주변 자료 탐색"}).click();
         const chosen=p.getByRole("region",{name:"3D 자료 지도"});
-        await chosen.locator(".rf-float-core").getByText(title,{exact:true}).waitFor();
-        await chosen.getByText("이 메모가 인용한 원문",{exact:true}).first().waitFor();
+        await chosen.getByRole("complementary",{name:"중심 자료 미리보기"}).getByRole("heading",{name:title,exact:true}).waitFor();
+        await chosen.getByText(/이 메모가 인용한 원문/).first().waitFor();
       }
       if(width===1280||width===1920){
         // the desk: write, look up the original beside it, quote into the text being written (made a memo only now)
