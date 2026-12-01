@@ -523,7 +523,7 @@ try{
         await p.getByRole("region",{name:"근거"}).getByRole("button",{name:"주변 자료 탐색"}).click();
         const chosen=p.getByRole("region",{name:"3D 자료 지도"});
         await chosen.locator(".rf-float-core").getByText(title,{exact:true}).waitFor();
-        await chosen.getByText("인용으로 연결",{exact:true}).first().waitFor();
+        await chosen.getByText("이 메모가 인용한 원문",{exact:true}).first().waitFor();
       }
       if(width===1280||width===1920){
         // the desk: write, look up the original beside it, quote into the text being written (made a memo only now)

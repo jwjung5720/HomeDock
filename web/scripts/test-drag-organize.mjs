@@ -36,7 +36,7 @@ try {
     body: JSON.stringify({ title: "폴더로 옮길 메모", body: "본문은 유지합니다." }) });
   assert.equal(created.status, 201);
   const note = await created.json();
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(8000);
   await page.goto(url);
@@ -102,24 +102,46 @@ try {
   await page.route("**/api/map", (route) => route.fulfill({ json: {
     basis: "project", groups: [], nodes: [
       { id: anchor, title: note.title, kind: "note", date: "2026-12-02", group: "메모", where: { label: "메모" } },
-      { id: source, title: "지도 테스트 PDF", kind: "pdf", date: "2026-12-01", group: "NAS", where: { label: "NAS" } },
+      { id: source, title: "지도 테스트 PDF", kind: "pdf", date: "2026-12-01", group: "NAS", where: { label: "NAS" }, preview: "프로젝트 실험의 원문 데이터" },
+      { id: "similar", title: "연결된 참고 자료", kind: "pdf", date: "2026-11-30", group: "자료함", where: { label: "자료함" } },
       { id: "other", title: "연결 없는 자료", kind: "link", date: "2026-11-30", group: "자료함", where: { label: "자료함" } },
-    ], links: [{ a: anchor, b: source, type: "evidence", score: 1 }],
+    ], links: [{ a: anchor, b: source, type: "evidence", score: 1 }, { a: anchor, b: "similar", type: "similar", score: 0.8 }],
   } }));
   await page.goto(url + "/#view=map&focus=" + encodeURIComponent(anchor));
   const map = page.getByRole("region", { name: "3D 자료 지도" });
   const branch = map.getByRole("button", { name: "지도 테스트 PDF 중심으로 보기" });
   await branch.waitFor();
+  const canvas = map.getByLabel("회전 가능한 3D 지도");
+  assert.equal(await canvas.evaluate((el) => el instanceof HTMLCanvasElement && !!el.getContext("webgl2")), true);
+  const area = await canvas.boundingBox();
+  const before = await branch.boundingBox();
+  await page.mouse.move(area.x + area.width * .5, area.y + area.height * .75);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * .65, area.y + area.height * .74, { steps: 8 });
+  await page.mouse.up();
+  const rotated = await branch.boundingBox();
+  assert(rotated && Math.hypot(rotated.x - before.x, rotated.y - before.y) > 5, "projected labels must move when orbiting");
+  await map.getByRole("button", { name: "시점 초기화" }).click();
+  if (process.env.REFIND_MAP_SHOT) await page.screenshot({ path: process.env.REFIND_MAP_SHOT });
+  await map.getByRole("button", { name: "인용", exact: true }).click();
+  assert.equal(await map.getByRole("button", { name: "연결된 참고 자료 중심으로 보기" }).count(), 0);
   assert.equal(await map.getByRole("button", { name: "연결 없는 자료 중심으로 보기" }).count(), 0);
   await branch.click();
   await map.getByRole("button", { name: note.title + " 중심으로 보기" }).waitFor();
+  await map.getByText("프로젝트 실험의 원문 데이터", { exact: true }).waitFor();
+  await map.getByText(/이 메모가 인용한 원문/).last().waitFor();
   await map.locator(".rf-float-stage").click({ button: "right", position: { x: 12, y: 12 } });
   await branch.waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await branch.waitFor();
+  const small = await branch.boundingBox();
+  assert(small && small.x >= 0 && (small.x + small.width) <= 390, "projected label should fit the mobile viewport");
+  await page.setViewportSize({ width: 1280, height: 850 });
   const searchMap = map.getByRole("textbox", { name: "지도에서 시작할 자료 찾기" });
   await searchMap.fill("연결 없는");
   await searchMap.press("Enter");
   await map.getByText("연결된 자료 없음", { exact: true }).waitFor();
-  console.log("PASS: 3D map expands real links, changes center, goes back and picks a filtered starting point");
+  console.log("PASS: WebGL map orbits, filters real links, previews sources, recenters, goes back and fits mobile");
 } finally {
   await browser?.close();
   if (server && server.exitCode === null) { const exited = once(server, "exit"); server.kill(); await exited; }

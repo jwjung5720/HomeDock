@@ -1,17 +1,19 @@
-import { ArrowLeft, ArrowUpRight, Orbit, Search, X } from "lucide-react";
-import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
+import { ArrowLeft, ArrowUpRight, Orbit, Pause, Play, RotateCcw, Search, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { MapLink, MapNode } from "../../shared/types.ts";
 import { kindName, mapConnections, strength } from "./mapShared.ts";
 import { useMap } from "./useMap.ts";
 import { useDark } from "./ui.tsx";
 import "./floatingMap.css";
 
-const slots = [
-  [-29, -24, 12], [0, -34, 34], [29, -24, 18],
-  [29, 24, 32], [0, 34, 18], [-29, 24, 25],
+import GraphScene, { graphColors, graphRelation } from "./GraphScene.tsx";
+
+const PAGE_SIZE = 6;
+const kinds = [
+  ["evidence", "인용"],
+  ["similar", "본문 유사"],
+  ["same", "같은 원본"],
 ] as const;
-const slotOrder = [[], [2], [0, 3], [0, 2, 4], [0, 2, 3, 5], [0, 1, 2, 3, 5], [0, 1, 2, 3, 4, 5]];
-const reason = (link: MapLink) => link.type === "evidence" ? "인용으로 연결" : link.type === "same" ? "같은 원본" : "본문이 비슷함";
 
 export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }: {
   focus: string | null; onSelect: (id: string) => void;
@@ -21,6 +23,9 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const dark = useDark();
   const [query, setQuery] = useState("");
   const [trail, setTrail] = useState<string[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [reset, setReset] = useState(0);
+  const [filter, setFilter] = useState<MapLink["type"] | null>(null);
   const [group, setGroup] = useState<{ id: string; index: number } | null>(null);
   const { byId, links, initial } = useMemo(() => {
     if (!map) return { byId: new Map<string, MapNode>(), links: new Map<string, MapLink[]>(), initial: null };
@@ -53,6 +58,7 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
   const select = (id: string) => {
     if (center && center.id !== id) setTrail((previous) => [...previous.slice(-19), center.id]);
     setGroup(null);
+    setFilter(null);
     setQuery("");
     onSelect(id);
   };
@@ -61,20 +67,15 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
     if (!id) return;
     setTrail((previous) => previous.slice(0, -1));
     setGroup(null);
+    setFilter(null);
     onSelect(id);
   };
-  const tilt = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== "mouse" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const { currentTarget: scene, clientX, clientY } = event;
-    const bounds = scene.getBoundingClientRect();
-    scene.style.setProperty("--tilt-x", `${(0.5 - (clientY - bounds.top) / bounds.height) * 13}deg`);
-    scene.style.setProperty("--tilt-y", `${((clientX - bounds.left) / bounds.width - 0.5) * 17}deg`);
-  };
-
+  const applicable = useMemo(() => filter ? neighbors.filter(({ link }) => link.type === filter) : neighbors, [neighbors, filter]);
   const index = group && group.id === center?.id ? group.index : 0;
-  const start = index * slots.length;
-  const current = neighbors.slice(start, start + slots.length);
-  const positions = slotOrder[current.length].map((slot) => slots[slot]);
+  const current = useMemo(() => applicable.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE), [applicable, index]);
+  const previous = byId.get(trail.at(-1) ?? "");
+  const incoming = previous && neighbors.find(({ node }) => node.id === previous.id)?.link;
+  const open = (node: MapNode) => node.kind === "note" ? onOpenNote(node.id.slice(5)) : onOpenItem(node.id);
   return (
     <section className="rf-float-map" data-dark={dark || undefined} aria-label="3D 자료 지도">
       <header className="rf-float-top">
@@ -99,42 +100,47 @@ export default function FloatingMap({ focus, onSelect, onOpenItem, onOpenNote }:
         : !map ? <p role="status">자료 지도를 불러오는 중…</p>
         : !center ? <p>지도에 표시할 자료가 아직 없어요.</p>
         : <>
-          <div className="rf-float-stage" onPointerMove={tilt} onPointerLeave={(event) => {
-            event.currentTarget.style.removeProperty("--tilt-x");
-            event.currentTarget.style.removeProperty("--tilt-y");
-          }} onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
-            <div className="rf-float-world" key={`${center.id}:${index}`}>
-              <svg className="rf-float-ties" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                {current.map(({ node, link }, i) => {
-                  const [x, y] = positions[i];
-                  return <line key={node.id} x1={50} y1={50} x2={50 + x} y2={50 + y} pathLength={1}
-                    className={link.type === "evidence" ? "rf-float-evidence" : undefined} style={{ animationDelay: `${i * 35}ms` }} />;
-                })}
-              </svg>
-              <div className="rf-float-core">
-                <small>{kindName(center.kind)} · 중심 자료</small>
-                <strong title={center.title}>{center.title}</strong>
-                <span>{neighbors.length ? `관련 자료 ${neighbors.length}개` : "연결된 자료 없음"}</span>
+          <div className="rf-float-content">
+            <div className="rf-float-stage" onContextMenu={(event) => { if (trail.length) { event.preventDefault(); back(); } }}>
+              <GraphScene center={center} branches={current} paused={paused} reset={reset} onSelect={select} />
+              <div className="rf-graph-tools">
+                <button type="button" aria-label="시점 초기화" title="시점 초기화" onClick={() => setReset((n) => n + 1)}><RotateCcw size={16} /></button>
+                <button type="button" aria-pressed={paused} aria-label={paused ? "움직임 재개" : "움직임 멈추기"} title={paused ? "움직임 재개" : "움직임 멈추기"}
+                  onClick={() => setPaused((value) => !value)}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
               </div>
-              {current.map(({ node, link }, i) => {
-                const [x, y, z] = positions[i];
-                const position = { "--x": `${x}cqw`, "--y": `${y}cqh`, "--z": `${z}px`, "--delay": `${i * 35}ms`, "--drift": `${-i * 1.1}s` } as CSSProperties;
-                return <div key={node.id} className="rf-float-node" style={position}>
-                  <button type="button" className="rf-float-card" aria-label={`${node.title} 중심으로 보기`} onClick={() => select(node.id)}>
-                    <small>{kindName(node.kind)}</small><strong title={node.title}>{node.title}</strong><span>{reason(link)}</span>
-                  </button>
-                </div>;
-              })}
+              <div className="rf-graph-guide">드래그해 회전 · 휠로 확대</div>
             </div>
+            <aside className="rf-graph-inspector" aria-label="중심 자료 미리보기">
+              <div className="rf-graph-inspector-top">
+                {previous && <button type="button" className="rf-graph-back" onClick={back} title={previous.title}><ArrowLeft size={15} /> 이전 자료</button>}
+                <small>{kindName(center.kind)} · {center.where.label}</small>
+                <h2>{center.title}</h2>
+                {incoming && previous && <p className="rf-graph-incoming" style={{ borderColor: graphColors[incoming.type] }}>
+                  {previous.title}에서 이동 · {graphRelation(incoming, previous.id)}
+                </p>}
+                {center.where.detail && <p className="rf-graph-place">{center.where.detail}</p>}
+                {center.preview && <blockquote>{center.preview}</blockquote>}
+                <button type="button" className="rf-float-open" onClick={() => open(center)}>
+                  {center.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} />
+                </button>
+              </div>
+              <div className="rf-graph-filters">
+                <h3>{neighbors.length ? `관련 자료 ${neighbors.length}개` : "연결된 자료 없음"}</h3>
+                {neighbors.length > 0 && <div className="rf-graph-filter-buttons" role="group" aria-label="연결 종류">
+                  <button type="button" aria-pressed={filter === null} onClick={() => { setFilter(null); setGroup(null); }}>전체</button>
+                  {kinds.filter(([type]) => neighbors.some(({ link }) => link.type === type)).map(([type, name]) => (
+                    <button key={type} type="button" aria-pressed={filter === type} onClick={() => { setFilter(type); setGroup(null); }}>
+                      <i aria-hidden="true" style={{ background: graphColors[type] }} />{name}
+                    </button>
+                  ))}
+                </div>}
+                {applicable.length > PAGE_SIZE && <button type="button" className="rf-chip-btn" aria-label="다음 관련 자료"
+                  onClick={() => setGroup({ id: center.id, index: (index + 1) % Math.ceil(applicable.length / PAGE_SIZE) })}>
+                  다음 연결 · {index + 1}/{Math.ceil(applicable.length / PAGE_SIZE)}
+                </button>}
+              </div>
+            </aside>
           </div>
-          <footer className="rf-float-bottom">
-            <button type="button" className="rf-chip-btn" disabled={!trail.length} onClick={back}><ArrowLeft size={16} /> 이전 자료</button>
-            {neighbors.length > slots.length && <button type="button" className="rf-chip-btn" aria-label="다음 관련 자료"
-              onClick={() => setGroup({ id: center.id, index: (index + 1) % Math.ceil(neighbors.length / slots.length) })}>
-              관련 자료 {index + 1}/{Math.ceil(neighbors.length / slots.length)}
-            </button>}
-            <button type="button" className="rf-float-open" onClick={() => center.kind === "note" ? onOpenNote(center.id.slice(5)) : onOpenItem(center.id)}>{center.kind === "note" ? "메모 열기" : "원문 열기"}<ArrowUpRight size={16} /></button>
-          </footer>
         </>}
     </section>
   );
