@@ -15,13 +15,18 @@ try {
     where: { type: "stored", label: "테스트", detail: "", state: "ok" },
     createdAt: "2026-01-01", text: "ABCD", textSource: "note",
   };
+  const deleted = new Set();
   const sourceRequest = Promise.withResolvers();
   const release = Promise.withResolvers();
   const finished = Promise.withResolvers();
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() !== "GET") return route.fulfill({ json: { ok: true } });
-    if (path === "/api/items/fixture") return route.fulfill({ json: detail });
+    const id = path.slice("/api/items/".length);
+    if (path === "/api/items/fixture" || path === "/api/items/other") {
+      if (deleted.has(id)) return route.fulfill({ status: 404, json: { error: "이 자료를 찾을 수 없어요" } });
+      return route.fulfill({ json: { ...detail, id, title: id === "other" ? "남은 자료" : detail.title } });
+    }
     if (path === "/api/text/fixture") {
       sourceRequest.resolve();
       await release.promise;
@@ -64,7 +69,26 @@ try {
   await viewer.waitFor({state: "hidden"});
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).has("open"), false);
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("view"), "all");
-  console.log("Original → calendar, Back/Forward, stale citation, and viewer close passed.");
+
+  await address("view=all&open=fixture");
+  await page.getByRole("tab", { name: detail.title }).waitFor();
+  deleted.add("fixture");
+  await page.goto(new URL("?restore=single", base).href);
+  await page.getByRole("textbox", { name: "빠른 메모" }).waitFor({ timeout: 5000 });
+  const savedTabs = () => page.evaluate(() => JSON.parse(localStorage.getItem("refind-tabs")).tabs.map(tab => tab.source));
+  assert.deepEqual(await savedTabs(), []);
+
+  deleted.delete("fixture");
+  await address("view=all&open=other");
+  await page.getByRole("tab", { name: "남은 자료" }).waitFor();
+  await address("view=all&open=fixture");
+  await page.getByRole("tab", { name: detail.title }).waitFor();
+  deleted.add("fixture");
+  await page.goto(new URL("?restore=multiple", base).href);
+  await page.getByRole("tab", { name: "남은 자료", selected: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await savedTabs(), ["other"]);
+
+  console.log("Original → calendar, Back/Forward, stale citation, viewer close, and deleted tab restoration passed.");
 } finally {
   await context.close();
   await browser.close();
