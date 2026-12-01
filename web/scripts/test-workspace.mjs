@@ -46,6 +46,7 @@ try{
         document.addEventListener("focusin",e=>L("focus "+(e.target.getAttribute?.("aria-label")||e.target.tagName)),true);addEventListener("hashchange",()=>L("hashchange "+location.hash.slice(0,60)));addEventListener("popstate",()=>L("popstate"));}); // printed if the search step fails
       p.setDefaultTimeout(8000);p.on("pageerror",e=>problems.push(e.message));
       p.on("console",m=>{if(m.type()==="error"&&!/ERR_INTERNET_DISCONNECTED/.test(m.text()))problems.push(m.text())}); // the offline step expects failed loads
+      p.on("response",r=>{if(r.status()>=400&&!/\/api\//.test(r.url()))console.error("asset "+r.status()+" "+r.url())});
       await p.goto(url);await p.getByRole("textbox",{name:"빠른 메모"}).waitFor();
       const workTabs=p.getByRole("tablist",{name:"작업 탭",exact:true});
       assert.equal(await workTabs.count(),0,"resource tabs appeared on the home screen");
@@ -119,21 +120,23 @@ try{
         await answer.getByText("자료에서 답을 찾지 못했어요.").waitFor();
         const source=answer.getByRole("button",{name:new RegExp(quote)});
         await source.click();
-        await p.locator('iframe[src$="#page=2"]').first().waitFor();
+        await p.locator(".rf-pdf").first().waitFor();await p.waitForFunction(()=>new URLSearchParams(location.hash.slice(1)).get("page")==="2");
         await p.keyboard.press("Control+k");await row.waitFor();
         await p.unroute("**/api/ask");
       }
       if(width===1440)await p.screenshot({path:join(shots,"search.png")});
       await query.press("ArrowDown");assert(await p.locator('[data-recent]:focus').count());
-      await row.click();const frame=p.locator("iframe").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
-      const bytes=await p.request.get(new URL(await frame.getAttribute("src"),url).href);
+      await row.click();const frame=p.locator(".rf-pdf").first();await frame.waitFor().catch(async e=>{console.error((await p.locator("body").innerText()).slice(-1200),problems);throw e});
+      // the PDF is drawn by the app's reader (pdf.js); its "원본 열기" link is the file itself
+      const original=p.getByRole("link",{name:"원본 열기"}).first();
+      const bytes=await p.request.get(new URL(await original.getAttribute("href"),url).href);
       assert.equal((await bytes.body()).subarray(0,5).toString(),"%PDF-");
       await workTabs.locator(`[data-tab-key="source:${pdf.id}"] [role=tab]`).waitFor();
       // the page the search opened is in the address, so a reload opens the same page
       if(width===1280){
-        const src0=await frame.getAttribute("src");const pg=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("page");
+        const src0=await original.getAttribute("href");const pg=new URLSearchParams(new URL(p.url()).hash.slice(1)).get("page");
         assert(pg&&src0.endsWith("#page="+pg),"search page not in the address: "+p.url());
-        await p.reload();const frame2=p.locator("iframe").first();await frame2.waitFor();assert.equal(await frame2.getAttribute("src"),src0);
+        await p.reload();await p.locator(".rf-pdf").first().waitFor();assert.equal(await p.getByRole("link",{name:"원본 열기"}).first().getAttribute("href"),src0);
       }
       if(width>=1000){
         // B5: two tasks have distinct accessible names (line text), and Ctrl+Enter on an evidence link opens the original
@@ -175,7 +178,7 @@ try{
         assert.equal(await p.getByRole("tab",{name:"원문"}).getAttribute("aria-selected"),"true");
         await p.getByText(/메모에 붙일 때와 같은 원문이에요/).first().waitFor();
         // the 연결 tab lists the memo's quotes
-        await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("group",{name:"이 메모의 연결"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator("iframe").first().waitFor();
+        await p.getByRole("tab",{name:"연결"}).click();await p.getByRole("region",{name:"근거"}).waitFor();await p.getByRole("group",{name:"이 메모의 연결"}).waitFor();await p.getByRole("tab",{name:"원문"}).click();await p.locator(".rf-pdf").first().waitFor();
         body=typed;
         const handle=p.getByRole("separator",{name:"원문 너비"});await handle.focus();await p.keyboard.press("ArrowLeft");
         assert.equal(await handle.getAttribute("aria-valuenow"),"526");
@@ -504,7 +507,7 @@ try{
         const again=p.locator(`.rf-mcard[data-map-card="${cardId}"]`);
         await again.click();await dock.waitFor();
         await again.press("Enter");
-        await p.locator("iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:join(shots,"map-open-fail.png")});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
+        await p.locator(".rf-pdf, iframe, [aria-label='본문 (Markdown)'], article").or(p.getByRole("button",{name:"돌아가기",exact:true})).first().waitFor().catch(async e=>{await p.screenshot({path:join(shots,"map-open-fail.png")});console.error(p.url(),(await p.locator("body").innerText()).slice(0,600));throw e});
         await p.getByRole("button",{name:"돌아가기",exact:true}).click();
         await dock.waitFor();
         assert.equal(await p.locator(`.rf-mcard[data-map-card="${cardId}"]`).getAttribute("aria-pressed"),"true","the chosen card was lost after coming back from the original");
@@ -605,7 +608,7 @@ try{
         assert(made.body.startsWith(lead+"\n\n> "),"quote not after the caret's line: "+made.body.slice(0,120));
         assert(made.body.endsWith("\n\n다음 줄은 그대로"),"next line changed");assert.equal(made.body.match(/#open=/g).length,1);
         await p.waitForFunction(c=>document.activeElement?.getAttribute("aria-label")==="본문 (Markdown)"&&document.activeElement.selectionStart===c,lead.length);
-        assert(await p.locator("iframe").first().isVisible(),"the original closed");
+        assert(await p.locator(".rf-pdf").first().isVisible(),"the original closed");
         // the desk tab became the memo's tab
         assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("view"),"notes","the desk became the memo");
         if(width===1280)await p.screenshot({path:join(shots,"desk-cite-after.png")});
@@ -616,7 +619,7 @@ try{
         await cited.getByRole("button").filter({hasText:"함께 살펴본다"}).first().click(); // the memo written earlier in this run
         await p.waitForFunction(i=>new URLSearchParams(location.hash.slice(1)).get("note")===i,id);
         await p.waitForFunction(()=>{const e=document.activeElement;return e?.getAttribute("aria-label")==="본문 (Markdown)"&&e.selectionEnd>e.selectionStart});
-        assert(await p.locator("iframe").first().isVisible(),"the original closed");
+        assert(await p.locator(".rf-pdf").first().isVisible(),"the original closed");
         if(width===1280)await p.screenshot({path:join(shots,"cited-in.png")});
         await p.goto(url+"/#view=notes&note="+newId);await p.getByRole("textbox",{name:"본문 (Markdown)"}).waitFor();
         // no original open: the memo is one page until the panel button opens the panel, on 연결
@@ -634,7 +637,7 @@ try{
           const c1q=p.getByRole("textbox",{name:"검색",exact:true});
           await c1q.fill(qWord);
           const c1row=p.locator(`[data-source-id="${pdf.id}"]`);await c1row.waitFor();await c1row.click();
-          await p.locator("iframe").first().waitFor();
+          await p.locator(".rf-pdf").first().waitFor();
           await p.getByRole("button",{name:"돌아가기",exact:true}).click();
           await p.locator('[role=dialog][aria-label="검색"]').waitFor();
           assert.equal(await c1q.inputValue(),qWord,"C1 palette query not restored");
