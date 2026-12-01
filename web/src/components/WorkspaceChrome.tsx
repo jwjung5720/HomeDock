@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { tabColors, tabLanes, type TabColor, type TabGroup } from "../../shared/tabGroups.ts";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { Columns2, ChevronRight, FileText, MoreHorizontal, NotebookPen, Plus, Search, X } from "lucide-react";
+import { Columns2, ChevronRight, Copy, FileText, MoreHorizontal, NotebookPen, Plus, Search, X } from "lucide-react";
 import { syncs } from "../notesClient";
 import { KIND } from "./ui";
 import type { Kind } from "../../shared/types";
@@ -20,26 +20,27 @@ function Cited({ note, source }: { note: string; source: string }) {
 
 export const viewNames = { activity: "최근 활동", home: "홈", notes: "메모", folders: "NAS", projects: "프로젝트 문서", calendar: "일정", map: "지도", all: "자료함" };
 export type WorkspaceView = keyof typeof viewNames;
-export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string };
+export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind; group?: string; instance?: string };
 
-function NoteLabel({ id, label, remember }: { id: string; label: string; remember: (key: string, title: string) => void }) {
+function NoteLabel({ id, tabKey, label, remember }: { id: string; tabKey:string; label: string; remember: (key: string, title: string) => void }) {
   const store = syncs.get(id);
   const state = useSyncExternalStore(f => store.subscribe(f), () => store.state);
   const title = state.draft ? state.draft.title.trim() || state.draft.body.trim().split("\n")[0] || "제목 없는 메모" : null;
   // The editor loads the body when chosen. A restored background tab only needs its saved label.
-  useEffect(() => { if (title && title !== label) remember("note:" + id, title); }, [id,label,remember,title]);
+  useEffect(() => { if (title && title !== label) remember(tabKey, title); }, [tabKey,label,remember,title]);
   useEffect(() => { if (state.status === "missing") dispatchEvent(new CustomEvent("refind:note-deleted", { detail: id })); }, [state.status, id]);
   return <>{title || label}{["pending","saving","error","conflict"].includes(state.status) && <span aria-label={state.status === "conflict" ? "저장 충돌" : "저장 대기"}> ●</span>}</>;
 }
 
 type TabMenu = { kind:"tab" | "new" | "group"; id:string; x:number; y:number };
 
-export function TabStrip({ tabs, active, memo, groups, select, close, reorder, attach, rememberLabel, groupTab, createGroup, editGroup, removeGroup, create, search, compactLeft }: {
+export function TabStrip({ tabs, active, memo, groups, select, close, reorder, attach, duplicate, rememberLabel, groupTab, createGroup, editGroup, removeGroup, create, search, sessions, compactLeft }: {
   tabs:DeskTab[]; active:string; memo:string|null; groups:TabGroup[];
   select:(key:string)=>void; close:(key:string)=>void; attach:(key:string)=>void; reorder:(from:string,to:string)=>void;
+  duplicate:(key:string)=>void;
   rememberLabel:(key:string,title:string)=>void; groupTab:(key:string,id?:string)=>void; createGroup:(key:string,name:string,color:TabColor)=>void;
   editGroup:(id:string,changes:Partial<Omit<TabGroup,"id">>)=>void; removeGroup:(id:string)=>void;
-  create:()=>void; search:()=>void; compactLeft:boolean;
+  create:()=>void; search:()=>void; sessions?:()=>void; compactLeft:boolean;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -97,7 +98,7 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
           else { select(visible[index].key); strip.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[index]?.focus(); }
         }}
         title={t.source ? t.label : undefined}>
-        <Icon size={14} aria-hidden /><span>{t.note && !t.source && t.view === "notes" ? <NoteLabel id={t.note} label={t.label} remember={rememberLabel}/> : t.source ? middle(t.label) : t.label}</span>
+        <Icon size={14} aria-hidden /><span>{t.note && !t.source && t.view === "notes" ? <NoteLabel id={t.note} tabKey={t.key} label={t.label} remember={rememberLabel}/> : t.source ? middle(t.label) : t.label}</span>
         {t.source && memo && <Cited note={memo} source={t.source}/>}
       </button>
       <button type="button" aria-label={t.label+" 탭 닫기"} title="닫기 (우클릭: 나란히 열기·그룹)" className="desk-close desk-tab-x" onClick={() => close(t.key)}><X size={13}/></button>
@@ -122,6 +123,7 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
       ) : renderTab(lane.tabs[0]))}
     </div>
     <button className="desk-action" title="새 메모" aria-label="새 메모 탭" onClick={create}><Plus size={17}/></button>
+    {sessions && <button className="desk-action" aria-label="작업 세션" title="작업 세션" onClick={sessions}>작업</button>}
     <button className="desk-command" onClick={search} aria-label="검색과 명령 (Ctrl K)"><Search size={15}/><span>검색 · 명령</span><kbd>Ctrl K</kbd></button>
     {menu && createPortal(<>
       <button type="button" className="desk-tab-menu-scrim" tabIndex={-1} aria-label="탭 정리 닫기" onClick={dismiss}/>
@@ -129,6 +131,7 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
         onKeyDown={(e) => { if(e.key === "Escape"){e.stopPropagation();dismiss();} }}>
         {menu.kind === "tab" ? <>
           {currentTab?.source && active !== menu.id && <button type="button" onClick={() => {attach(menu.id);dismiss();}}><Columns2 size={14} aria-hidden/>지금 화면 옆에 나란히 열기</button>}
+          <button type="button" onClick={() => {duplicate(menu.id);dismiss();}}><Copy size={14} aria-hidden/>같은 자료 새 탭에서 열기</button>
           <button type="button" onClick={() => {close(menu.id);dismiss();}}><X size={14} aria-hidden/>탭 닫기</button>
           <hr/>
           <button type="button" onClick={() => { setName(""); setColor("blue"); setMenu({...menu,kind:"new"}); }}>새 그룹에 추가</button>

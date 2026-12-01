@@ -25,6 +25,7 @@ export class Store {
         created_at TEXT NOT NULL, UNIQUE(item_id, date, title));
       CREATE TABLE IF NOT EXISTS scanned (item_id TEXT PRIMARY KEY, scanned_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS uploads (hash TEXT PRIMARY KEY, bookmark_id TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS uploads_bookmark ON uploads(bookmark_id);
       CREATE TABLE IF NOT EXISTS marks (
         id INTEGER PRIMARY KEY, item_id TEXT NOT NULL, revision TEXT NOT NULL, start INTEGER NOT NULL, end_ INTEGER NOT NULL,
         quote TEXT NOT NULL, prefix TEXT NOT NULL, suffix TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -93,6 +94,10 @@ export class Store {
   }
   rememberUpload(hash: string, id: string) {
     this.db.prepare("INSERT OR REPLACE INTO uploads (hash, bookmark_id) VALUES (?,?)").run(hash, id);
+  }
+  uploadHashOf(id: string) {
+    const row=this.db.prepare("SELECT hash FROM uploads WHERE bookmark_id=?").get(id) as {hash:string}|undefined;
+    return row?.hash ?? null;
   }
   uploadHashes(): Map<string, string> {
     const m = new Map<string, string>();

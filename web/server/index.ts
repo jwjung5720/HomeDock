@@ -2,6 +2,11 @@
 // and serves the built web app in production.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { WorkflowStore } from "./workflowStore.ts";
+import { workflowRoutes } from "./workflowRoutes.ts";
+import { publicPage } from "./publicPage.ts";
+import { extract, readableLength } from "./extract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { allowedHostsFromEnv, allowedLanFromEnv, allowedLoginsFromEnv, hostAllowed, identityRefusal, writeRefusal } from "./guard.ts";
 import { serveStatic } from "./static.ts";
@@ -78,9 +83,9 @@ const projects = projectRoutes(docIndex, mcpLog, noteStore);
 const notes = noteRoutes(noteStore, mcpLog, docIndex, nas.configured() ? new NasSaver(store.db, parseRoots(process.env.NAS_ROOTS)) : undefined);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-async function jsonBody(req: IncomingMessage): Promise<any> {
+async function jsonBody(req: IncomingMessage, limit = 100_000): Promise<any> {
   try {
-    return JSON.parse(new TextDecoder().decode(await body(req, 100_000)) || "{}");
+    return JSON.parse(new TextDecoder().decode(await body(req, limit)) || "{}");
   } catch {
     throw new UserError("요청 형식이 잘못됐어요");
   }
@@ -392,6 +397,101 @@ async function body(req: IncomingMessage, limit: number): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(parts));
 }
 
+const workflowDb = new WorkflowStore(store.db);
+const workflowDigest = (text:string) => createHash("sha256").update(text).digest("hex");
+const knownHash = (id:string) => {
+  const hash = id.startsWith("nas:") ? nas.row(id.slice(4))?.hash : store.uploadHashOf(id);
+  return hash && /^[a-f0-9]{64}$/.test(hash) ? hash : null;
+};
+const workflows = workflowRoutes({
+  db: workflowDb, send, json: jsonBody,
+  async read(id, live) {
+    if (id.startsWith("note:")) {
+      const n = noteStore.get(id.slice(5));
+      if (!n) throw new NasError(404,"메모를 찾지 못했어요");
+      return {title:n.title || "제목 없는 메모",text:n.body,revision:n.revision,extractor:"markdown-v1"};
+    }
+    if (id.startsWith("nas:")) {
+      const row = nas.row(id.slice(4));
+      if (!row) throw new NasError(404,"NAS 파일을 찾지 못했어요");
+      const disk = await nas.resolve(row);
+      if (!live || (row.kind !== "pdf" && row.kind !== "text")) {
+        return {title:row.name,text:row.text,revision:"nas:"+row.hash,extractor:"nas-index-v1",
+          attachment:row.kind === "pdf" || row.kind === "image" ? "/api/nas/file/"+row.doc_id : null};
+      }
+      const meta = await stat(disk);
+      if (meta.size > 200*1024*1024 || (row.kind === "text" && meta.size > 4*1024*1024))
+        return {title:row.name,text:null,revision:"",extractor:"nas-index-v1"};
+      const version = row.mtime === meta.mtime.toISOString() && row.size === meta.size && row.state === "indexed";
+      const text = version ? row.text : await extract(disk,row.kind,projPaths.dataDir);
+      if (row.kind === "pdf" && !readableLength(text)) return {title:row.name,text:null,revision:"",extractor:"nas-index-v1"};
+      return {title:row.name,text,revision:version?"nas:"+row.hash:"nas-read:"+workflowDigest(text ?? ""),extractor:"nas-index-v1"};
+    }
+    const bookmark = await kkJson(c,`/bookmarks/${id}?includeContent=true`, {signal:AbortSignal.timeout(6000)});
+    const item = toItem(bookmark);
+    if (live && item.url) {
+      const text = await publicPage(item.url);
+      return {title:item.title,text:text.trim()?text:null,revision:"web:"+workflowDigest(text),extractor:"web-https-v1"};
+    }
+    const {text,source} = textOf(bookmark);
+    return {title:item.title,text,revision:"kk:"+(bookmark.modifiedAt || bookmark.createdAt),extractor:"karakeep-"+(source??"asset")+"-v1",
+      attachment:item.kind === "pdf" || item.kind === "image" ? item.original : null};
+  },
+  async search(terms) {
+    const phrases = [terms.slice(0,4).join(" "),terms.slice(0,2).join(" "),...terms.slice(0,4)].filter((value,index,all)=>all.indexOf(value)===index);
+    const lists = await Promise.all(phrases.slice(0,5).map(async q => {
+      const noteHits = noteStore.list({q,limit:12}).map(n => ({
+        id:"note:"+n.id, title:n.title || "제목 없는 메모", createdAt:n.createdAt, kind:"text" as const,
+        fileName:null,url:null,site:null,tags:[],summary:null,thumb:null,original:null,passage:null,processing:false,
+        where:{type:"stored" as const,label:"메모",detail:"",state:"ok" as const},
+      }));
+      const library = await candidatePage(q,null);
+      return [...noteHits,...nas.searchLocal(q,12),...library.cands.slice(0,20).map(x=>x.item)];
+    }));
+    const combined = new Map<string,{item:Item;score:number}>();
+    for (const list of lists) {
+      const seen = new Set<string>();
+      list.forEach((item,rank)=>{
+        if (seen.has(item.id)) return;
+        seen.add(item.id);
+        const entry = combined.get(item.id) ?? {item,score:0};
+        entry.score += 1/(60+rank);
+        combined.set(item.id,entry);
+      });
+    }
+    return {items:[...combined.values()].sort((a,b)=>b.score-a.score).map(x=>x.item),partial:!!kkDownSince};
+  },
+  duplicateKey(item) {
+    const hash = knownHash(item.id);
+    return hash ? "hash:"+hash : item.url ? "url:"+item.url : null;
+  },
+  async duplicates(id) {
+    const map = await mapData();
+    const subject = await itemOf(id);
+    const result = new Map<string,import("../shared/workflow.ts").DuplicateCandidate>();
+    const nodes = new Map(map.nodes.map(n=>[n.id,n]));
+    const hash = knownHash(id);
+    if (hash) for (const node of map.nodes) {
+      if (node.id!==id && knownHash(node.id)===hash) result.set(node.id,{node,type:"same",score:1,reason:"bytes"});
+    }
+    if (subject.url) for (const item of await libraryAll()) {
+      if (item.id === id || item.url !== subject.url) continue;
+      const node = nodes.get(item.id) ?? {id:item.id,title:item.title,kind:item.kind,where:item.where,date:item.createdAt,group:"웹"};
+      result.set(item.id,{node,type:"same",score:1,reason:"url"});
+    }
+    for (const link of map.links) {
+      if (link.type === "evidence" || (link.a !== id && link.b !== id)) continue;
+      const other = nodes.get(link.a === id?link.b:link.a);
+      if (other && !result.has(other.id)) result.set(other.id,{node:other,type:link.type,score:link.score,reason:link.type==="same"?"bytes":"similar"});
+    }
+    return [...result.values()].sort((a,b)=>b.score-a.score).slice(0,40);
+  },
+  lastOpened(id) {
+    const row = store.db.prepare("SELECT MAX(opened_at) AS last FROM opens WHERE item_id=?").get(id) as {last:string|null};
+    return Date.parse(row.last ?? "") || 0;
+  },
+});
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
   if (!hostAllowed(req.headers.host, allowedHostsFromEnv())) return send(res, 403, { error: "이 주소로는 열 수 없어요. ALLOWED_HOSTS에 이름을 추가해 주세요" });
   const stranger = identityRefusal(req.headers, allowedLoginsFromEnv(), req.socket.remoteAddress, allowedLanFromEnv());
@@ -413,6 +513,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (await notes(req, res, u)) return;
   if (await projects(req, res, u)) return;
+  if (p.startsWith("/api/") && await workflows(req,res,u)) return;
   let m: RegExpMatchArray | null = null;
   if (p === "/api/library/all" && req.method === "GET") return send(res, 200, { items: await libraryAll(u.searchParams.get("fresh") === "1") });
   // tags of one stored item (Karakeep's own tags; NAS files have none)
@@ -665,11 +766,26 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (p === "/api/ingest/file" && req.method === "POST") {
     const name = decodeURIComponent(String(req.headers["x-file-name"] || "file"));
     const bytes = await body(req, MAX_BYTES);
-    return send(res, 202, await jobs.addFile(name, String(req.headers["content-type"] || ""), bytes));
+    const key = "file:"+createHash("sha256").update(bytes).digest("hex");
+    const comment = decodeURIComponent(String(req.headers["x-capture-comment"] || "")).slice(0,120);
+    const result = await jobs.capture(req.headers["x-capture-id"],key,id=>jobs.addFile(name,String(req.headers["content-type"]||""),bytes,id,comment));
+    libraryCache = null;
+    return send(res,202,result);
   }
   if (p === "/api/ingest/url" && req.method === "POST") {
-    const { url } = JSON.parse(new TextDecoder().decode(await body(req, 10_000)) || "{}");
-    return send(res, 202, await jobs.addUrl(String(url || "")));
+    const { url, requestId, comment } = await jsonBody(req,10_000);
+    if (typeof url !== "string" || url.length>4000) throw new UserError("주소 형식이 잘못됐어요");
+    const cleaned=url.trim();
+    const result = await jobs.capture(requestId,"url:"+cleaned,id=>jobs.addUrl(cleaned,id,typeof comment==="string"?comment.slice(0,120):undefined));
+    libraryCache=null;
+    return send(res,202,result);
+  }
+  if (p === "/api/ingest/text" && req.method === "POST") {
+    const { text, title, comment, requestId } = await jsonBody(req,300_000);
+    if (typeof text !== "string") throw new UserError("저장할 글을 넣어 주세요");
+    const result=await jobs.capture(requestId,"file:"+workflowDigest(text),id=>jobs.addText(text,typeof title==="string"?title:"",id,typeof comment==="string"?comment.slice(0,120):undefined));
+    libraryCache=null;
+    return send(res,202,result);
   }
   if (p === "/api/jobs") return send(res, 200, jobs.list());
 

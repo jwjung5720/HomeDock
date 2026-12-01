@@ -1,10 +1,15 @@
 import { Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api.ts";
+import { api, captureText } from "../api.ts";
+import type { Job } from "../../shared/types.ts";
 
-/** Drop files or paste a link. No title or memo to fill in. */
-export default function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+/** Capture into the existing library without leaving the current workspace. */
+export default function AddDialog({ onClose, onAdded, selectedText }: { onClose: () => void; onAdded: (jobs:Job[]) => void; selectedText?:string }) {
   const [url, setUrl] = useState("");
+  const [text,setText] = useState(selectedText??"");
+  const [textMode,setTextMode] = useState(!!selectedText);
+  const [comment,setComment] = useState("");
   const [over, setOver] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,18 +28,19 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
     setErr("");
     setBusy(true);
     const errs: string[] = [];
-    let accepted = 0;
+    const accepted:Job[] = [];
     try {
       for (const file of list) {
         try {
-          const job = await api.addFile(file);
+          if(file.size>50*1024*1024)throw new Error("50 MB 이하 파일을 골라 주세요");
+          const job = await api.addFile(file,requestId(),comment);
           if (job.state === "failed") throw new Error(job.step);
-          accepted++;
+          accepted.push(job);
         } catch (e) {
           errs.push(`${file.name}: ${(e as Error).message}`);
         }
       }
-      if (accepted) onAdded();
+      if (accepted.length) onAdded(accepted);
       if (errs.length) setErr(errs.join("\n"));
       else onClose();
     } finally {
@@ -43,14 +49,14 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
     }
   }
   async function link() {
-    if (pending.current || !url.trim()) return;
+    if (pending.current || !(textMode ? text.trim() : url.trim())) return;
     pending.current = true;
     setErr("");
     setBusy(true);
     try {
-      const job = await api.addUrl(url);
-      if (job.state === "failed") throw new Error(job.step);
-      onAdded();
+      const job = textMode ? await captureText(text,"",requestId(),comment) : await api.addUrl(url,requestId(),comment);
+      if (job.state === "failed" && !job.bookmarkId) throw new Error(job.step);
+      onAdded([job]);
       onClose();
     } catch (e) {
       setErr((e as Error).message);
@@ -90,9 +96,14 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
         >
           <Upload className="h-6 w-6" />
           <span>파일이나 스크린샷을 끌어다 놓거나 눌러서 고르세요</span>
-          <span className="text-xs">이미지 · PDF · TXT · MD</span>
+          <span className="text-xs">이미지 · PDF · TXT · MD · 파일당 50 MB</span>
         </button>
         <input ref={fileRef} type="file" multiple hidden accept="image/*,application/pdf,.txt,.md,.markdown" onChange={(e) => { const chosen = Array.from(e.target.files ?? []); e.target.value = ""; void files(chosen); }} />
+        <div className="mt-3 flex gap-2">
+          <button className="rf-chip-btn" aria-pressed={!textMode} onClick={()=>setTextMode(false)}>링크</button>
+          <button className="rf-chip-btn" aria-pressed={textMode} onClick={()=>setTextMode(true)}>텍스트</button>
+        </div>
+        <input aria-label="저장 이유" value={comment} maxLength={120} onChange={e=>setComment(e.target.value)} placeholder="왜 저장하나요? (선택)" className="mt-2 w-full rounded border border-border bg-background px-3 py-2 text-sm"/>
         <form
           className="mt-3 flex gap-2"
           onSubmit={(e) => {
@@ -100,7 +111,8 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
             void link();
           }}
         >
-          <input
+          {textMode ? <textarea aria-label="저장할 텍스트" value={text} onChange={e=>setText(e.target.value)} maxLength={50000}
+            className="min-h-24 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm" placeholder="저장할 글을 붙여넣으세요" /> : <input
             ref={urlRef}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -108,7 +120,7 @@ export default function AddDialog({ onClose, onAdded }: { onClose: () => void; o
             aria-label="저장할 링크"
             placeholder="또는 링크 붙여넣기"
             className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-foreground/15"
-          />
+          />}
           <button disabled={busy} className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50">
             넣기
           </button>

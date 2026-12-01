@@ -24,22 +24,23 @@ export const api = {
   item: (id: string, q: string) =>
     fetch(`/api/items/${id}?q=${encodeURIComponent(q)}`).then((r) => j<ItemDetail>(r)),
   jobs: () => fetch("/api/jobs").then((r) => j<Job[]>(r)),
-  addFile: (f: File) =>
+  addFile: (f: File, requestId?:string, comment?:string) =>
     fetch("/api/ingest/file", {
       method: "POST",
-      headers: { "content-type": f.type || "application/octet-stream", "x-file-name": encodeURIComponent(f.name) },
+      headers: { "content-type": f.type || "application/octet-stream", "x-file-name": encodeURIComponent(f.name), ...(requestId?{"x-capture-id":requestId}:{}), ...(comment?{"x-capture-comment":encodeURIComponent(comment)}:{}) },
       body: f,
     }).then((r) => j<Job>(r)),
-  addUrl: (url: string) =>
+  addUrl: (url: string, requestId?:string, comment?:string) =>
     fetch("/api/ingest/url", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, requestId, comment }),
     }).then((r) => j<Job>(r)),
 };
 
 const send = (method: string, url: string, body?: unknown) =>
   fetch(url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); // JSON type even without a body: the server refuses other POSTs (see server/guard.ts)
+export const captureText = (text:string,title:string,requestId:string,comment:string) => send("POST","/api/ingest/text",{text,title,requestId,comment}).then(j<Job>);
 const ok = async (r: Response) => {
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as any).error || `오류 ${r.status}`);
 };
@@ -176,4 +177,35 @@ export type SummaryReply = { ai: boolean; summary: AiSummary | null; reason?: "n
 export const summaryApi = {
   get: (id: string, signal?: AbortSignal) => fetch(`/api/summary/${id}`, { signal }).then((r) => j<SummaryReply>(r)),
   make: (id: string) => send("POST", `/api/summary/${id}`).then((r) => j<SummaryReply>(r)),
+};
+
+import type { EvidenceRef } from "../shared/evidence.ts";
+import type { ContextResponse, DuplicateCandidate, EvidenceBoard, EvidenceCard, HiddenSource, NamedWorkspace, RevisionInfo, WatchDiff, WatchState, WorkspaceState } from "../shared/workflow.ts";
+
+type WatchReply = WatchState & {revisions:RevisionInfo[]};
+const workflowPath = (group:string,id:string) => `/api/${group}/${encodeURIComponent(id)}`;
+export const workflowApi = {
+  sessions: () => fetch("/api/workspaces").then(j<NamedWorkspace[]>),
+  save: (name:string,workspace:WorkspaceState) => send("POST","/api/workspaces",{name,workspace}).then(j<NamedWorkspace>),
+  rename: (id:string,name:string) => send("PATCH",workflowPath("workspaces",id),{name}).then(ok),
+  removeSession: (id:string) => send("DELETE",workflowPath("workspaces",id)).then(ok),
+  boards: () => fetch("/api/evidence-boards").then(j<EvidenceBoard[]>),
+  newBoard: (name:string) => send("POST","/api/evidence-boards",{name}).then(j<EvidenceBoard>),
+  cards: (id:string) => fetch(workflowPath("evidence-boards",id)+"/cards").then(j<EvidenceCard[]>),
+  addCard: (id:string, data:EvidenceRef & {page?:number|null; comment?:string}) =>
+    send("POST",workflowPath("evidence-boards",id)+"/cards",data).then(j<EvidenceCard>),
+  editCard: (id:string, data:{direction?:-1|1;comment?:string}) => send("PATCH",workflowPath("evidence-cards",id),data).then(ok),
+  removeCard: (id:string) => send("DELETE",workflowPath("evidence-cards",id)).then(ok),
+  context: (noteId:string,selection:string,signal:AbortSignal,exclude?:string|null) => fetch("/api/work-context",{
+    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({noteId,selection,exclude}),signal,
+  }).then(j<ContextResponse>),
+  hidden: () => fetch("/api/resurface-hidden").then(j<HiddenSource[]>),
+  hide: (id:string,forever:boolean) => send("PUT",workflowPath("resurface-hidden",id),{forever}).then(ok),
+  unhide: (id:string) => send("DELETE",workflowPath("resurface-hidden",id)).then(ok),
+  duplicates: (id:string) => fetch(workflowPath("duplicates",id)).then(j<DuplicateCandidate[]>),
+  reviewDuplicate: (id:string,other:string,verdict:DuplicateCandidate["verdict"]) => send("PUT",workflowPath("duplicates",id),{other,verdict}).then(ok),
+  watch: (id:string) => fetch(workflowPath("source-watch",id)).then(j<WatchReply>),
+  enableWatch: (id:string,enabled:boolean) => send("PUT",workflowPath("source-watch",id),{enabled}).then(j<WatchReply>),
+  checkWatch: (id:string) => send("POST",workflowPath("source-watch",id)+"/check").then(j<WatchReply>),
+  diff: (id:string,before:string,after:string) => fetch(workflowPath("source-watch",id)+"/diff?"+new URLSearchParams({before,after})).then(j<WatchDiff>),
 };

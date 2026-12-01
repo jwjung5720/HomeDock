@@ -8,10 +8,12 @@ export default function JobsPopup({
   nas,
   mode,
   setMode,
+  onOpen,
 }: {
   jobs: Job[];
   nas: { done: number; total: number; current: string | null } | null;
   mode: "open" | "min" | "closed";
+  onOpen?: (id:string)=>void;
   setMode: (m: "open" | "min" | "closed") => void;
 }) {
   const nasBusy = !!nas && nas.total > 0;
@@ -58,8 +60,9 @@ export default function JobsPopup({
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm">{j.name}</div>
-                  <div className={`truncate text-xs ${j.state === "failed" ? "text-bad" : "text-muted-foreground"}`}>{j.step}</div>
+                  <div className={`truncate text-xs ${j.state === "failed" ? "text-bad" : "text-muted-foreground"}`}>{j.bookmarkId && j.state==="running" ? "저장됨 · 색인 중 · " : ""}{j.step}</div>
                 </div>
+                {j.bookmarkId && onOpen && <button className="rf-chip-btn" onClick={()=>onOpen(j.bookmarkId!)}>열기</button>}
                 {j.state === "running" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                 {j.state === "done" && <CircleCheck className="h-4 w-4 text-ok" />}
                 {j.state === "failed" && <CircleAlert className="h-4 w-4 text-bad" />}

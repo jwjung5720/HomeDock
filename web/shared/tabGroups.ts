@@ -44,11 +44,13 @@ export function moveWorkspaceTab<T extends Groupable>(tabs: T[], from: string, t
   return next;
 }
 
-export function resourceTabKey(note: string | null, source: string | null): string | null {
-  return source ? "source:" + source : note ? "note:" + note : null;
+export const TAB_INSTANCE = /^[a-f0-9]{16}$/;
+export function resourceTabKey(note: string | null, source: string | null, instance?: string | null): string | null {
+  const base = source ? "source:" + source : note ? "note:" + note : null;
+  return base && instance && TAB_INSTANCE.test(instance) ? base + "~" + instance : base;
 }
 
-export function isResourceTab(tab: { key?: unknown; note?: unknown; source?: unknown } | null): boolean {
-  const key = resourceTabKey(typeof tab?.note === "string" ? tab.note : null, typeof tab?.source === "string" ? tab.source : null);
+export function isResourceTab(tab: { key?: unknown; note?: unknown; source?: unknown; instance?: unknown } | null): boolean {
+  const key = resourceTabKey(typeof tab?.note === "string" ? tab.note : null, typeof tab?.source === "string" ? tab.source : null, typeof tab?.instance === "string" ? tab.instance : null);
   return key !== null && key === tab?.key;
 }

@@ -17,6 +17,8 @@ import { api, locateApi, similarApi, todosApi } from "../api.ts";
 import { isoDay } from "./Calendar.tsx";
 import { MarkList } from "./Marks.tsx";
 import AttachNote from "./AttachNote.tsx";
+import { DuplicateReview, SourceWatch } from "./SourceWorkflows.tsx";
+import type { BoardDraft } from "./WorkflowPanels.tsx";
 import { toast } from "./Toast.tsx";
 import { fmtDate, KIND, placeLabel, Segs, Source, useMedia } from "./ui.tsx";
 
@@ -63,9 +65,13 @@ export default function Detail({
   onCopyToNote,
   onOpenEvidence,
   onGone,
+  onEvidenceBoard, onOpenRelated, onPage,
 }: {
   /** the item no longer exists (deleted, or a stale tab or link): the app closes it instead of showing a dead page */
   onGone?: () => void;
+  onEvidenceBoard?: (draft:BoardDraft)=>void;
+  onPage?: (page:number)=>void;
+  onOpenRelated?: (id:string)=>void;
   id: string;
   docked?: boolean;
   passive?: boolean;
@@ -373,7 +379,7 @@ export default function Detail({
                 if (place) setStale(true);
                 locateApi.marks(id).then(setMarks, () => {});
               }}/> :
-            <div ref={textRef} className="scroll-thin relative h-full w-full overflow-auto px-5 py-5 sm:px-9">
+            <div ref={textRef} data-workflow-source-scroll className="scroll-thin relative h-full w-full overflow-auto px-5 py-5 sm:px-9">
               {showMarkdown ? <article className="rf-note-preview rf-resource-document"><Markdown remarkPlugins={[remarkGfm, remarkInlineMarks]}>{raw?.text ?? d.text ?? ""}</Markdown></article>
                 : <div className="rf-resource-document whitespace-pre-wrap break-words text-base leading-8"><Segs segs={segs} /></div>}
             </div>
@@ -432,6 +438,8 @@ export default function Detail({
       <AiSummaryBox id={d.id} hasText={!!(d.text || raw?.text)} />
       {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
       <MakeTodo id={d.id} title={d.title} />
+      {!passive && onOpenRelated && <DuplicateReview id={d.id} onOpen={onOpenRelated}/>}
+      {!passive && <SourceWatch id={d.id} web={d.where.type==="web"}/>}
       {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}
       {d.kind !== "text" && (
         <div>
@@ -450,6 +458,25 @@ export default function Detail({
       )}
     </div>
   );
+  function addBoardEvidence() {
+    if (!onEvidenceBoard || !d || !raw) return;
+    let range: { start:number; end:number } | null = editorSelection;
+    const selection = window.getSelection();
+    if (!range && raw.text && selection?.toString() && [textRef.current,activeQuote.current,passageQuote.current].some(el=>el?.contains(selection.anchorNode)&&el.contains(selection.focusNode))) {
+      const quote = selection.toString();
+      const first = raw.text.indexOf(quote);
+      if (active?.quote === quote && raw.text.slice(active.start,active.end) === quote) range = active;
+      else if (first >= 0 && raw.text.indexOf(quote,first+1) === -1) range = {start:first,end:first+quote.length};
+      else { toast("선택한 글을 원문에서 하나로 확인하지 못했어요. 앞뒤 문장까지 골라 주세요."); return; }
+    }
+    if (!range && active) range=active;
+    if (!range && raw.text && passage) range=passagePlace(raw.text,passage);
+    const end = range ? Math.min(range.end,range.start+1000) : 0;
+    const quote = range ? raw.text?.slice(range.start,end) || null : null;
+    if (!quote && !(d.original && (d.kind==="pdf"||d.kind==="image"))) {toast("본문에서 근거로 저장할 문장을 먼저 선택해 주세요.");return;}
+    onEvidenceBoard({itemId:d.id,start:range?.start??0,end,quote,revision:raw.revision,page});
+  }
+
   const hasPlace = !!(notice || stale || active || passage || needsOcr || (d?.kind === "pdf" && page !== null));
 
   return (
@@ -462,6 +489,15 @@ export default function Detail({
           돌아가기
         </button>
         <span className="line-clamp-2 min-w-0 flex-1 break-keep px-1 text-sm font-medium leading-tight [overflow-wrap:anywhere] sm:text-sm">{d?.title}</span>
+        {d?.kind==="pdf" && onPage && <form className="flex shrink-0 items-center gap-1" onSubmit={event=>{
+          event.preventDefault();
+          const next=Number(new FormData(event.currentTarget).get("page"));
+          if (Number.isInteger(next)&&next>0) {setActive(null);onPage(next);}
+        }}>
+          <input key={page} type="number" name="page" aria-label="PDF 쪽 번호" min={1} max={pages||10000} defaultValue={page??1} className="w-14 rounded border border-border bg-background px-1 py-1 text-xs"/>
+          <button className="rf-chip-btn" type="submit">이동</button>
+        </form>}
+        {d && raw && onEvidenceBoard && <button className="rf-chip-btn" onMouseDown={event=>event.preventDefault()} onClick={addBoardEvidence}>근거에 추가</button>}
         {format === "markdown" && (editable || (!place && !active && !q && !hint?.query && !hint?.line)) && <button type="button" className="rf-chip-btn" aria-pressed={plain} onClick={() => setPlain(!plain)}>{plain ? "서식 보기" : "Markdown 원문"}</button>}
         {storedTextFile && raw?.text != null && !fitsEditor && <span className="text-xs text-muted-foreground">1MB 초과 · 읽기 전용</span>}
         {format && id.startsWith("nas:") && typeof raw?.text === "string" && onCopyToNote && <button type="button" disabled={copying}

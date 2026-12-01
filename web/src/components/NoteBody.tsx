@@ -489,6 +489,17 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       <button {...fmt(() => format("- [ ] "))}>할 일</button>
       <button {...fmt(() => format("> "))}>인용</button>
       <span aria-hidden />
+      <button {...fmt(() => {
+        const editor = input.current?.view;
+        if (!editor) return;
+        const {from,to} = editor.state.selection.main;
+        if (from === to) return;
+        dispatchEvent(new CustomEvent("refind:board-note", {detail:{id:sync.id,from,to:Math.min(to,from+1000),quote:editor.state.sliceDoc(from,Math.min(to,from+1000))}}));
+      })}>근거에 추가</button>
+      <button {...fmt(() => {
+        const editor = input.current;
+        if(editor)dispatchEvent(new CustomEvent("refind:capture-text",{detail:editor.value.slice(editor.selectionStart,editor.selectionEnd)}));
+      })}>자료에 저장</button>
       <button {...fmt(findSupport)} title="고른 글을 뒷받침하는 원문 찾기 (Ctrl Shift E)">근거 찾기</button>
     </div>}
     {find && !preview && <FindPanel s={find} onClose={() => { findAbort.current?.abort(); setFind(null); input.current?.focus({ preventScroll: true }); }} onCite={(c, i) => void citeSupport(c, i)} />}

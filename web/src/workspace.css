@@ -570,3 +570,33 @@
 .rf-lib-bulk button{white-space:nowrap}
 @media (max-width:1279px){.rf-lib{grid-template-columns:176px minmax(0,1fr)}}
 @media (max-width:899px){.rf-lib{grid-template-columns:minmax(0,1fr)}.rf-lib-wide{display:none}}
+
+.rf-workflow-dialog {
+  margin: auto; inline-size: min(38rem, calc(100% - 1.5rem)); max-block-size: min(44rem, calc(100% - 2rem));
+  padding: 0; overflow: auto; border: 1px solid hsl(var(--border)); border-radius: 10px;
+  background: hsl(var(--background)); color: hsl(var(--foreground));
+}
+.rf-workflow-dialog::backdrop { background: rgb(0 0 0 / .40); }
+.rf-workflow-dialog > header { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; border-bottom: 1px solid hsl(var(--border)); }
+.rf-workflow-dialog h2 { font-size: 1rem; font-weight: 650; }
+.rf-workflow-body { padding: .9rem; display: grid; align-content: start; gap: .7rem; font-size: .875rem; }
+.rf-workflow-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.rf-workflow-title { display: grid; flex: 1; min-inline-size: 9rem; overflow-wrap: anywhere; }
+.rf-workflow-body input:not([type=checkbox]), .rf-workflow-body select, .rf-workflow-inline select {
+  min-inline-size: 0; max-inline-size: 100%; padding: .4rem .5rem; border: 1px solid hsl(var(--border)); border-radius: 5px; background: hsl(var(--background)); color: inherit;
+}
+.rf-workflow-body input:not([type=checkbox]) { flex: 1 0 9rem; }
+.rf-workflow-body button:not(.rf-icon), .rf-workflow-inline button {
+  padding: .32rem .55rem; border: 1px solid hsl(var(--border)); border-radius: 5px; font-size: .8rem;
+}
+.rf-workflow-body button:hover:not(:disabled), .rf-workflow-inline button:hover:not(:disabled) { background: hsl(var(--accent)); }
+.rf-workflow-body button:disabled, .rf-workflow-inline button:disabled { opacity: .5; }
+.rf-workflow-body small, .rf-workflow-inline small { color: hsl(var(--muted-foreground)); }
+.rf-workflow-entry { display: grid; gap: .4rem; padding-block: .7rem; border-top: 1px solid hsl(var(--border)); overflow-wrap: anywhere; }
+.rf-workflow-entry button { justify-self: start; }
+.rf-workflow-body blockquote { white-space: pre-wrap; padding-inline-start: .6rem; border-inline-start: 2px solid hsl(var(--border)); }
+.rf-workflow-inline { display: grid; justify-items: start; gap: .55rem; font-size: .85rem; }
+.rf-workflow-diff { max-block-size: 15rem; max-inline-size: 100%; overflow: auto; white-space: pre-wrap; font-size: .75rem; }
+
+.rf-rtabs { overflow-x: auto; scrollbar-width: thin; }
+.rf-rtabs > button { flex-shrink: 0; white-space: nowrap; }

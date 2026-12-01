@@ -44,6 +44,8 @@ export interface Job {
   name: string;
   kind: Kind;
   bookmarkId: string | null;
+  duplicate?: "url" | "bytes";
+  requestId?: string;
   state: JobState;
   step: string; // shown to the user, Korean
   startedAt: string;

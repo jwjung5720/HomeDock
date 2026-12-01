@@ -2,8 +2,8 @@ import AiChat from "./components/AiChat.tsx";
 import { PanelLeftOpen, Columns2, Maximize2, CalendarDays, HardDrive, History, Home, Inbox, Orbit, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
-import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
-import { isResourceTab, moveWorkspaceTab, readTabGroups, resourceTabKey, type TabGroup } from "../shared/tabGroups.ts";
+import { api, askApi, locateApi, mapApi, nasApi, notesApi, todosApi } from "./api.ts";
+import { isResourceTab, moveWorkspaceTab, readTabGroups, resourceTabKey, TAB_INSTANCE, type TabGroup } from "../shared/tabGroups.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
@@ -30,6 +30,8 @@ import JobsPopup from "./components/JobsPopup.tsx";
 import { ResultRow } from "./components/ResultCard.tsx";
 import { applyTheme, KIND, LoadFailed, readTheme, type ThemePref, useMedia } from "./components/ui.tsx";
 import Library from "./components/Library.tsx";
+import { EvidenceBoards, WorkContext, WorkflowDialog, WorkspaceSessions, type BoardDraft } from "./components/WorkflowPanels.tsx";
+import type { WorkspaceState } from "../shared/workflow.ts";
 
 const MapPage = lazy(() => import("./components/MapPage.tsx"));
 const views = ["home", "all", "folders", "notes", "calendar", "map"] as const;
@@ -45,7 +47,9 @@ function readHash(hash = location.hash) {
   const view = views.find((candidate) => candidate === v)
     ?? (v === "projects" || v === "activity" ? "all" : hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
   const note = h.get("note");
+  const instance = h.get("tab");
   return {
+    instance:instance&&TAB_INSTANCE.test(instance)?instance:null,
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
     // a place in a document (sentence search, evidence link): checked against today's text before anything is painted
     ref: parseEvidenceHash(hash),
@@ -65,7 +69,7 @@ function readHash(hash = location.hash) {
   };
 }
 type Mode = "word" | "sentence";
-function hashFor(s: { globalResults?: boolean; focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
+function hashFor(s: { instance?:string|null; globalResults?: boolean; focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
@@ -83,6 +87,7 @@ function hashFor(s: { globalResults?: boolean; focus?: string | null; view: View
   }
   if (s.view === "home" && s.open && (s.q || s.kind)) h.set("view", "home");
   if (s.open) h.set("open", s.open);
+  if (s.instance && (s.open || (s.view==="notes"&&s.note))) h.set("tab",s.instance);
   if (s.open && s.place) {
     h.set("at", `${s.place.hit.start}-${s.place.hit.end}`);
     h.set("rev", s.place.revision);
@@ -127,7 +132,7 @@ export default function App() {
       const tabs = (raw.tabs as DeskTab[]).filter(isResourceTab);
       const keys = new Set(tabs.map((tab) => tab.key));
       const snaps = (raw.snaps as [string, unknown][]).filter((entry) => Array.isArray(entry) && keys.has(entry[0]));
-      return {tabs, snaps, activeHash: raw.activeHash as unknown, groups: raw.groups as unknown};
+      return {tabs, snaps, activeHash: raw.activeHash as unknown, groups: raw.groups as unknown, layout:raw.version===1 ? raw as WorkspaceState : null};
     } catch { return null; }
   }, []);
   const init = useMemo(() => readHash(location.hash || (typeof saved?.activeHash === "string" ? saved.activeHash : "")), [saved]);
@@ -145,10 +150,20 @@ export default function App() {
   const [input, setInput] = useState(init.q);
   const [kind, setKind] = useState<Kind | null>(init.kind);
   const [open, setOpen] = useState<string | null>(init.open);
+  const [tabCopy,setTabCopy] = useState<{base:string|null;token:string}|null>(()=>init.instance?{base:resourceTabKey(init.view==="notes"?init.note:null,init.open),token:init.instance}:null);
   const [deskReference, setDeskReference] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
+  const [selectedCapture,setSelectedCapture]=useState("");
+  useEffect(()=>{
+    const capture=(event:Event)=>{
+      const text=(event as CustomEvent<string>).detail;
+      if(typeof text==="string"&&text.trim()){setSelectedCapture(text.slice(0,50000));setAdding(true);}
+    };
+    addEventListener("refind:capture-text",capture);
+    return ()=>removeEventListener("refind:capture-text",capture);
+  },[]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsMode, setJobsMode] = useState<"open" | "min" | "closed">("min");
   const [health, setHealth] = useState<Health | null>(null);
@@ -216,6 +231,7 @@ export default function App() {
     opener.current = null;
     openOrigin.current = null;
     setOpen(null);
+    setTabCopy(null);
     setDeskReference(false);
     setPlace(null);
     setHint(null);
@@ -239,6 +255,7 @@ export default function App() {
     setNotice(null);
     setSourceOnly(false);
     setDeskReference(!!at?.besideDesk);
+    setTabCopy(old=>old?.base==="source:"+id?old:null);
     setOpen(id);
   }, []);
   const [returning, setReturning] = useState<{ el: HTMLElement | null; scrollBox: HTMLElement | null; scrollTop: number } | null>(null);
@@ -282,6 +299,8 @@ export default function App() {
   }, [searching]);
 
   const [noteId, setNoteIdRaw] = useState<string | null>(init.note);
+  const activeBase = resourceTabKey(view==="notes"?noteId:null,open);
+  const activeInstance = tabCopy?.base===activeBase?tabCopy?.token??null:null;
   const [noteSearch, setNoteSearch] = useState(false);
   const [creating, setCreating] = useState(false);
   // what the viewer says about a place opened from a note or an address; shown only while that place is open
@@ -291,15 +310,15 @@ export default function App() {
   const ignoreHashChange = useRef<string | null>(null);
   useEffect(() => {
     if (pendingCitation.current && !pendingCitation.current.signal.aborted) return;
-    writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint });
+    writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint,instance:activeInstance });
     renderedUrl.current = location.href;
-  }, [view, day, q, kind, open, loc, mode, place, globalResults, noteId, mapFocus, hint]);
+  }, [view, day, q, kind, open, loc, mode, place, globalResults, noteId, mapFocus, hint,activeInstance]);
   // The open original is a layer with its own history entry, so the browser / phone Back closes it instead of leaving ReFind.
   // Every other way of closing it ("돌아가기", Esc, switching views) takes that entry back out.
   const viewerEntry = useRef(false);
   const ownBack = useRef(false); // the next popstate is our own history.back()
   const hashNow = useRef(() => {});
-  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint });
+  hashNow.current = () => writeHash({ view, day, q, kind, open, loc, mode, place, globalResults, note: noteId, focus: mapFocus, hint,instance:activeInstance });
   const popRef = useRef(() => {});
   popRef.current = () => {
     viewerEntry.current = false;
@@ -380,6 +399,7 @@ export default function App() {
     addressViewer.current = !!h.open;
     setHint(h.hint);
     setOpen(h.open);
+    setTabCopy(h.instance?{base:resourceTabKey(h.view==="notes"?h.note:null,h.open),token:h.instance}:null);
     if (h.open && h.ref) void openRef(h.ref, "link");
     else {
       setPlace(null);
@@ -444,6 +464,7 @@ export default function App() {
       setNoteSearch(false);
       setOpen(null);
       setPlace(null);
+      setTabCopy(old=>old?.base==="note:"+id?old:null);
       setNoteId(id);
       setView("notes");
       setDrawer(false);
@@ -512,7 +533,12 @@ export default function App() {
   }, [setNoteId]);
   // memo and original side by side once there is room for both (narrower: the original takes the screen)
   const wideEditor = useMedia("(min-width: 1000px)");
-  const [lead,setLead] = useState<{id:string;query:string;place:Place|null;hint:OpenHint|null}|null>(null);
+  type Lead = {id:string;query:string;place:Place|null;hint:OpenHint|null;tab?:string};
+  const [lead,setLead] = useState<Lead|null>(()=>{
+    const tab=resourceTabKey(init.view==="notes"?init.note:null, init.open, init.instance);
+    const savedTab=saved?.snaps.find(entry=>entry[0]===tab)?.[1] as {lead?:Lead}|undefined;
+    return savedTab?.lead??null;
+  });
   useEffect(()=>{if(!open)setLead(null)},[open]);
   const [sourceOnly,setSourceOnly] = useState(false);
   const stored = (key: string, fallback: number) => { try { const n = Number(localStorage.getItem(key)); return n > 0 ? n : fallback; } catch { return fallback; } };
@@ -522,16 +548,44 @@ export default function App() {
   const [sourceFilter,setSourceFilter] = useState("");
   const [tagFilter,setTagFilter] = useState("");
   const writingContext = (view === "notes" && !!noteId) || (view === "home" && deskReference);
-  const fullOriginal = !!open && !restoring && !writingContext;
-  const dockOriginal = wideEditor && !!open && !restoring && writingContext;
+  const splitSources = wideEditor && !!lead && !!open;
+  const fullOriginal = !!open && !restoring && !writingContext && !splitSources;
+  const dockOriginal = wideEditor && !!open && !restoring && (writingContext || splitSources);
   // beside a memo: one panel with three tabs (the original being quoted, the memo's quotes, what Claude read)
   // Writing starts as one full-width page: the panel comes with an original (a citation, "/ 자료 인용", Ctrl K) or
   // when asked for with its button, and only for this memo while it is open. Nothing is remembered across visits,
   // so an empty panel never comes back by itself (the old "refind-note-panel" setting is dropped).
-  const [notePanel, setNotePanel] = useState(false);
+  const [restoredLayout] = useState<WorkspaceState|null>(() => {
+    try {return JSON.parse(sessionStorage.getItem("refind-restore-layout")??"null");} catch {return null;}
+  });
+  useEffect(()=>{sessionStorage.removeItem("refind-restore-layout")},[]);
+  const [notePanel, setNotePanel] = useState(!!(restoredLayout??saved?.layout)?.notePanel);
   useEffect(() => { try { localStorage.removeItem("refind-note-panel"); } catch {} }, []);
-  useEffect(() => { setNotePanel(false); }, [noteId]);
-  const [noteTab, setNoteTab] = useState<"source" | "links" | "reads">("source");
+  const [noteTab, setNoteTab] = useState<NonNullable<WorkspaceState["noteTab"]>>((restoredLayout??saved?.layout)?.noteTab??"source");
+  const previousPanelNote = useRef(noteId);
+  useEffect(() => {
+    if (previousPanelNote.current !== noteId && noteTab!=="context" && noteTab!=="evidence") setNotePanel(false);
+    previousPanelNote.current = noteId;
+  }, [noteId,noteTab]);
+  const [workflowDialog,setWorkflowDialog] = useState<"sessions"|"board"|"context"|null>(null);
+  const [boardDraft,setBoardDraft] = useState<BoardDraft>();
+  const openBoard = (draft?:BoardDraft) => {setBoardDraft(draft);setWorkflowDialog("board");};
+  const closeWorkflow = () => {setWorkflowDialog(null);setBoardDraft(undefined);};
+  useEffect(()=>{
+    const handler = (event:Event) => {
+      const {id,from,to,quote} = (event as CustomEvent<{id:string;from:number;to:number;quote:string}>).detail;
+      const editor = syncs.peek(id);
+      if (!editor)return;
+      void editor.flush().then(()=>{
+        const note=editor.state.note;
+        if (note?.body.slice(from,to)!==quote) {toast("메모를 저장한 뒤 다시 근거에 추가해 주세요.");return;}
+        openBoard({itemId:"note:"+id,start:from,end:to,quote,revision:note.revision});
+      });
+    };
+    addEventListener("refind:board-note",handler);
+    return ()=>removeEventListener("refind:board-note",handler);
+  },[]);
+  useEffect(()=>{ if((restoredLayout??saved?.layout)?.sourceOnly)setSourceOnly(true); },[restoredLayout]);
   // an original opening shows it; with it closed and the panel kept open, the panel shows the memo's links instead of an empty 원문 tab
   useEffect(() => { setNoteTab((t) => (open ? "source" : t === "source" ? "links" : t)); }, [open]);
   /** close the panel (and the original in it) and go on writing where the caret and selection were */
@@ -752,18 +806,63 @@ export default function App() {
     setSourceNames(prev => prev[id]?.title === title && prev[id]?.kind === kind ? prev : {...prev,[id]:{title,kind}});
   },[]);
   const memoKey = resourceTabKey(view === "notes" ? noteId : null, null);
-  const tabKey = resourceTabKey(view === "notes" ? noteId : null, open);
+  const tabKey = resourceTabKey(view === "notes" ? noteId : null, open,activeInstance);
   const label = open ? sourceNames[open]?.title || items?.find(i=>i.id===open)?.title || "원문" : viewNames.notes;
   const snapshot = {view,day,mode,globalResults,deskReference,place,mapFocus,loc,q,kind,open,noteId,hint,notice,noteSearch,sourceOnly,sourceFilter,tagFilter,lead};
   const historyByTab = useRef(new Map<string, typeof snapshot>((saved?.snaps ?? []) as [string, typeof snapshot][]));
   // saved right away when the set of tabs changes, a moment later for what a tab shows, and when the page goes away
   const saveTabs = useRef(() => {});
+  const restoringNamed = useRef(false);
+  const scrollByTab = useRef<Record<string,number>>((restoredLayout??saved?.layout)?.scroll??{});
+  const makeWorkspace = ():WorkspaceState => ({
+    version:1, tabs, groups:tabGroups.filter(g=>tabs.some(t=>t.group===g.id)),
+    activeHash:"#"+hashFor({...snapshot,note:noteId,focus:mapFocus,instance:activeInstance}),
+    snaps:tabs.map(t=>[t.key,historyByTab.current.get(t.key)]).filter(([,value])=>value),
+    panelWidth,sourceWidth,sideRail:rail,notePanel,noteTab,sourceOnly,scroll:{...scrollByTab.current},
+    mapLayout:sessionStorage.getItem("refind-map-view")?.slice(0,80_000),
+  });
+  const resumeWorkspace = async (workspace:WorkspaceState) => {
+    const dirty = syncs.all().filter(s=>s.dirty);
+    await Promise.all(dirty.map(s=>s.flush()));
+    const desk=deskDraft();
+    const textDraft=tabs.some(tab=>tab.source&&localStorage.getItem("refind-text-draft:"+tab.source));
+    if ((dirty.some(s=>s.dirty)||textDraft||desk.title.trim()||desk.body.trim()) &&
+      !confirm("저장되지 않은 글이 있어요. 이 브라우저에 초안을 보관한 채 작업을 열까요?")) return;
+    localStorage.setItem("refind-tabs",JSON.stringify(workspace));
+    localStorage.setItem("refind-panel-width",String(workspace.panelWidth));
+    localStorage.setItem("refind-source-width",String(workspace.sourceWidth));
+    localStorage.setItem("refind-side",workspace.sideRail?"rail":"open");
+    if (workspace.mapLayout) sessionStorage.setItem("refind-map-view",workspace.mapLayout);
+    else sessionStorage.removeItem("refind-map-view");
+    sessionStorage.setItem("refind-restore-layout",JSON.stringify(workspace));
+    restoringNamed.current=true;
+    history.replaceState(null,"",location.pathname+location.search+workspace.activeHash);
+    location.reload();
+  };
+  useEffect(()=>{
+    if(!tabKey)return;
+    const key=tabKey;
+    const nodes = ["main [data-scroll]", "[data-workflow-source-scroll]"];
+    let tries = 0;
+    const restore = setInterval(()=>{
+      nodes.forEach((selector,index)=>{
+        const el = document.querySelector<HTMLElement>(selector);
+        const top = scrollByTab.current[key+":"+index];
+        if(el&&top)el.scrollTop=top;
+      });
+      if(++tries>=4)clearInterval(restore);
+    },60);
+    const track = (event:Event) => {
+      if (!(event.target instanceof HTMLElement))return;
+      const index=nodes.findIndex(selector=>event.target instanceof HTMLElement&&event.target.matches(selector));
+      if(index>=0)scrollByTab.current[key+":"+index]=event.target.scrollTop;
+    };
+    addEventListener("scroll",track,true);
+    return ()=>{clearInterval(restore);removeEventListener("scroll",track,true)};
+  },[tabKey]);
   saveTabs.current = () => {
-    try { localStorage.setItem("refind-tabs", JSON.stringify({
-      tabs,
-      groups: tabGroups.filter((g) => tabs.some((t) => t.group === g.id)),
-      activeHash: "#" + hashFor({ ...snapshot, note: noteId, focus: mapFocus }),
-      snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch (e) { console.warn("tabs not saved", e); }
+    if (!restoringNamed.current) try { localStorage.setItem("refind-tabs",JSON.stringify(makeWorkspace())); }
+    catch (e) { console.warn("tabs not saved", e); }
   };
   useLayoutEffect(() => {
     const history = historyByTab.current;
@@ -778,7 +877,7 @@ export default function App() {
   useEffect(() => { const bye = () => saveTabs.current(); addEventListener("pagehide", bye); return () => removeEventListener("pagehide", bye); }, []);
   useLayoutEffect(() => {
     if (!tabKey) return;
-    const row: DeskTab = {key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined};
+    const row: DeskTab = {key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined,instance:activeInstance??undefined};
     setTabs((prev) => {
       const withMemo: DeskTab[] = open && memoKey && !prev.some((t) => t.key === memoKey)
         ? [...prev, {key:memoKey,view:"notes",note:noteId,source:null,label:viewNames.notes}]
@@ -790,20 +889,39 @@ export default function App() {
       if (old.label === nextLabel && old.kind === nextKind && old.note === noteId && old.view === view) return withMemo;
       return withMemo.map((t) => t.key === tabKey ? {...row,label:nextLabel,kind:nextKind,group:t.group} : t);
     });
-  }, [tabKey,memoKey,label,view,noteId,open,sourceNames]);
-  const selectTab = (key:string) => {
-    const t=historyByTab.current.get(key);
-    if(!t || key===tabKey)return;
+  }, [tabKey,memoKey,label,view,noteId,open,sourceNames,activeInstance]);
+  const showTab = (t:typeof snapshot, instance?:string) => {
+    const base=resourceTabKey(t.view==="notes"?t.noteId:null,t.open);
+    setTabCopy(instance?{base,token:instance}:null);
     pendingCitation.current?.abort();setSearching(false);setDrawer(false);setView(views.includes(t.view) ? t.view : "all");setDay(t.day);setMode(t.mode);setGlobalResults(!!t.globalResults);setDeskReference(!!t.deskReference);
     setPlace(t.place);setMapFocus(t.mapFocus);setLoc(t.loc);setQ(t.q);setInput(t.q);setKind(t.kind);setOpen(t.open);
     setNoteId(t.noteId);setHint(t.hint);setNotice(t.notice);setNoteSearch(t.noteSearch);setSourceOnly(t.sourceOnly);setLead(t.lead);
     setSourceFilter(t.sourceFilter);setTagFilter(t.tagFilter);
   };
+  const selectTab = (key:string) => {
+    const t=historyByTab.current.get(key);
+    if(t&&key!==tabKey)showTab(t,tabs.find(tab=>tab.key===key)?.instance);
+  };
+  const duplicateTab = (key:string) => {
+    const source=tabs.find(tab=>tab.key===key);
+    const original=historyByTab.current.get(key);
+    if (!source||!original)return;
+    const instance=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,"0")).join("");
+    const copy=resourceTabKey(source.note,source.source,instance)!;
+    historyByTab.current.set(copy,original);
+    setTabs(old=>{
+      const at=old.findIndex(tab=>tab.key===key);
+      return [...old.slice(0,at+1),{...source,key:copy,instance},...old.slice(at+1)];
+    });
+    showTab(original,instance);
+  };
   const attachTab=(key:string)=>{
     const target=historyByTab.current.get(key);
-    if(!target?.open||target.open===open)return;
-    if(open)setLead({id:open,query:hint?.query??hl,place,hint});
+    if(!target?.open||key===tabKey)return;
+    if(open)setLead({id:open,query:hint?.query??hl,place,hint,tab:tabKey??undefined});
     openItem(target.open,{place:target.place,hint:target.hint});
+    const instance=tabs.find(item=>item.key===key)?.instance;
+    setTabCopy(instance?{base:"source:"+target.open,token:instance}:null);
   };
   const closeTab=(key:string)=>{
     const index=tabs.findIndex(t=>t.key===key);
@@ -880,9 +998,38 @@ export default function App() {
     setGlobalResults(false);setMode("word");setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
   };
   // the same places as the sidebar, plus the two ways to add something; found in Ctrl K by any of their words
+  const openWorkflowSource = async (ref:EvidenceRef,page?:number|null) => {
+    closeWorkflow();
+    if (ref.itemId.startsWith("note:")) {
+      const id=ref.itemId.slice(5);
+      try {
+        const n=await notesApi.get(id);
+        if(!n){toast("근거의 원본 메모를 찾지 못했어요.");return;}
+        const checked=checkEvidence(n.body,n.revision,ref);
+        if ("hit" in checked) showNoteLine(id,checked.hit.line);
+        else toast("메모가 바뀌어 인용 위치를 확인하지 못했어요.");
+        openNote(id);
+      } catch {toast("근거의 원본 메모를 읽지 못했어요.");}
+      return;
+    }
+    setNoteTab("source");
+    if (!ref.quote) openItem(ref.itemId,{hint:{page:page??null,line:null}});
+    else await openRef(ref,view==="notes"?"note":"link");
+  };
+  const mapWorkflowSource = (id:string) => {
+    void mapApi().then(data=>{
+      if(!data.nodes.some(node=>node.id===id)){toast("이 자료는 아직 지도에서 볼 수 없어요.");return;}
+      closeWorkflow();setMapFocus(id);navigate("map");
+    }).catch(()=>toast("지도를 불러오지 못했어요."));
+  };
   const paletteCommands: { label: string; words: string[]; Icon: typeof Home; run: () => void }[] = [
     { label: "새 메모", words: ["새 메모", "메모 만들기", "new note"], Icon: NotebookPen, run: () => void newNote() },
     { label: "자료 넣기", words: ["자료 넣기", "업로드", "파일 넣기", "링크 저장", "add"], Icon: Plus, run: () => setAdding(true) },
+    { label: "작업 세션", words: ["작업 세션","현재 작업 저장","작업 복원","workspace"], Icon: History, run: () => setWorkflowDialog("sessions") },
+    { label: "근거 보드", words: ["근거 보드","발췌","evidence"], Icon: Inbox, run: () => openBoard() },
+    ...(view==="notes"&&noteId?[{label:"관련 자료",words:["관련 자료","추천","재발견"],Icon:Search,run:()=>{
+      if(wideEditor){setNotePanel(true);setNoteTab("context")}else setWorkflowDialog("context");
+    }}]:[]),
     { label: "홈", words: ["홈", "home", "처음"], Icon: Home, run: openHome },
     { label: "자료함", words: ["자료함", "라이브러리", "library"], Icon: Inbox, run: () => showLibrary({}) },
     { label: "NAS", words: ["nas", "나스", "폴더", "파일"], Icon: HardDrive, run: () => navigate("folders") },
@@ -900,14 +1047,14 @@ export default function App() {
         {!sideShown && !phone && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
         {tabKey && <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
-          select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} rememberLabel={rememberLabel}
+          select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} duplicate={duplicateTab} rememberLabel={rememberLabel}
           groupTab={groupTab} createGroup={createGroup} editGroup={editGroup} removeGroup={removeGroup}
-          create={() => void newNote()} search={() => setSearching(true)} compactLeft={!sideShown} />}
+          create={() => void newNote()} search={() => setSearching(true)} sessions={()=>setWorkflowDialog("sessions")} compactLeft={!sideShown} />}
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={fullOriginal || (!!open && wideEditor && sourceOnly)} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" ? "overflow-hidden" : "overflow-auto"}`}>
-          {lead && open && lead.id!==open && wideEditor ? (
+          {lead && open && (lead.id!==open||lead.tab!==tabKey) && wideEditor ? (
             <div className="flex h-full flex-col"><Detail id={lead.id} key={lead.id} q={lead.query} place={lead.place} hint={lead.hint}
-              docked passive onClose={()=>setLead(null)} onOpenNote={openNote} onCompare={(a,b)=>setCompare({a,b})}/></div>
+              docked passive onClose={()=>setLead(null)} onGone={()=>setLead(null)} onOpenNote={openNote} onCompare={(a,b)=>setCompare({a,b})}/></div>
           ) : view === "folders" ? (
             <Folders status={nas} statusError={nasError} refreshStatus={() => setNasRefresh((n) => n + 1)} loc={loc} setLoc={setLoc}
               onOpen={(id, match) => openItem(id, { hint: match ? { ...match, line: null } : null })} />
@@ -975,23 +1122,27 @@ export default function App() {
           style={showRight ? { width: sourceOnly && open ? "100%" : `min(${sourceWidth}px, 58%)` } : dockOriginal ? { width: sourceOnly ? "100%" : `min(${sourceWidth}px, 58%)` } : undefined}>
           {(showRight || dockOriginal) && !sourceOnly && <div className="desk-source-handle"><Resizer label="원문 너비" min={300} max={1000} value={sourceWidth} change={setSourceWidth} reverse/></div>}
           {showRight ? <div className="rf-rtabs" role="tablist" aria-label="옆 패널">
-            {([["source","원문"],["links","연결"],["reads","AI 기록"]] as const).map(([k,l])=>
+            {([["source","원문"],["links","연결"],["context","관련 자료"],["evidence","근거 보드"],["reads","AI 기록"]] as const).map(([k,l])=>
               <button key={k} role="tab" aria-selected={noteTab===k} onClick={()=>setNoteTab(k)}>{l}</button>)}
             <span className="flex-1"/>
             {noteTab==="source"&&open&&<button className="rf-icon" onClick={()=>setSourceOnly(!sourceOnly)} title={sourceOnly?"분할 보기":"원문만 크게 보기"} aria-label={sourceOnly?"분할 보기":"탭 전체로 보기"}>{sourceOnly?<Columns2 size={15}/>:<Maximize2 size={15}/>}</button>}
             <button className="rf-icon" aria-label="옆 패널 닫기" title="옆 패널 닫기" onClick={closeNotePanel}><X size={16}/></button>
           </div> : dockOriginal ? <div className="desk-source-head"><span>참고 원문</span><button onClick={()=>setSourceOnly(!sourceOnly)}>{sourceOnly?<Columns2 size={14}/>:<Maximize2 size={14}/>} {sourceOnly?"분할 보기":"탭 전체로 보기"}</button></div> : null}
           {showRight && noteTab==="links" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteLinks id={noteId!} onOpenItem={(id)=>openItem(id)} onOpenNote={openNote} onOpenEvidence={(r)=>void openRef(r,"note")} onFindSentence={(text)=>{setMode("sentence");setInput(text);setQ(text);setNoteSearch(true);}} onMap={(id)=>{closeDetail();setMapFocus("note:"+id);navigate("map");}}/></div> : null}
+          {showRight && noteTab==="context" && <div className="min-h-0 flex-1 overflow-auto"><WorkContext key={noteId} noteId={noteId!} exclude={open} onOpen={(ref,page)=>void openWorkflowSource(ref,page)} onMap={mapWorkflowSource}/></div>}
+          {showRight && noteTab==="evidence" && <div className="rf-workflow-body min-h-0 flex-1 overflow-auto"><EvidenceBoards onOpen={(ref,page)=>void openWorkflowSource(ref,page)}/></div>}
           {showRight && noteTab==="reads" ? <div className="min-h-0 flex-1 overflow-auto scroll-thin"><NoteReads id={noteId!}/></div> : null}
           {showRight && noteTab==="source" && !(open && !restoring) ? <div className="rf-right-empty"><p><b>원문이 여기 열려요</b>본문의 인용을 누르거나, <kbd>/</kbd> 의 "자료 인용"이나 <kbd>Ctrl K</kbd> 로 자료를 찾아 열어 보세요.</p>
               <button className="rf-chip-btn" onClick={()=>setSearching(true)}>자료 찾기</button></div> : null}
           <div className={showRight && noteTab!=="source" ? "hidden" : "contents"}>
           {open && !restoring ? <Detail onIdentify={identify} onGone={sourceGone}
-          key={open}
+          key={tabKey??open}
           id={open}
           docked={fullOriginal || showRight || dockOriginal}
           onCopyToNote={(text, title) => newNote(text, title)}
           onOpenEvidence={(ref) => void openRef(ref, view === "notes" ? "note" : "link")}
+          onEvidenceBoard={openBoard} onOpenRelated={id=>openItem(id)}
+          onPage={page=>{setPlace(null);setNotice(null);setHint({page,line:null});}}
           activeNoteId={view === "notes" ? noteId : null}
           deskCite={view === "home" ? citeFromDesk : undefined}
           onOpenNoteAt={(id, line) => { showNoteLine(id, line); setNoteSearch(false); setNoteId(id); setView("notes"); }}
@@ -1018,6 +1169,11 @@ export default function App() {
       {phone && <BottomBar current={searching?null:view==="home"?"home":view==="notes"?"notes":view==="folders"?"folders":view==="all"?"all":null} creating={creating}
         onHome={openHome} onNotes={allNotes} onNew={()=>void newNote()} onMenu={()=>setDrawer((value)=>!value)} menuOpen={drawer} onNas={()=>navigate("folders")} onLibrary={()=>showLibrary({})} onSearch={()=>setSearching(true)}/>}
       <Toaster/>
+      {workflowDialog==="sessions"&&<WorkflowDialog label="작업 세션" onClose={closeWorkflow}><WorkspaceSessions snapshot={makeWorkspace} restore={resumeWorkspace}/></WorkflowDialog>}
+      {workflowDialog==="board"&&<WorkflowDialog label={boardDraft?"근거에 추가":"근거 보드"} onClose={closeWorkflow}>
+        <EvidenceBoards draft={boardDraft} onOpen={(ref,page)=>void openWorkflowSource(ref,page)} onSaved={()=>{closeWorkflow();toast("근거 보드에 저장했어요.")}}/>
+      </WorkflowDialog>}
+      {workflowDialog==="context"&&noteId&&<WorkflowDialog label="관련 자료" onClose={closeWorkflow}><WorkContext noteId={noteId} onOpen={(ref,page)=>void openWorkflowSource(ref,page)} onMap={mapWorkflowSource}/></WorkflowDialog>}
       {compare && (
         <Compare
           a={compare.a}
@@ -1178,8 +1334,11 @@ export default function App() {
       )}
       {adding && (
         <AddDialog
-          onClose={() => setAdding(false)}
-          onAdded={() => {
+          selectedText={selectedCapture}
+          onClose={() => {setAdding(false);setSelectedCapture("");}}
+          onAdded={(received) => {
+            const duplicate = received.find(j=>j.duplicate);
+            if (duplicate) toast(duplicate.duplicate==="url"?"같은 URL이 있어 기존 자료를 열 수 있어요.":"내용이 완전히 같은 파일이 있어 기존 자료를 열 수 있어요.");
             setJobsMode("open");
             pollJobs();
             dispatchEvent(new Event("refind:library-changed"));
@@ -1187,7 +1346,7 @@ export default function App() {
         />
       )}
       <AiChat configured={!!health?.ai} onOpen={(e) => openItem(e.item.id, { hint: { page: e.page, line: e.line } })} />
-      <JobsPopup jobs={jobs} nas={nas?.working || null} mode={jobsMode} setMode={setJobsMode} />
+      <JobsPopup jobs={jobs} nas={nas?.working || null} mode={jobsMode} setMode={setJobsMode} onOpen={id=>openItem(id)} />
     </div>
   );
 }

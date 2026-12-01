@@ -48,6 +48,15 @@ export default function Library({ query, global, onScope, kind, tag, onQuery, on
     return () => controller.abort();
   }, [attempt]);
   useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") setAttempt(x=>x+1); };
+    window.addEventListener("focus",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    return () => {
+      window.removeEventListener("focus",refresh);
+      document.removeEventListener("visibilitychange",refresh);
+    };
+  },[]);
+  useEffect(() => {
     const again = () => setAttempt((n) => n + 1);
     addEventListener("refind:library-changed", again);
     return () => removeEventListener("refind:library-changed", again);
