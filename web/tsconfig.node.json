@@ -5,5 +5,5 @@
     "verbatimModuleSyntax": true, "skipLibCheck": true, "types": ["node"],
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo", "composite": true
   },
-  "include": ["server", "shared", "tests", "src/noteSync.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["server", "shared", "tests", "src/noteSync.ts", "src/markdownEditing.ts", "vite.config.ts", "vitest.config.ts"]
 }

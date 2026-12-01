@@ -2,7 +2,8 @@ import { taskShortcut } from "../../shared/taskShortcut.ts";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { EditorState, Prec, Transaction, Annotation } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history } from "@codemirror/commands";
+import { safeHistoryKeymap } from "../markdownEditing.ts";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
 import { applyInlineMark, exitTableFocus, inlineCommand, inlineMarks, insertMarkdownTemplate, markdownTemplates, moveTableCell, slashQuery, type MarkdownTemplate } from "../markdownEditing.ts";
@@ -99,7 +100,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
           })),
           history(),
           // Enter continues a list (an empty item ends it, without the blank line a "loose" list would get)
-          keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...historyKeymap]),
+          keymap.of([{ key: "Tab", run: (view) => moveTableCell(view), shift: (view) => moveTableCell(view, true) }, { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) }, { key: "Backspace", run: deleteMarkupBackward }, ...defaultKeymap, ...safeHistoryKeymap]),
           markdown({ base: markdownLanguage, addKeymap: false }),
           EditorView.lineWrapping,
           placeholder("내용을 적으세요. / 서식 · @ 메모 연결 · [] 할 일"),

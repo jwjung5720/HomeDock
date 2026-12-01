@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history } from "@codemirror/commands";
+import { safeHistoryKeymap } from "../markdownEditing.ts";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { api, locateApi } from "../api.ts";
 import { bodyEditor } from "../bodyEditor.ts";
@@ -209,7 +210,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
           return handled;
         },
       })),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
+      keymap.of([...defaultKeymap, ...safeHistoryKeymap]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(replaceFromServer))) {
           const before = pending.current.text;

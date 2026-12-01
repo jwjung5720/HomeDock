@@ -1,7 +1,17 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, Transaction } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import type { EditorView, KeyBinding } from "@codemirror/view";
+import { historyKeymap } from "@codemirror/commands";
 import type { SyntaxNode } from "@lezer/common";
+
+/**
+ * Undo / redo without CodeMirror's "undo selection" (Mod-u). People press Ctrl+U for underline, and that binding
+ * silently took back what they had just typed. Ctrl+U does nothing in the editor (and does not open the page source).
+ */
+export const safeHistoryKeymap: readonly KeyBinding[] = [
+  { key: "Mod-u", run: () => true, preventDefault: true },
+  ...historyKeymap.filter((b) => b.key !== "Mod-u" && b.key !== "Mod-Shift-u"),
+];
 
 export const inlineMarks = {
   bold: ["**", "**"], italic: ["*", "*"], strike: ["~~", "~~"],
