@@ -1,4 +1,4 @@
-import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
+import type { Note, NoteConflict, NoteContent, NoteFolder, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
 import type { CitingParagraph } from "../shared/citing.ts";
 import type { CheckItem, CheckResult, SupportResult } from "../shared/support.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
@@ -95,11 +95,19 @@ export class SaveError extends Error {
     this.status = status;
   }
 }
+export const noteFoldersApi = {
+  list: () => fetch("/api/notes/folders").then((r) => j<{folders:NoteFolder[]}>(r)),
+  create: (name: string) => send("POST", "/api/notes/folders", {name}).then((r) => j<NoteFolder>(r)),
+  rename: (id: string, name: string) => send("PUT", "/api/notes/folders/"+id, {name}).then((r) => j<NoteFolder>(r)),
+  remove: (id: string) => send("DELETE", "/api/notes/folders/"+id).then(ok),
+  move: (id: string, folderId: string | null) => send("PUT", "/api/notes/"+id+"/folder", {folderId}).then(ok),
+};
+
 export const notesApi = {
   list: (q = "", opts: { project?: string | null; limit?: number; signal?: AbortSignal } = {}) =>
     fetch(`/api/notes?q=${encodeURIComponent(q)}${opts.project ? "&project=" + encodeURIComponent(opts.project) : ""}${opts.limit ? "&limit=" + opts.limit : ""}`, { signal: opts.signal }).then((r) => j<NoteList>(r)),
   // lists of memos refresh on "refind:notes-changed" (a new memo is not a save, so they would not hear of it)
-  create: (c: Partial<NoteContent> = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)).then((n) => (dispatchEvent(new Event("refind:notes-changed")), n)),
+  create: (c: Partial<NoteContent> & {folderId?: string} = {}) => send("POST", "/api/notes", c).then((r) => j<Note>(r)).then((n) => (dispatchEvent(new Event("refind:notes-changed")), n)),
   get: async (id: string): Promise<Note | null> => {
     const r = await fetch(`/api/notes/${encodeURIComponent(id)}`, { cache: "no-store" });
     if (r.status === 404) return null;

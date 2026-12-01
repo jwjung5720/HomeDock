@@ -18,7 +18,11 @@ export interface NoteContent {
   body: string;
   project: string | null;
 }
+export type NoteFolder = { id: string; name: string };
+export const NOTE_FOLDER_NAME_MAX = 48;
+
 export interface Note extends NoteContent {
+  folderId?: string;
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -30,6 +34,7 @@ export interface Note extends NoteContent {
   mcp: boolean;
 }
 export interface NoteSummary {
+  folderId?: string;
   id: string;
   title: string;
   project: string | null;

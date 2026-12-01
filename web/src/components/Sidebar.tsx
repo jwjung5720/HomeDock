@@ -10,12 +10,13 @@ export type SideNav = "home" | "all" | "calendar" | "map" | null;
  * The one sidebar (replaces the dock, the file explorer and the tab row): find, a new memo, the three places
  * (home, library, calendar, map), then every memo grouped by project.
  */
-export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar, onMap, onSearch, onNew, creating, onPick, onCollapse, health, nas, onNas, theme, pickTheme, drawer }: {
+export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar, onMap, onSearch, onNew, onNewInFolder, creating, onPick, onCollapse, health, nas, onNas, theme, pickTheme, drawer }: {
   current: SideNav; noteId: string | null; onHome: () => void; onLibrary: () => void; onCalendar: () => void; onMap: () => void; onSearch: () => void;
-  onNew: () => void; creating: boolean; onPick: (id: string, newTab?: boolean) => void; onCollapse: () => void;
+  onNew: () => void; onNewInFolder:(folderId:string)=>void; creating: boolean; onPick: (id: string, newTab?: boolean) => void; onCollapse: () => void;
   health: Health | null; nas: NasStatus | null; onNas: () => void; theme: ThemePref; pickTheme: (t: ThemePref) => void; drawer: boolean;
 }) {
   const [settings, setSettings] = useState(false);
+  const [createFolder, setCreateFolder] = useState(0);
   const files = nas?.configured ? nas.roots.reduce((n, r) => n + r.files, 0) : 0; // the same count the library and the NAS folders show
   const place = (key: SideNav, label: string, Icon: typeof Home, run: () => void, extra?: string) => (
     <button type="button" className="rf-nav" aria-current={current === key ? "page" : undefined} onClick={run}>
@@ -36,8 +37,13 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
         {place("calendar", "일정", CalendarDays, onCalendar)}
         {place("map", "지도", Orbit, onMap)}
       </nav>
-      <p className="rf-side-sec">메모</p>
-      <div className="rf-side-notes scroll-thin"><SidebarNotes byProject activeId={noteId} onPick={onPick} /></div>
+      <div className="rf-side-sec rf-note-section">
+        <span>메모</span>
+        <button type="button" className="rf-icon" aria-label="메모 폴더 만들기" title="메모 폴더 만들기"
+          onClick={() => setCreateFolder((n) => n+1)}><Plus size={16} /></button>
+      </div>
+      <div className="rf-side-notes scroll-thin"><SidebarNotes byProject activeId={noteId} onPick={onPick}
+        createFolder={createFolder} onNewInFolder={onNewInFolder} creatingNote={creating} /></div>
       <div className="rf-side-foot">
         <button type="button" onClick={onNas} title="NAS 색인 상태">
           <span className="rf-dot" data-off={health && !health.karakeep ? "" : undefined} />

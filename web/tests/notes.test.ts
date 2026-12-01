@@ -754,3 +754,23 @@ describe("suggestTitle", () => {
     expect(suggestTitle("", "")).toBe("");
   });
 });
+
+it("organizes notes in persistent folders independently of project and editing versions", () => {
+  const db = join(base, "folders", "notes.db");
+  const s = new NoteStore(db);
+  const folder = s.createFolder(" 팀 회의 ");
+  const n = s.create({title:"회의",body:"내용",project:"team"},new Date(),folder.id);
+  expect(s.list().find((it) => it.id === n.id)?.folderId).toBe(folder.id);
+  expect(() => s.createFolder("팀 회의")).toThrow();
+  const other = s.createFolder("초안");
+  s.moveToFolder(n.id,other.id);
+  expect(s.get(n.id)).toMatchObject({folderId:other.id,project:n.project,version:n.version});
+  s.renameFolder(other.id,"완료");
+  s.close();
+  const reopened = new NoteStore(db);
+  expect(reopened.folders().find((row) => row.id === other.id)?.name).toBe("완료");
+  reopened.deleteFolder(other.id);
+  expect(reopened.get(n.id)?.folderId).toBeUndefined();
+  expect(reopened.get(n.id)?.body).toBe("내용");
+  reopened.close();
+});

@@ -1,14 +1,14 @@
 import type { BodyEditor } from "../bodyEditor.ts";
 import { EditorView } from "@codemirror/view";
 import NoteGraph from "./NoteGraph";
-import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { PanelRight, AlertTriangle, ArrowLeft, ChevronRight, Check, CloudOff, Download, FileSearch, Folder, History, Link2, ListChecks, Loader2, MoreHorizontal, NotebookPen, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import NoteMenu, { deleteNote } from "./NoteMenu.tsx";
 import { toast } from "./Toast.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { checkEvidence, findEvidence, relinkEvidence, type EvidenceRef } from "../../shared/evidence.ts";
-import { noteTitle, type NoteContent, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
+import { NOTE_FOLDER_NAME_MAX, noteTitle, type NoteFolder, type NoteContent, type NoteRead, type NoteSummary } from "../../shared/notes.ts";
 import type { ProjectInfo } from "../../shared/projects.ts";
-import { locateApi, notesApi, projectsApi } from "../api.ts";
+import { locateApi, noteFoldersApi, notesApi, projectsApi } from "../api.ts";
 import { ago, syncs, useNoteSync } from "../notesClient.ts";
 import type { OtherDraft, SyncState } from "../noteSync.ts";
 import { bodyDiff } from "../../shared/lineDiff.ts";
@@ -136,7 +136,49 @@ export const projectColor = (name: string | null) => {
   return ["#7C5CC4", "#D9480F", "#0F8A7E", "#2563EB", "#B45309", "#BE185D", "#4D7C0F"][h % 7];
 };
 
-export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId: string | null; onPick: (id: string, newTab?: boolean) => void; byProject?: boolean }) {
+export function SidebarNotes({ activeId, onPick, byProject = false, createFolder = 0, onNewInFolder, creatingNote }: {
+  activeId:string|null; onPick:(id:string,newTab?:boolean)=>void; byProject?:boolean;
+  createFolder?:number; onNewInFolder?:(id:string)=>void; creatingNote?:boolean;
+}) {
+  const [folders,setFolders] = useState<NoteFolder[]>([]);
+  const [expanded,setExpanded] = useState<Record<string,boolean>>({});
+  const [editor,setEditor] = useState<{id:string|null;name:string}|null>(null);
+  const [folderError,setFolderError] = useState("");
+  const [folderBusy,setFolderBusy] = useState(false);
+  const readFolders = useCallback(() => {
+    void noteFoldersApi.list().then(({folders}) => { setFolders(folders); setFolderError(""); },
+      (e) => setFolderError((e as Error).message));
+  }, []);
+  useEffect(readFolders,[readFolders]);
+  useEffect(() => {
+    if (createFolder) {
+      setFolderError("");
+      setEditor({id:null,name:""});
+    }
+  }, [createFolder]);
+  const saveFolder = async () => {
+    if (!editor || !editor.name.trim() || folderBusy) return;
+    setFolderBusy(true);setFolderError("");
+    try {
+      const saved = editor.id ? await noteFoldersApi.rename(editor.id,editor.name) : await noteFoldersApi.create(editor.name);
+      setFolders((old) => editor.id ? old.map((f) => f.id === saved.id ? saved : f) : [...old,saved]);
+      setExpanded((old) => ({...old,[saved.id]:true}));
+      setEditor(null);
+    } catch (e) { setFolderError((e as Error).message); }
+    finally { setFolderBusy(false); }
+  };
+  const removeFolder = async (folder: NoteFolder) => {
+    if (folderBusy || !confirm(`‘${folder.name}’ 폴더를 지울까요? 안의 메모는 폴더 밖으로 이동해요.`)) return;
+    setFolderBusy(true);setFolderError("");
+    try {
+      await noteFoldersApi.remove(folder.id);
+      setFolders((old) => old.filter((f) => f.id !== folder.id));
+      setEditor(null);
+      dispatchEvent(new Event("refind:notes-changed"));
+    } catch (e) { setFolderError((e as Error).message); }
+    finally { setFolderBusy(false); }
+  };
+
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -196,11 +238,12 @@ export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId
     if (!list || q) return null;
     if (!byProject) return groupByDay(list, now).map((g) => ({ ...g, project: undefined as string | null | undefined }));
     const by = new Map<string, NoteSummary[]>();
-    for (const n of list) { const k = n.project ?? ""; by.set(k, [...(by.get(k) ?? []), n]); }
+    const known = new Set(folders.map((f) => f.id));
+    for (const n of list) { if (n.folderId && known.has(n.folderId)) continue; const k = n.project ?? ""; by.set(k, [...(by.get(k) ?? []), n]); }
     // projects with memos written lately come first; memos without a project last
     return [...by.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0))
       .map(([k, items]) => ({ label: k || "프로젝트 없는 메모", items, project: k || null }));
-  }, [list, q, now, byProject]);
+  }, [list, q, now, byProject, folders]);
   // memos that would look the same in the list (same title, or none) get a second line to tell them apart
   const seen = useMemo(() => {
     const c = new Map<string, number>();
@@ -252,7 +295,38 @@ export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId
       )}
       {err && <p role="alert" className="px-2 py-1 text-xs text-bad">메모를 불러오지 못했어요. <button onClick={reload} className="font-semibold underline underline-offset-2">다시 불러오기</button></p>}
       {list?.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{q ? "맞는 메모가 없어요" : "아직 메모가 없어요"}</p>}
+      {editor && <form className="rf-folder-edit" onSubmit={(e) => {e.preventDefault();void saveFolder();}}>
+        <input autoFocus aria-label="폴더 이름" placeholder="폴더 이름" maxLength={NOTE_FOLDER_NAME_MAX} value={editor.name}
+          onChange={(e) => setEditor({...editor,name:e.target.value})} onKeyDown={(e) => {
+            if (e.key === "Escape") {e.stopPropagation();setEditor(null);setFolderError("");}
+          }}/>
+        <div>
+          {editor.id && <button type="button" disabled={folderBusy} onClick={() => {
+            const folder = folders.find((f) => f.id === editor.id);
+            if (folder) void removeFolder(folder);
+          }}>폴더 삭제</button>}
+          <button type="button" onClick={() => {setEditor(null);setFolderError("");}}>취소</button>
+          <button type="submit" disabled={folderBusy || !editor.name.trim()}>{editor.id ? "이름 저장" : "만들기"}</button>
+        </div>
+      </form>}
+      {folderError && <p className="px-2 py-1 text-xs text-bad" role="alert">{folderError}</p>}
       {q && <ul>{list?.map(row)}</ul>}
+      {!q && folders.map((folder) => {
+        const members = (list ?? []).filter((n) => n.folderId === folder.id);
+        const show = expanded[folder.id] ?? members.some((n) => n.id === activeId);
+        return <div className="rf-note-folder" key={folder.id}>
+          <div className="rf-note-folder-head">
+            <button type="button" aria-expanded={show} title={folder.name} onClick={() => setExpanded((old) => ({...old,[folder.id]:!show}))}>
+              <ChevronRight size={13} aria-hidden/><Folder size={15} aria-hidden/><span>{folder.name}</span><small>{members.length}</small>
+            </button>
+            {onNewInFolder && <button type="button" className="rf-icon" title="폴더에 새 메모" aria-label={folder.name+"에 새 메모"} disabled={creatingNote}
+              onClick={() => {setExpanded((old) => ({...old,[folder.id]:true}));onNewInFolder(folder.id);}}><Plus size={15}/></button>}
+            <button type="button" className="rf-icon" aria-label={folder.name+" 폴더 설정"} title="폴더 설정"
+              onClick={() => {setFolderError("");setEditor({...folder});}}><MoreHorizontal size={15}/></button>
+          </div>
+          {show && (members.length ? <ul>{members.map(row)}</ul> : <p className="rf-folder-empty">폴더가 비어 있어요</p>)}
+        </div>;
+      })}
       {groups?.map((g, i) => (
         <details key={g.label} open={(byProject ? i < 1 : i < 3) || g.items.some((n) => n.id === activeId)} className={"group/g" + (byProject ? " rf-proj" : "")}>
           <summary className={byProject ? "rf-proj-head" : "flex h-6 cursor-pointer list-none items-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"}>
@@ -263,7 +337,9 @@ export function SidebarNotes({ activeId, onPick, byProject = false }: { activeId
           <ul>{g.items.map(row)}</ul>
         </details>
       ))}
-      {menu && <NoteMenu id={menu.id} title={menu.title} at={menu.at} onClose={() => setMenu(null)} onOpen={onPick} onRename={() => setRenaming(menu.id)} />}
+      {menu && <NoteMenu id={menu.id} title={menu.title} at={menu.at} onClose={() => setMenu(null)} onOpen={onPick} onRename={() => setRenaming(menu.id)}
+        folders={folders} folderId={list?.find((n) => n.id === menu.id)?.folderId}
+        onMoveFolder={(id) => { if (id) setExpanded((old) => ({...old,[id]:true}));reload(); }} />}
       <Trash refresh={trashKey} onOpen={(id) => onPick(id)} />
     </div>
   );

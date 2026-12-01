@@ -442,11 +442,11 @@ export default function App() {
     },
     [setNoteId],
   );
-  const newNote = useCallback(async (body = "", title = "") => {
+  const newNote = useCallback(async (body = "", title = "", folderId?: string) => {
     if (creating) return false;
     setCreating(true);
     try {
-      const n = await notesApi.create({ body, title: title.trim() || suggestTitle(body) }); // no title: its first line, not "제목 없음"
+      const n = await notesApi.create({ body, title: title.trim() || suggestTitle(body), folderId }); // no title: its first line, not "제목 없음"
       syncs.get(n.id).seed(n);
       focusNewNote(n.id);
       openNote(n.id);
@@ -842,7 +842,7 @@ export default function App() {
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
       {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"?"home":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
         onHome={openHome} onLibrary={()=>showLibrary({})} onCalendar={()=>navigate("calendar")} onMap={()=>{setMapFocus(null);navigate("map");}} onSearch={()=>{setDrawer(false);setSearching(true);}}
-        onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id)=>openNote(id)}
+        onNew={()=>{setDrawer(false);void newNote();}} onNewInFolder={(id)=>void newNote("","",id)} creating={creating} onPick={(id)=>openNote(id)}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>navigate("folders")} theme={theme} pickTheme={pickTheme}/>}
       <div className="rf-stage flex min-w-0 flex-1 flex-col" data-open-original={open ? "" : undefined}>
         {!sideShown && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}

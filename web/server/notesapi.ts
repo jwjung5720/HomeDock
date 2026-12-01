@@ -70,6 +70,31 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
   async function route(req: IncomingMessage, res: ServerResponse, u: URL): Promise<boolean> {
     const p = u.pathname;
     const method = req.method || "GET";
+    if (p === "/api/notes/folders" && method === "GET") {
+      json(res, 200, {folders:notes.folders()});
+      return true;
+    }
+    if (p === "/api/notes/folders" && method === "POST") {
+      sameSite(req);
+      json(res, 201, notes.createFolder((await readJson(req))?.name));
+      return true;
+    }
+    const folder = p.match(/^\/api\/notes\/folders\/(f[0-9a-f]{20})$/);
+    if (folder && (method === "PUT" || method === "DELETE")) {
+      sameSite(req);
+      if (method === "PUT") json(res, 200, notes.renameFolder(folder[1],(await readJson(req))?.name));
+      else { notes.deleteFolder(folder[1]); json(res, 200, {ok:true}); }
+      return true;
+    }
+    const move = p.match(/^\/api\/notes\/(n[0-9a-f]{20})\/folder$/);
+    if (move && method === "PUT") {
+      sameSite(req);
+      const input = await readJson(req);
+      if (!input || !Object.hasOwn(input, "folderId")) throw new ProjectError(400, "메모를 옮길 폴더를 골라 주세요");
+      notes.moveToFolder(move[1], input.folderId);
+      json(res, 200, {ok:true});
+      return true;
+    }
     if (p === "/api/notes") {
       if (method === "GET") {
         const project = u.searchParams.get("project") || null;
@@ -84,7 +109,7 @@ export function noteRoutes(notes: NoteStore, log: AccessLog, index: DocIndex, sa
         const x = await readJson(req);
         const c = checkContent(x, true);
         await checkProject(c.project);
-        json(res, 201, notes.create(c));
+        json(res, 201, notes.create(c,new Date(),x?.folderId));
         return true;
       }
       json(res, 405, { error: "지원하지 않는 요청이에요" });

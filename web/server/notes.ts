@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, sameContent, type Note, type NoteContent, type NoteSummary, type NoteVersionInfo, type VersionReason, type SnapshotLines } from "../shared/notes.ts";
+import { isNoteId, NOTE_BODY_MAX_BYTES, NOTE_TITLE_MAX, NOTE_FOLDER_NAME_MAX, sameContent, type NoteFolder, type Note, type NoteContent, type NoteSummary, type NoteVersionInfo, type VersionReason, type SnapshotLines } from "../shared/notes.ts";
 import { checkRange, PROJECT_NAME_RE, REVISION_RE, sliceLines, splitLines, type LinesResponse } from "../shared/projects.ts";
 import { ProjectError, secretLike } from "./projects.ts";
 import { citingParagraphs, type CitingParagraph } from "../shared/citing.ts";
@@ -29,6 +29,7 @@ interface Row {
   title: string;
   body: string;
   project: string | null;
+  folder_id: string | null;
   created_at: string;
   updated_at: string;
   version: number;
@@ -39,6 +40,7 @@ const toNote = (r: Row): Note => ({
   title: r.title,
   body: r.body,
   project: r.project ?? null,
+  ...(r.folder_id ? {folderId:r.folder_id} : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   version: Number(r.version),
@@ -96,6 +98,9 @@ export class NoteStore {
         id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, project TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL, revision TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS notes_updated ON notes(updated_at);
+      CREATE TABLE IF NOT EXISTS note_folders (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE);
+
       CREATE TABLE IF NOT EXISTS note_reads (
         note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE, revision TEXT NOT NULL,
         body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (note_id, revision));
@@ -107,6 +112,8 @@ export class NoteStore {
     // deleting a note marks it (the trash): it, and what Claude read of it, can come back for 30 days
     const cols = this.db.prepare("PRAGMA table_info(notes)").all() as { name: string }[];
     if (!cols.some((c) => c.name === "deleted_at")) this.db.exec("ALTER TABLE notes ADD COLUMN deleted_at TEXT");
+    if (!cols.some((c) => c.name === "folder_id")) this.db.exec("ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES note_folders(id) ON DELETE SET NULL");
+    this.db.exec("CREATE INDEX IF NOT EXISTS notes_folder ON notes(folder_id)");
   }
   /** The MCP server opens the notes only if the web app has made the file (it never creates it). */
   static openIfExists(file: string): NoteStore | null {
@@ -118,14 +125,64 @@ export class NoteStore {
 
   // ---- web: write and list
 
-  create(c: Partial<NoteContent> = {}, now = new Date()): Note {
+  create(c: Partial<NoteContent> = {}, now = new Date(), folder?: unknown): Note {
     const v = { title: "", body: "", project: null, ...checkContent(c, true) } as NoteContent;
     const id = "n" + randomBytes(10).toString("hex");
     const at = now.toISOString();
+    const folderId = this.folderId(folder);
     this.db
-      .prepare("INSERT INTO notes (id, title, body, project, created_at, updated_at, version, revision) VALUES (?,?,?,?,?,?,1,?)")
-      .run(id, v.title, v.body, v.project, at, at, noteRevision(v.body));
+      .prepare("INSERT INTO notes (id, title, body, project, created_at, updated_at, version, revision, folder_id) VALUES (?,?,?,?,?,?,1,?,?)")
+      .run(id, v.title, v.body, v.project, at, at, noteRevision(v.body), folderId);
     return this.get(id)!;
+  }
+
+  folders(): NoteFolder[] {
+    return this.db.prepare("SELECT id, name FROM note_folders ORDER BY rowid").all() as NoteFolder[];
+  }
+
+  private folderId(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== "string" || !/^f[0-9a-f]{20}$/.test(value) ||
+        !this.db.prepare("SELECT id FROM note_folders WHERE id = ?").get(value)) {
+      throw new ProjectError(404, "폴더를 찾을 수 없어요");
+    }
+    return value;
+  }
+
+  private folderName(input: unknown, except?: string): string {
+    const name = typeof input === "string" ? input.normalize("NFC").trim() : "";
+    if (!name || name.length > NOTE_FOLDER_NAME_MAX || /[\x00-\x1f\x7f]/.test(name)) {
+      throw new ProjectError(400, `폴더 이름을 ${NOTE_FOLDER_NAME_MAX}자 이내의 한 줄로 입력해 주세요`);
+    }
+    if (this.db.prepare("SELECT id FROM note_folders WHERE name_key = ? AND id != ?").get(fold(name), except ?? "")) {
+      throw new ProjectError(409, "같은 이름의 폴더가 있어요");
+    }
+    return name;
+  }
+
+  createFolder(input: unknown): NoteFolder {
+    const name = this.folderName(input);
+    const id = "f" + randomBytes(10).toString("hex");
+    this.db.prepare("INSERT INTO note_folders (id,name,name_key) VALUES (?,?,?)").run(id, name, fold(name));
+    return {id,name};
+  }
+
+  renameFolder(id: string, input: unknown): NoteFolder {
+    this.folderId(id);
+    const name = this.folderName(input,id);
+    this.db.prepare("UPDATE note_folders SET name=?,name_key=? WHERE id=?").run(name,fold(name),id);
+    return {id,name};
+  }
+
+  deleteFolder(id: string) {
+    this.folderId(id);
+    this.db.prepare("DELETE FROM note_folders WHERE id=?").run(id);
+  }
+
+  moveToFolder(note: string, folder: unknown) {
+    const id = this.folderId(folder);
+    const result = this.db.prepare("UPDATE notes SET folder_id=? WHERE id=? AND deleted_at IS NULL").run(id,note);
+    if (!result.changes) throw new ProjectError(404, "메모를 찾을 수 없어요");
   }
 
   get(id: unknown): Note | null {
@@ -303,7 +360,7 @@ export class NoteStore {
         if (i >= 0) snip = { line: i + 1, text: snippet(lines[i], 0) };
       }
       const n = toNote(r);
-      out.push({ id: n.id, title: n.title, project: n.project, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp, score });
+      out.push({ id: n.id, title: n.title, project: n.project, ...(n.folderId ? {folderId:n.folderId} : {}), createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp, score });
     }
     if (terms.length) out.sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
     return out.slice(0, limit).map(({ score: _s, ...x }) => x);
@@ -321,7 +378,7 @@ export class NoteStore {
       const i = lines.findIndex((l) => l.trim());
       const snip = i >= 0 ? { line: i + 1, text: snippet(lines[i], 0) } : null;
       const n = toNote(r);
-      return { id: n.id, title: n.title, project: n.project, createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp };
+      return { id: n.id, title: n.title, project: n.project, ...(n.folderId ? {folderId:n.folderId} : {}), createdAt: n.createdAt, updatedAt: n.updatedAt, version: n.version, revision: n.revision, lineCount: lines.length, snippet: snip, mcp: n.mcp };
     });
   }
 

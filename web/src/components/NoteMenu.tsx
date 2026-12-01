@@ -1,8 +1,8 @@
 // One menu of things to do with a memo, used by the side list (⋯ / right click) and the editor's 내보내기 button.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { noteFile } from "../../shared/noteFile.ts";
-import { noteTitle } from "../../shared/notes.ts";
-import { notesApi } from "../api.ts";
+import { noteTitle, type NoteFolder } from "../../shared/notes.ts";
+import { noteFoldersApi, notesApi } from "../api.ts";
 import { syncs } from "../notesClient.ts";
 import { toast } from "./Toast.tsx";
 
@@ -52,9 +52,10 @@ export async function deleteNote(id: string, title: string) {
   return true;
 }
 
-export default function NoteMenu({ id, title, at, sections = ["open", "edit", "export", "delete"], onClose, onOpen, onRename }: {
+export default function NoteMenu({ id, title, at, sections = ["open", "edit", "export", "delete"], onClose, onOpen, onRename, folders, folderId, onMoveFolder }: {
   id: string; title: string; at: { x: number; y: number }; sections?: NoteMenuSection[];
   onClose: () => void; onOpen?: (id: string, newTab: boolean) => void; onRename?: () => void;
+  folders?: NoteFolder[]; folderId?: string; onMoveFolder?: (id: string|null) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
@@ -97,6 +98,7 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
   };
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if ((e.target as HTMLElement).closest("select")) return;
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") ?? [])];
@@ -112,9 +114,23 @@ export default function NoteMenu({ id, title, at, sections = ["open", "edit", "e
       {has("open") && onOpen && <button role="menuitem" className={item} onClick={() => { onOpen(id, true); onClose(); }}>새 탭에서 열기</button>}
       {has("edit") && <>
         {onRename && <button role="menuitem" className={item} onClick={() => { onClose(); onRename(); }}>이름 바꾸기<kbd className="ml-auto text-[11px] text-muted-foreground">F2</kbd></button>}
+        {!!folders?.length && <label className="rf-folder-move">
+          <span>폴더로 옮기기</span>
+          <select aria-label="폴더로 옮기기" value={folderId ?? ""} disabled={!!busy} onChange={(e) => {
+            const next = e.target.value || null;
+            void run("folder", async () => {
+              await noteFoldersApi.move(id,next);
+              onMoveFolder?.(next);
+              toast(next ? "메모를 폴더로 옮겼어요" : "메모를 폴더 밖으로 옮겼어요");
+            })();
+          }}>
+            <option value="">폴더 없음</option>
+            {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        </label>}
         <button role="menuitem" className={item} disabled={!!busy} onClick={run("copy", async () => {
           const { d } = await current(id);
-          const n = await notesApi.create({ title: `${d.title.trim() || noteTitle("")} 사본`.slice(0, 200), body: d.body, project: d.project });
+          const n = await notesApi.create({ title: `${d.title.trim() || noteTitle("")} 사본`.slice(0, 200), body: d.body, project: d.project, folderId });
           syncs.get(n.id).seed(n);
           onOpen?.(n.id, false);
         })}>복제</button>
