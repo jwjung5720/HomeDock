@@ -16,7 +16,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
   health: Health | null; nas: NasStatus | null; onNas: () => void; theme: ThemePref; pickTheme: (t: ThemePref) => void; drawer: boolean;
 }) {
   const [settings, setSettings] = useState(false);
-  const files = nas?.configured ? nas.roots.reduce((n, r) => n + r.indexed + (r.waiting ?? 0), 0) : 0;
+  const files = nas?.configured ? nas.roots.reduce((n, r) => n + r.files, 0) : 0; // the same count the library and the NAS folders show
   const place = (key: SideNav, label: string, Icon: typeof Home, run: () => void, extra?: string) => (
     <button type="button" className="rf-nav" aria-current={current === key ? "page" : undefined} onClick={run}>
       <Icon size={18} strokeWidth={1.8} />{label}{extra && <span className="rf-nav-c">{extra}</span>}

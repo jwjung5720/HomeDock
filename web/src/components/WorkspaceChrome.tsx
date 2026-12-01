@@ -16,7 +16,7 @@ function Cited({ note, source }: { note: string; source: string }) {
   return n ? <b className="desk-cited" title={`지금 메모에서 ${n}번 인용`} aria-label={`인용 ${n}`}>{n}</b> : null;
 }
 
-export const viewNames = { activity: "최근 활동", home: "작성 데스크", notes: "메모", folders: "NAS 폴더", projects: "프로젝트 문서", calendar: "캘린더", map: "지식 맵", all: "자료함" };
+export const viewNames = { activity: "최근 활동", home: "작성 데스크", notes: "메모", folders: "NAS 폴더", projects: "프로젝트 문서", calendar: "일정", map: "지식 맵", all: "자료함" };
 export type WorkspaceView = keyof typeof viewNames;
 const icons = { activity: CalendarDays, home: NotebookPen, notes: NotebookPen, folders: FolderTree, projects: BookOpen, calendar: CalendarDays, map: Orbit, all: Layers };
 export type DeskTab = { key: string; view: WorkspaceView; note: string | null; source: string | null; label: string; kind?: Kind };

@@ -72,7 +72,8 @@ export function ResultRow({ item, n, page, line, quote, tell, selected, onOpen }
         </h3>
         {tell && (
           <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-foreground/75" title={item.where.detail}>
-            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            {/* a folder path gets the folder icon; a twin told apart only by when it came in gets the date one */}
+            {/[\\/]/.test(tell) ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
             <span className="truncate">{tell}</span>
           </p>
         )}
