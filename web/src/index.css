@@ -187,3 +187,6 @@ kbd{font-family:inherit}
 .rf-mcard[data-mind-role="trail"]{z-index:1}
 .rf-mind-intro{margin:2px 0 0;padding:4px 10px;color:var(--s-muted);font-size:13px}
 .rf-mind-top .rf-subhud .rf-shelf{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-mcard[data-mind-role] .rf-mcard-meta{height:17px}
+.rf-mcard[data-mind-role] .rf-mcard-title{margin-top:4px}
+.rf-mcard[data-mind-role="root"] .rf-mind-reason{color:var(--s-accent)}

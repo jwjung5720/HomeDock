@@ -213,10 +213,85 @@ export function mindBranches(active: MapNode, nodes: MapNode[], links: MapLink[]
   return out;
 }
 
-/** Front card, side branches and the previous cue behind them. The phone keeps the trail in its toolbar. */
-export function mindSlots(branches: number, trail: boolean, narrow: boolean): Slot[] {
-  const positions = narrow
-    ? [[0, 1.05, 0], ...Array.from({length: branches}, (_, i) => [branches === 1 ? 0 : (i ? 1.5 : -1.5), -1.06, -1.3])]
-    : [[0, -0.28, 0], ...Array.from({length: branches}, (_, i) => [i ? 3.15 : -3.15, 0, -0.8]), ...(trail ? [[0, 1.85, -2.55]] : [])];
-  return positions.map(([x,y,z],col) => ({x,y,z,yaw: narrow ? 0 : -x * 0.06,row:0,col}));
+export type MindNode = { id: string; parent: string | null; reason: string };
+
+/** Keep the first discovery of each card. An unrelated search result starts its own tree. */
+export function extendMindTree(tree: MindNode[], id: string, branches: ReturnType<typeof mindBranches>): MindNode[] {
+  const known = new Set(tree.map((n) => n.id));
+  const added: MindNode[] = [];
+  if (!known.has(id)) {
+    added.push({id, parent: null, reason: ""});
+    known.add(id);
+  }
+  for (const {node, reason} of branches) {
+    if (known.has(node.id)) continue;
+    added.push({id: node.id, parent: id, reason});
+    known.add(node.id);
+  }
+  return added.length ? [...tree, ...added] : tree;
+}
+
+export function mindPath(tree: MindNode[], id: string) {
+  const byId = new Map(tree.map((n) => [n.id, n]));
+  const path = new Set<string>();
+  for (let n = byId.get(id); n && !path.has(n.id); n = n.parent ? byId.get(n.parent) : undefined) path.add(n.id);
+  return [...path].reverse();
+}
+
+/** Keep nearby generations in view and give space to the active route before its siblings. */
+export function visibleMindTree(tree: MindNode[], id: string, narrow: boolean, preferred: string[] = []) {
+  const path = mindPath(tree, id);
+  const root = path[0];
+  const byId = new Map(tree.map((n) => [n.id, n]));
+  const rootNode = root && byId.get(root);
+  if (!rootNode) return [];
+  const children = new Map<string, MindNode[]>();
+  for (const n of tree) {
+    if (!n.parent) continue;
+    const siblings = children.get(n.parent);
+    if (siblings) siblings.push(n);
+    else children.set(n.parent, [n]);
+  }
+  const levels: MindNode[][] = [[rootNode]];
+  for (;;) {
+    const next = levels[levels.length - 1].flatMap((n) => children.get(n.id) ?? []);
+    if (!next.length) break;
+    levels.push(next);
+  }
+  const depth = Math.max(0, levels.findIndex((level) => level.some((n) => n.id === id)));
+  const first = Math.max(0, depth - (narrow ? 1 : 2));
+  const priority = new Set([...path, ...preferred]);
+  return levels.slice(first, Math.max(3, depth + 2)).flatMap((level, row) => {
+    const capacity = narrow ? 2 : 3;
+    const kept = new Set([...level.filter((n) => priority.has(n.id)), ...level.filter((n) => !priority.has(n.id))].slice(0, capacity).map((n) => n.id));
+    return level.filter((n) => kept.has(n.id)).map((n) => ({...n, row}));
+  });
+}
+
+/** Spread branches to either side of the root. Narrow screens read the same tree from top to bottom. */
+export function mindSlots(nodes: (MindNode & { row: number })[], narrow: boolean): Slot[] {
+  const sides = new Map<string, number>();
+  const lane = new Map<string, typeof nodes>();
+  for (const n of nodes) {
+    const inherited = n.parent ? sides.get(n.parent) : undefined;
+    const left = lane.get(`${n.row}:-1`)?.length ?? 0;
+    const right = lane.get(`${n.row}:1`)?.length ?? 0;
+    const side = n.row === 0 || narrow ? 0 : inherited || (left <= right ? -1 : 1);
+    sides.set(n.id, side);
+    const key = `${n.row}:${side}`;
+    const siblings = lane.get(key);
+    if (siblings) siblings.push(n);
+    else lane.set(key, [n]);
+  }
+  const last = Math.max(0, ...nodes.map((n) => n.row));
+  return nodes.map((n) => {
+    const {row} = n;
+    const side = sides.get(n.id)!;
+    const siblings = lane.get(`${row}:${side}`)!;
+    const col = siblings.indexOf(n);
+    const offset = (col - (siblings.length - 1) / 2);
+    const x = narrow ? offset * 3.08 : side * row * 3.35 + offset * (side ? 0 : 3.45);
+    const y = narrow ? (last / 2 - row) * 2.27 : -offset * 2.15 - side * 0.8;
+    return {x, y, z:-row * 0.58, yaw:narrow ? 0 : -x * 0.027, row, col};
+  });
 }

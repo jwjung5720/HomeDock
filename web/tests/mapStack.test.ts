@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapData, MapLink, MapNode } from "../shared/types.ts";
-import { NO_PROJECT, UNUSED_SHELF, mindBranches, countShelves, localMatches, shelveByProject, stackCopies } from "../shared/mapStructure.ts";
+import { NO_PROJECT, UNUSED_SHELF, mindBranches, extendMindTree, visibleMindTree, countShelves, localMatches, shelveByProject, stackCopies } from "../shared/mapStructure.ts";
 
 const node = (id: string, title: string, over: Partial<MapNode> = {}): MapNode => ({
   id, title, kind: "text", group: "이 PC에서 넣음", where: { type: "stored", label: "이 PC에서 넣음", detail: "", state: "ok" }, date: "2026-11-30T10:00:00Z", ...over,
@@ -75,4 +75,14 @@ describe("mind-map branches", () => {
       ["b","인용한 근거"],["c","내용 유사"],["d","같은 프로젝트"],
     ]);
   });
+});
+
+it("keeps the root, sibling, and earlier edges when opening two branches", () => {
+  const a = node("a","회의록"), b = node("b","실험"), c = node("c","참고"), d = node("d","실험 결과"), e = node("e","참고 결과");
+  const first = extendMindTree([], a.id, [{node:b,reason:"인용한 근거"},{node:c,reason:"내용 유사"}]);
+  const second = extendMindTree(first, c.id, [{node:e,reason:"같은 프로젝트"}]);
+  const third = extendMindTree(second, b.id, [{node:d,reason:"내용 유사"},{node:a,reason:"이 자료를 인용한 메모"}]);
+  expect(visibleMindTree(third,c.id,false).map(({id,parent})=>[id,parent])).toEqual([
+    ["a",null],["b","a"],["c","a"],["d","b"],["e","c"],
+  ]);
 });

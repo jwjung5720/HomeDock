@@ -10,7 +10,8 @@ export type SceneCard = { id: string; color: string; dim: boolean; hit?: boolean
 export type CardRect = { x: number; y: number; w: number; h: number };
 /** room the floating bars take at the edges of the view, in CSS pixels */
 export type Margins = { top: number; bottom: number; side: number };
-type SceneTie = MapLink["type"] | "project" | "trail";
+type SceneTie = MapLink["type"] | "project";
+type SceneLink = {from?: string; to: string; type: SceneTie};
 export type SceneTheme = { dark: boolean; bg: string; accent: string; tie: Record<SceneTie, string> };
 
 export const POOL = 12;
@@ -142,7 +143,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
   let width = 1, height = 1;
   let selected: string | null = null;
   let hovered: string | null = null;
-  let links: { to: string; type: SceneTie }[] = [];
+  let links: SceneLink[] = [];
   let rows = 1;
   let floorY = -3;
   // the camera: where the wall is framed, plus a small turn the pointer can add by dragging
@@ -283,19 +284,23 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
   };
   let ribbonKey = "";
   const placeRibbons = () => {
-    const from = slots.find((s) => s.id && s.id === selected && s.mesh.visible);
-    const ends = from ? links.map((l) => ({ l, s: slots.find((s) => s.id === l.to && s.mesh.visible) })).filter((e): e is { l: typeof links[number]; s: Slot } => !!e.s) : [];
-    const key = ends.map((e) => [e.s.pos.toArray().map((v) => v.toFixed(2)), e.l.type].join()).join("|") + (from ? from.pos.toArray().map((v) => v.toFixed(2)).join() : "");
+    const visible = new Map(slots.filter((s) => s.id && s.mesh.visible).map((s) => [s.id, s]));
+    const ends = links.flatMap((link) => {
+      const from = visible.get(link.from ?? selected), to = visible.get(link.to);
+      return from && to ? [{ link, from, to }] : [];
+    });
+    const key = ends.map(({link, from, to}) => [link.from, link.to, link.type, ...from.pos.toArray().map((v) => v.toFixed(2)), ...to.pos.toArray().map((v) => v.toFixed(2))].join()).join("|");
     if (key === ribbonKey) return;
     ribbonKey = key;
     clearRibbons();
-    if (!from || !theme) return;
-    for (const { l, s } of ends) {
-      const a = from.pos.clone().add(new THREE.Vector3(0, CARD_H * 0.5, -0.05));
-      const b = s.pos.clone().add(new THREE.Vector3(0, CARD_H * 0.5, -0.05));
+    if (!theme) return;
+    for (const { link: l, from, to } of ends) {
+      const direction = Math.sign(to.goal.x - from.goal.x);
+      const side = l.from && Math.abs(to.goal.x - from.goal.x) > Math.abs(to.goal.y - from.goal.y);
+      const a = from.pos.clone().add(new THREE.Vector3(side ? direction * CARD_W * 0.48 : 0, side ? 0 : CARD_H * (l.from ? -0.48 : 0.5), -0.02));
+      const b = to.pos.clone().add(new THREE.Vector3(side ? -direction * CARD_W * 0.48 : 0, side ? 0 : CARD_H * 0.48, -0.02));
       const mid = a.clone().add(b).multiplyScalar(0.5);
-      mid.y += 0.7 + a.distanceTo(b) * 0.12;
-      mid.z -= 0.6; // the arc runs behind the wall: the cards cover it, it shows above and between them
+      if (!l.from) { mid.y += 0.7 + a.distanceTo(b) * 0.12; mid.z -= 0.6; }
       const mat = new THREE.ShaderMaterial({
         vertexShader: plainVert, fragmentShader: ribbonFrag, transparent: true, depthWrite: false,
         uniforms: { uColor: { value: new THREE.Color(theme.tie[l.type]) }, uDash: { value: l.type !== "evidence" && l.type !== "same" ? Math.max(6, a.distanceTo(b) * 5) : 0 }, uOpacity: { value: theme.dark ? 0.9 : 0.85 } },
@@ -347,7 +352,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       grid = g;
       customSlots = layout;
       const placed = layout ?? wallSlots(cards.length, g);
-      rows = Math.max(1, Math.ceil(cards.length / g.cols));
+      rows = Math.max(1, ...placed.map((p) => p.row + 1));
       floorY = Math.min(...placed.map((p) => p.y), 0) - CARD_H / 2 - 0.5; // just under the lowest row
       floor.position.y = floorY;
       const free = new Set(slots.filter((s) => !cards.some((c) => c.id === s.id)));
@@ -393,7 +398,7 @@ export function createCardScene(host: HTMLElement, onFrame: (rects: (CardRect | 
       fit();
       wake();
     },
-    setSelected(id: string | null, ties: { to: string; type: SceneTie }[]) {
+    setSelected(id: string | null, ties: SceneLink[]) {
       selected = id;
       links = ties;
       ribbonKey = "";

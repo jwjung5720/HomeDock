@@ -4,7 +4,7 @@ import type { MapData, MapLink, MapNode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useDark } from "./ui.tsx";
 import { KIND_COLOR, kindName, mapConnections, strength, why, type NodeKind } from "./mapShared.ts";
-import { localMatches, mindBranches, mindSlots, pageStart, stackCopies, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort } from "../../shared/mapStructure.ts";
+import { extendMindTree, localMatches, mindBranches, mindPath, mindSlots, visibleMindTree, pageStart, stackCopies, searchTerms, shelves, sortNodes, tieCounts, wallGrid, type MapDensity, type MapSort, type MindNode } from "../../shared/mapStructure.ts";
 import { createCardScene, type CardRect, type CardScene, type SceneTheme } from "./mapScene.ts";
 
 /** a title as people read it: two documents with the same one are told apart on the map */
@@ -55,12 +55,12 @@ const SHELF_COLORS = {
   dark: ["#6b9bff", "#34d399", "#f0915f", "#a78bfa", "#56ccf2", "#f472b6", "#a3d65c", "#f5b942"],
 };
 const THEME: Record<"light" | "dark", SceneTheme> = {
-  light: { dark: false, bg: "#f2f4f7", accent: "#2463eb", tie: { evidence: "#0d9468", same: "#2463eb", similar: "#7c5cc4", project: "#566879", trail: "#87949f" } },
-  dark: { dark: true, bg: "#090b10", accent: "#5c9dff", tie: { evidence: "#34d399", same: "#6b9bff", similar: "#a78bfa", project: "#8b9db2", trail: "#68788b" } },
+  light: { dark: false, bg: "#f2f4f7", accent: "#2463eb", tie: { evidence: "#0d9468", same: "#2463eb", similar: "#7c5cc4", project: "#566879" } },
+  dark: { dark: true, bg: "#090b10", accent: "#5c9dff", tie: { evidence: "#34d399", same: "#6b9bff", similar: "#a78bfa", project: "#8b9db2" } },
 };
 
 type Kind = "all" | "linked" | NodeKind;
-type Saved = { mode?: "mind" | "shelf"; trail?: {id: string; branch: number}[]; branch?: number; query: string; density: MapDensity; shelf: string | null; shelfView: boolean; kind: Kind; sort: MapSort; start: number; shelfStart: number; sel: string | null };
+type Saved = { mode?: "mind" | "shelf"; tree?: MindNode[]; trail?: {id: string; branch: number}[]; branch?: number; query: string; density: MapDensity; shelf: string | null; shelfView: boolean; kind: Kind; sort: MapSort; start: number; shelfStart: number; sel: string | null };
 const SAVE_KEY = "refind-map-view";
 /** The map's own state survives leaving the map and coming back (and a reload in the same tab). */
 function readSaved(): Partial<Saved> {
@@ -95,6 +95,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   const saved = useMemo(() => (embedded ? {} : readSaved()), [embedded]);
   const [mode, setMode] = useState(saved.mode ?? "mind");
   const mind = !embedded && mode === "mind";
+  const [tree, setTree] = useState(saved.tree ?? []);
   const [trail, setTrail] = useState(saved.trail ?? []);
   const [branch, setBranch] = useState(saved.branch ?? 0);
   const [query, setQuery] = useState(saved.query ?? "");
@@ -170,8 +171,15 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   const starts = mind && !active
     ? entryList.slice(first, first + per)
     : [];
-  const page = mind ? (active ? [active, ...visibleBranches.map((b) => b.node), ...(previous && !narrow ? [previous] : [])] : starts) : wallPage;
-  const layout = mind && active ? mindSlots(visibleBranches.length, !!previous, narrow) : undefined;
+  const extended = mind && active ? extendMindTree(tree, active.id, visibleBranches) : tree;
+  useEffect(() => { if (extended !== tree) setTree(extended); }, [extended, tree]);
+  const treeNodes = mind && active
+    ? visibleMindTree(extended, active.id, narrow, visibleBranches.map((b) => b.node.id)).filter((n) => byId.has(n.id))
+    : [];
+  const rootId = mind && active ? mindPath(extended, active.id)[0] : undefined;
+  const rootOutside = rootId && !treeNodes.some((n) => n.id === rootId) ? byId.get(rootId) : undefined;
+  const page = mind ? (active ? treeNodes.map((n) => byId.get(n.id)!) : starts) : wallPage;
+  const layout = mind && active ? mindSlots(treeNodes, narrow) : undefined;
   const matchCount = matches ? list.filter((n) => matches.has(n.id)).length : 0;
   const shelfMatches = useMemo(() => {
     const m = new Map<string, number>();
@@ -304,8 +312,8 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   }, [q, byId]);
   useEffect(() => {
     if (embedded) return;
-    try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ mode, trail, branch, query, density, shelf, shelfView, kind, sort, start: first, shelfStart, sel } satisfies Saved)); } catch { /* private mode: the map just starts fresh */ }
-  }, [embedded, mode, trail, branch, query, density, shelf, shelfView, kind, sort, first, shelfStart, sel]);
+    try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ mode, tree, trail, branch, query, density, shelf, shelfView, kind, sort, start: first, shelfStart, sel } satisfies Saved)); } catch { /* private mode: the map just starts fresh */ }
+  }, [embedded, mode, tree, trail, branch, query, density, shelf, shelfView, kind, sort, first, shelfStart, sel]);
   useEffect(() => {
     const n = sel ? byId.get(sel) : null;
     setAnnounce(n ? `${n.title} 선택 · ${kindName(n.kind)} · 이어진 자료 ${activeTies.length}개 · Enter로 열기` : "");
@@ -328,6 +336,7 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
   }, []);
   useEffect(() => { scene.current?.setTheme(THEME[tone]); }, [tone, failed]);
   const lastFirst = useRef(first);
+  const layoutKey = treeNodes.map((n) => `${n.id}:${n.row}:${n.parent}:${n.reason}`).join();
   const wallKey = showShelves ? "s:" + shelfPage.map((g) => g.id).join() : page.map((n) => n.id + (matches ? (matches.has(n.id) ? "+" : "-") : "")).join();
   useEffect(() => {
     const dir = first > lastFirst.current ? 1 : first < lastFirst.current ? -1 : 0;
@@ -336,16 +345,19 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
       ? shelfPage.map((g) => ({ id: "shelf:" + g.id, color: shelfColor.get(g.id)!, dim: !!matches && !shelfMatches.get(g.id) }))
       : page.map((n) => ({ id: n.id, color: kindColor(n.kind), dim: !(mind && active) && !!matches && !matches.has(n.id), hit: !!matches?.has(n.id) })), grid, dir as -1 | 0 | 1, layout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallKey, grid.cols, grid.rows, tone, failed, mind, narrow, sel]);
+  }, [wallKey, grid.cols, grid.rows, tone, failed, mind, narrow, sel, layoutKey]);
   useEffect(() => {
-    const links = activeTies.filter((t) => !mind || t.node.id !== previous?.id).map((t) => ({ to: t.node.id, type: t.link.type }));
+    const links = activeTies.map((t) => ({ to: t.node.id, type: t.link.type }));
     if (mind) {
-      const extra = visibleBranches.filter((b) => b.reason === "같은 프로젝트").map((b) => ({ to: b.node.id, type: "project" as const }));
-      scene.current?.setSelected(sel, [...links, ...extra, ...(previous && !narrow ? [{ to: previous.id, type: "trail" as const }] : [])]);
+      scene.current?.setSelected(sel, treeNodes.flatMap((n) => n.parent ? [{
+        from: n.parent, to: n.id,
+        type: n.reason === "같은 프로젝트" ? "project" : n.reason === "내용 유사" ? "similar" : "evidence",
+      }] : []));
     } else {
       scene.current?.setSelected(sel, links);
     }
-  }, [sel, activeTies, wallKey, failed, mind, narrow, previous]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, activeTies, wallKey, failed, mind, layoutKey]);
   // the bars at the top and bottom leave the wall the room between them
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -496,10 +508,11 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
     const quiet = !(mind && active) && !!matches && !matches.has(n.id);
     const count = ties(n.id);
     const past = mind && !!active && previous?.id === n.id;
-    const reason = mind && active ? (chosen ? "현재 단서" : past ? "이전 단서" : visibleBranches.find((b) => b.node.id === n.id)?.reason) : undefined;
+    const entry = treeNodes.find((t) => t.id === n.id);
+    const reason = entry ? (chosen ? "현재 단서" : entry.reason || "시작 단서") : undefined;
     return (
       <button key={n.id} type="button" ref={(el) => { if (el) cardEls.current.set(n.id, el); else cardEls.current.delete(n.id); }}
-        className="rf-mcard" data-map-card={n.id} data-mind-role={reason ? (chosen ? "center" : past ? "trail" : "branch") : undefined} style={{ "--kind": kindColor(n.kind) } as React.CSSProperties} aria-pressed={chosen} data-quiet={quiet ? "" : undefined} data-hit={matches?.has(n.id) ? "" : undefined}
+        className="rf-mcard" data-map-card={n.id} data-mind-role={entry ? (chosen ? "center" : !entry.parent ? "root" : past ? "trail" : "branch") : undefined} data-mind-parent={entry?.parent ?? undefined} style={{ "--kind": kindColor(n.kind) } as React.CSSProperties} aria-pressed={chosen} data-quiet={quiet ? "" : undefined} data-hit={matches?.has(n.id) ? "" : undefined}
         aria-label={`${n.title}${reason ? ` · ${reason}` : ""} · ${kindName(n.kind)} · ${whereOf(n)}${count ? ` · 연결 ${count}개` : ""}${copies.has(n.id) ? ` · 사본 ${copies.get(n.id)!.length}개` : ""}`}
         onClick={() => (chosen ? (embedded ? open(n.id) : setLook(true)) : past ? returnToCue() : mind ? follow(n.id) : select(n.id))}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); if (mind && !chosen) { if (past) returnToCue(); else follow(n.id); } else open(n.id); } }}
@@ -615,10 +628,11 @@ export default function MapView({ data: raw, selected: asked, onOpen, onCompare,
               <Library size={15} aria-hidden />{showShelves ? "문서 벽으로" : "서재 묶음"}
             </button></>}
           </header>
-          {mind && !active && <p className="rf-mind-intro">기억나는 자료 하나를 고르면 이어지는 단서가 펼쳐져요.</p>}
+          {mind && !active && <p className="rf-mind-intro">기억나는 자료에서 시작해 가지를 펼쳐 보세요.</p>}
           {mind && active ? <div className="rf-subhud" aria-label="탐색한 경로">
+            {rootOutside && <button type="button" className="rf-shelf" onClick={() => follow(rootOutside.id)}>시작 단서 · {rootOutside.title}</button>}
             {previous ? <button type="button" className="rf-shelf" onClick={returnToCue}>이전 단서 · {previous.title}</button> : null}
-            <button type="button" className="rf-shelf" onClick={() => { setTrail([]); setBranch(0); select(null); }}>처음부터</button>
+            <button type="button" className="rf-shelf" onClick={() => { setTree([]); setTrail([]); setBranch(0); select(null); }}>처음부터</button>
             {matches && <button type="button" className="rf-shelf" onClick={nextMatch}>다음 일치 · {matchCount}개</button>}
           </div> : <nav className="rf-subhud" aria-label="서재와 종류">
             <button type="button" className="rf-shelf" aria-pressed={!shelf && !showShelves} onClick={() => { setShelf(null); setShelfView(false); setStart(0); }}>
