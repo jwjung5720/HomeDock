@@ -3,6 +3,7 @@ import { PanelLeftOpen, Columns2, Maximize2, Files, Layers, BookOpen, CalendarDa
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { type ProjectHit, api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
+import { moveWorkspaceTab, readTabGroups, type TabGroup } from "../shared/tabGroups.ts";
 import { checkEvidence, evidenceNotice, parseEvidenceHash, QUOTE_MAX, type EvidenceRef } from "../shared/evidence.ts";
 import { NOTE_ID_RE, suggestTitle } from "../shared/notes.ts";
 import { syncs } from "./notesClient.ts";
@@ -11,7 +12,7 @@ import Notes, { focusNewNote, NoteHits, NoteLinks, NoteReads, showNoteLine } fro
 import QuickResults from "./components/QuickResults";
 import HomeHub from "./components/HomeHub";
 import Toaster from "./components/Toast";
-import { Resizer, viewNames, type DeskTab } from "./components/WorkspaceChrome";
+import { Resizer, TabStrip, viewNames, type DeskTab } from "./components/WorkspaceChrome";
 import Sidebar, { BottomBar } from "./components/Sidebar";
 import "./workspace.css";
 import Home, { clearDeskDraft, deskDraft } from "./components/Home.tsx";
@@ -37,19 +38,19 @@ const views = ["home", "all", "folders", "projects", "notes", "calendar", "map",
 type View = (typeof views)[number];
 
 // URL hash keeps the search, filter and open item across reloads: #q=...&kind=...&open=...
-function readHash() {
-  const h = new URLSearchParams(location.hash.slice(1));
+function readHash(hash = location.hash) {
+  const h = new URLSearchParams(hash.slice(1));
   const k = h.get("kind");
   const day = h.get("day");
   const q = h.get("q") || "";
   const v = h.get("view");
   const view = views.find((candidate) => candidate === v)
-    ?? (location.hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
+    ?? (hash === "#map" ? "map" : day ? "calendar" : q || k ? "all" : "home");
   const note = h.get("note");
   return {
     mode: (h.get("mode") === "sentence" ? "sentence" : "word") as Mode,
     // a place in a document (sentence search, evidence link): checked against today's text before anything is painted
-    ref: parseEvidenceHash(location.hash),
+    ref: parseEvidenceHash(hash),
     view,
     note: note && NOTE_ID_RE.test(note) ? note : null,
     loc: h.get("root") ? { root: h.get("root")!, dir: h.get("dir") || "" } : null,
@@ -65,7 +66,7 @@ function readHash() {
   };
 }
 type Mode = "word" | "sentence";
-function writeHash(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
+function hashFor(s: { focus?: string | null; view: View; day: string; q: string; kind: Kind | null; open: string | null; loc: { root: string; dir: string } | null; mode: Mode; place: Place | null; note: string | null; hint?: { query?: string; page: number | null; line: number | null } | null }) {
   const h = new URLSearchParams();
   if (s.mode === "sentence") h.set("mode", "sentence");
   if (s.view !== "home") h.set("view", s.view);
@@ -92,7 +93,10 @@ function writeHash(s: { focus?: string | null; view: View; day: string; q: strin
     else if (s.hint.line) h.set("line", String(s.hint.line));
     if (s.hint.query && s.hint.query !== s.q && (s.hint.page || s.hint.line)) h.set("hq", s.hint.query.slice(0, 200));
   }
-  const next = h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return h.toString().replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+function writeHash(s: Parameters<typeof hashFor>[0]) {
+  const next = hashFor(s);
   if (location.hash.slice(1) !== next) history.replaceState(null, "", next ? "#" + next : location.pathname);
 }
 
@@ -106,7 +110,15 @@ function trapTab(e: React.KeyboardEvent<HTMLElement>) {
 }
 
 export default function App() {
-  const init = useMemo(readHash, []);
+  const saved = useMemo(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("refind-tabs") || "null");
+      return raw && Array.isArray(raw.tabs) && Array.isArray(raw.snaps)
+        ? raw as {tabs: DeskTab[]; snaps: [string, unknown][]; activeHash?: string; groups?: unknown}
+        : null;
+    } catch { return null; }
+  }, []);
+  const init = useMemo(() => readHash(location.hash || (typeof saved?.activeHash === "string" ? saved.activeHash : "")), [saved]);
   const [view, setView] = useState<View>(init.view);
   const [day, setDay] = useState(init.day);
   const [mode, setMode] = useState<Mode>(init.mode);
@@ -688,20 +700,25 @@ export default function App() {
     setKind(null);
     navigate("home");
   };
-  // open tabs (and what each showed) survive a reload; a tab whose note or original is gone shows that when chosen
-  const saved = useMemo(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem("refind-tabs") || "null");
-      return raw && Array.isArray(raw.tabs) && Array.isArray(raw.snaps) ? raw as { tabs: DeskTab[]; snaps: [string, unknown][] } : null;
-    } catch { return null; }
-  }, []);
-  // a project document chosen in Ctrl K: the projects screen opens it at the matching lines
+  // The existing tab snapshots also retain grouped originals and searches across visits.
   const [projectDoc, setProjectDoc] = useState<(ProjectHit & { at: number }) | null>(null);
-  const [tabs, setTabs] = useState<DeskTab[]>(() => saved?.tabs.slice(0, 24) ?? []);
-  // A plain click in the side panel shows the thing in the current tab (like Obsidian/VS Code preview);
-  // Ctrl/⌘-click opens a new tab. The panel records the key of the tab to replace just before navigating.
+  const [tabs, setTabs] = useState<DeskTab[]>(() => saved?.tabs ?? []);
+  const [tabGroups, setTabGroups] = useState(() => readTabGroups(saved?.groups));
+  useEffect(() => {
+    // Sessions written before the tab row was displayed used "메모" for every note.
+    if (!saved?.tabs.some((t) => t.note && !t.source && t.label === viewNames.notes)) return;
+    const controller = new AbortController();
+    void notesApi.list("", {limit:200,signal:controller.signal}).then(({notes}) => {
+      if (controller.signal.aborted) return;
+      const labels = new Map(notes.map((n) => [n.id, n.title.trim() || n.snippet?.text || "제목 없는 메모"]));
+      setTabs((old) => old.map((t) => {
+        const title = t.note && !t.source && t.label === viewNames.notes ? labels.get(t.note) : undefined;
+        return title && title !== t.label ? {...t,label:title} : t;
+      }));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [saved]);
   const replaceFrom = useRef<string | null>(null);
-  const newTabClick = useRef(false);
   const [sourceNames, setSourceNames] = useState<Record<string,{title:string;kind:Kind}>>({});
   const identify = useCallback((id:string,title:string,kind:Kind) => {
     setSourceNames(prev => prev[id]?.title === title && prev[id]?.kind === kind ? prev : {...prev,[id]:{title,kind}});
@@ -713,27 +730,31 @@ export default function App() {
   // saved right away when the set of tabs changes, a moment later for what a tab shows, and when the page goes away
   const saveTabs = useRef(() => {});
   saveTabs.current = () => {
-    try { localStorage.setItem("refind-tabs", JSON.stringify({ tabs, snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch (e) { console.warn("tabs not saved", e); }
+    try { localStorage.setItem("refind-tabs", JSON.stringify({
+      tabs,
+      groups: tabGroups.filter((g) => tabs.some((t) => t.group === g.id)),
+      activeHash: "#" + hashFor({ ...snapshot, note: noteId, focus: mapFocus }),
+      snaps: tabs.map(t => [t.key, historyByTab.current.get(t.key)]).filter(([, v]) => v) })); } catch (e) { console.warn("tabs not saved", e); }
   };
-  useEffect(() => saveTabs.current(), [tabs]);
+  useLayoutEffect(() => {historyByTab.current.set(tabKey,snapshot);});
+  useLayoutEffect(() => saveTabs.current(), [tabs, tabGroups, tabKey]);
   useEffect(() => { const t = setTimeout(() => saveTabs.current(), 300); return () => clearTimeout(t); });
   useEffect(() => { const bye = () => saveTabs.current(); addEventListener("pagehide", bye); return () => removeEventListener("pagehide", bye); }, []);
-  useLayoutEffect(() => {historyByTab.current.set(tabKey,snapshot);});
   useLayoutEffect(() => {
     const row:DeskTab={key:tabKey,view,note:noteId,source:open,label,kind:open ? sourceNames[open]?.kind : undefined};
     const replacing=replaceFrom.current;
     setTabs(prev => {
       const old=prev.find(t=>t.key===tabKey);
-      // on a phone (no Ctrl-click for a new tab) a memo being written is only replaced by another memo: going to a
-      // folder or a search from the drawer opens beside it, so the memo is still one tap away
-      const keepsMemo = innerWidth < 768 && replacing?.startsWith("note:") && !tabKey.startsWith("note:");
-      if (!old && replacing && !keepsMemo && replacing!==tabKey && prev.some(t=>t.key===replacing)) {
-        historyByTab.current.delete(replacing);
+      // Only ungrouped utility tabs are eligible for preview replacement.
+      const replaceable = prev.find((t) => t.key === replacing && !t.note && !t.source && !t.group);
+      if (!old && replaceable && replacing !== tabKey) {
+        historyByTab.current.delete(replaceable.key);
         return prev.map(t=>t.key===replacing?row:t);
       }
       if (!old) return [...prev,row];
-      if(old.label===label && old.kind===row.kind && old.note===noteId && old.view===view)return prev;
-      return prev.map(t=>t.key===tabKey?row:t);
+      const nextLabel = row.note && !row.source ? old.label : label;
+      if(old.label===nextLabel && old.kind===row.kind && old.note===noteId && old.view===view)return prev;
+      return prev.map(t=>t.key===tabKey?{...row,label:nextLabel,group:t.group}:t);
     });
   },[tabKey,label,view,noteId,open,sourceNames]);
   const selectTab = (key:string) => {
@@ -754,7 +775,9 @@ export default function App() {
     const index=tabs.findIndex(t=>t.key===key);
     const remaining=tabs.filter(t=>t.key!==key);
     if(key===tabKey){
-      const next=remaining[Math.max(0,index-1)];
+      const group = tabs[index]?.group;
+      const neighbor = group ? remaining.filter((t) => t.group === group && historyByTab.current.has(t.key)) : [];
+      const next = neighbor.findLast((t) => tabs.indexOf(t) < index) ?? neighbor[0] ?? remaining[Math.max(0,index-1)];
       if(next)selectTab(next.key);
       else if(key==="home")return;
       else openHome();
@@ -767,7 +790,7 @@ export default function App() {
     const key="note:"+id,home=historyByTab.current.get("home");
     if(home)historyByTab.current.set(key,{...home,view:"notes",noteId:id,open:null,place:null,hint:null,notice:null,noteSearch:false,sourceOnly:false,lead:null});
     historyByTab.current.delete("home");
-    setTabs(prev=>prev.some(t=>t.key==="home")?prev.map(t=>t.key==="home"?{key,view:"notes",note:id,source:null,label:viewNames.notes}:t):prev);
+    setTabs(prev=>prev.some(t=>t.key==="home")?prev.map(t=>t.key==="home"?{...t,key,view:"notes",note:id,source:null,label:viewNames.notes}:t):prev);
   };
   const noteRef=useRef(noteId);noteRef.current=noteId;
   const viewRef=useRef(view);viewRef.current=view;
@@ -780,13 +803,21 @@ export default function App() {
     addEventListener("refind:note-deleted",gone);
     return()=>removeEventListener("refind:note-deleted",gone);
   },[]);
-  const reorder=(from:string,to:string)=>{
-    if(from===to)return;
-    setTabs(old=>{
-      const item=old.find(t=>t.key===from),index=old.findIndex(t=>t.key===to);
-      if(!item || index<0)return old;
-      const next=old.filter(t=>t!==item);next.splice(index,0,item);return next;
-    });
+  const rememberLabel = useCallback((key: string, title: string) => {
+    setTabs((old) => old.map((t) => t.key === key && t.label !== title ? {...t,label:title} : t));
+  }, []);
+  const reorder = (from: string, to: string) => setTabs((old) => moveWorkspaceTab(old, from, to));
+  const groupTab = (key: string, id?: string) => setTabs((old) => old.map((t) => t.key === key ? {...t, group:id} : t));
+  const createGroup = (key: string, name: string, color: TabGroup["color"]) => {
+    const id = globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
+    setTabGroups((old) => [...old, {id,name,color,collapsed:false}]);
+    groupTab(key,id);
+  };
+  const editGroup = (id: string, changes: Partial<Omit<TabGroup,"id">>) =>
+    setTabGroups((old) => old.map((g) => g.id === id ? {...g,...changes} : g));
+  const removeGroup = (id: string) => {
+    setTabs((old) => old.map((t) => t.group === id ? {...t,group:undefined} : t));
+    setTabGroups((old) => old.filter((g) => g.id !== id));
   };
   const dockButton=(name:string,Icon:typeof Search,action:()=>void,active=false)=><button type="button" title={name} aria-label={name} aria-pressed={active} onClick={action}><Icon size={21} strokeWidth={1.65}/></button>;
   const filters=<div className="desk-filters"><select aria-label="자료 출처" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}>
@@ -794,8 +825,8 @@ export default function App() {
     </select><select aria-label="자료 태그" value={tagFilter} onChange={e=>setTagFilter(e.target.value)}><option value="">모든 태그</option>
     {[...new Set([...(items||[]).flatMap(i=>i.tags.map(t=>t.name)),...(tagFilter?[tagFilter]:[])])].sort().map(t=><option key={t}>{t}</option>)}</select></div>;
   const fromPanel=(go:()=>void)=>{
-    if(!newTabClick.current){replaceFrom.current=tabKey;setTimeout(()=>{replaceFrom.current=null;},0);}
-    newTabClick.current=false;
+    replaceFrom.current=tabKey;
+    setTimeout(()=>{replaceFrom.current=null;},0);
     go();
   };
   const panelOpen=(drawer||!rail)&&(!crowded||mapPanel||drawer);
@@ -818,11 +849,15 @@ export default function App() {
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
       {sideShown && <Sidebar drawer={drawer} current={open&&!wideEditor?null:view==="home"?"home":(view==="all"&&!q)||view==="activity"||view==="folders"||view==="projects"?"all":view==="calendar"?"calendar":view==="map"?"map":null} noteId={view==="notes"?noteId:null}
         onHome={()=>fromPanel(openHome)} onLibrary={()=>showLibrary({})} onCalendar={()=>fromPanel(()=>navigate("calendar"))} onMap={()=>fromPanel(()=>{setMapFocus(null);navigate("map");})} onSearch={()=>{setDrawer(false);setSearching(true);}}
-        onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id,newTab)=>{if(newTab)newTabClick.current=true;fromPanel(()=>openNote(id));}}
+        onNew={()=>{setDrawer(false);void newNote();}} creating={creating} onPick={(id)=>openNote(id)}
         onCollapse={()=>{if(drawer)setDrawer(false);else if(crowded)setMapPanel(false);else toggleSide();}} health={health} nas={nas} onNas={()=>fromPanel(()=>navigate("folders"))} theme={theme} pickTheme={pickTheme}/>}
       <div className="rf-stage flex min-w-0 flex-1 flex-col">
         {!sideShown && <button type="button" className="rf-side-open" aria-label="사이드바 열기" title="사이드바 열기 (Ctrl B)" onClick={()=>{if(innerWidth<768)setDrawer(true);else if(crowded)setMapPanel(true);else toggleSide();}}><PanelLeftOpen size={17}/></button>}
         {health && !health.karakeep && <p role="status" className="desk-offline">자료 수집함(Karakeep)에 연결할 수 없어요. 메모와 NAS 파일은 그대로 찾고 열 수 있고, 웹·업로드 자료는 연결되면 다시 보여요.</p>}
+        <TabStrip tabs={tabs} active={tabKey} memo={noteId} groups={tabGroups}
+          select={selectTab} close={closeTab} reorder={reorder} attach={attachTab} rememberLabel={rememberLabel}
+          groupTab={groupTab} createGroup={createGroup} editGroup={editGroup} removeGroup={removeGroup}
+          create={() => void newNote()} search={() => setSearching(true)} compactLeft={!sideShown} />
         <div className="desk-panes flex min-h-0 flex-1">
         <main hidden={!!open && wideEditor && sourceOnly} className={`scroll-thin min-h-0 min-w-0 flex-1 bg-background ${view === "folders" || view === "notes" || view === "map" || workspace ? "overflow-hidden" : "overflow-auto"}`}>
           {lead && open && lead.id!==open && wideEditor ? (
