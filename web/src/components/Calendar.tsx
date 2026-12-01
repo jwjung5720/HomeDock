@@ -1,3 +1,4 @@
+import { parseWhen } from "../../shared/when.ts";
 import { toast } from "./Toast";
 import { Paperclip, Check, ChevronLeft, ChevronRight, Eye, FileSearch, NotebookPen, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -253,7 +254,10 @@ function DayCard({ day, today, todos, upcoming, onChange, onOpen, setDay, docs, 
     setBusy(true);
     setErr("");
     try {
-      await todosApi.add({ title: title.trim(), date: day, time: time || null });
+      // words like "다음주 금 3시" pick the day and time; the chosen day and the time field are the fallback
+      const w = parseWhen(title.trim(), new Date());
+      await todosApi.add({ title: w.title, date: w.date ?? day, time: w.time ?? (time || null) });
+      if (w.date && w.date !== day) toast(`${Number(w.date.slice(5, 7))}월 ${Number(w.date.slice(8, 10))}일에 넣었어요: ${w.title}`);
       setDrafts((current) => {
         if (current[day]?.title !== title || current[day]?.time !== time) return current;
         const next = { ...current };

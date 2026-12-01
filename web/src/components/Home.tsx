@@ -1,3 +1,5 @@
+import { toast } from "./Toast.tsx";
+import { parseWhen } from "../../shared/when.ts";
 import { taskShortcut } from "../../shared/taskShortcut.ts";
 import { Check, FileText, Globe, Image as ImageIcon, Loader2, NotebookPen, NotebookText, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -195,8 +197,12 @@ export function TodayTodos({ today, onCalendar, readOnly = false }: { today: str
     setSaving(true);
     setErr("");
     try {
-      const saved = await todosApi.add({ title: value, date: today });
-      if (currentDay.current === today) {
+      // "내일 3시 팀플" goes to tomorrow 15:00; a to-do for another day is announced instead of listed here
+      const w = parseWhen(value, new Date(today + "T00:00:00"));
+      const saved = await todosApi.add({ title: w.title, date: w.date ?? today, time: w.time });
+      dispatchEvent(new Event("refind:todos-changed"));
+      if (w.date && w.date !== today) toast(`${Number(w.date.slice(5, 7))}월 ${Number(w.date.slice(8, 10))}일${w.time ? ` ${w.time}` : ""}에 넣었어요: ${w.title}`);
+      if (currentDay.current === today && (w.date ?? today) === today) {
         request.current++;
         setTodos((items) => [...(items ?? []), saved]);
         setTitle((current) => current === title ? "" : current);
@@ -229,7 +235,7 @@ export function TodayTodos({ today, onCalendar, readOnly = false }: { today: str
       {todos?.length === 0 && <p className="px-2 pt-2 text-sm text-muted-foreground">오늘 할 일이 없어요.</p>}
       {!readOnly && <form className="mt-1 flex items-center gap-3 px-2 py-1.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <button type="submit" disabled={saving || !todos || !title.trim()} aria-label="할 일 저장" className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent disabled:opacity-40"><Plus className="h-4 w-4" /></button>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="오늘 할 일 추가" placeholder="할 일 추가"
+        <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="오늘 할 일 추가" placeholder="할 일 추가 · 예: 내일 3시 팀플"
           onKeyDown={(e) => e.key === "Enter" && e.nativeEvent.isComposing && e.preventDefault()}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />
       </form>}
