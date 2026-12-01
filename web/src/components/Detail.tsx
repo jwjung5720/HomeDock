@@ -1,5 +1,6 @@
 import { Orbit, ArrowLeft, CalendarPlus, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import CitedIn from "./CitedIn.tsx";
+import AiSummaryBox from "./AiSummary.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findPassage, highlightAll, pdfPageCount, passagePlace } from "../../shared/match.ts";
 import type { ItemDetail, Related, SavedMark } from "../../shared/types.ts";
@@ -366,6 +367,7 @@ export default function Detail({
           <p className="text-sm leading-relaxed">{d.summary}</p>
         </div>
       )}
+      <AiSummaryBox id={d.id} hasText={!!(d.text || raw?.text)} />
       {marks.length > 0 && <MarkList marks={marks} onShow={(r) => (setStale(false), setActive(r))} onChanged={setMarks} />}
       <MakeTodo id={d.id} title={d.title} />
       {onCompare && <RelatedDocs id={d.id} onCompare={(other) => onCompare(d.id, other)} />}

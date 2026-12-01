@@ -117,6 +117,10 @@ describe("answer guardrails", () => {
       await expect(ai.chat(messages)).rejects.toThrow("Gemini 사용량 한도");
       request.mockResolvedValueOnce(new Response("PRIVATE_PROVIDER_DETAIL", { status: 403 }));
       await expect(ai.chat(messages)).rejects.toThrow("Gemini 키와 프로젝트 권한");
+      request.mockRejectedValueOnce(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }));
+      await expect(ai.chat(messages)).rejects.toThrow("Gemini 응답이 너무 늦어요");
+      request.mockRejectedValueOnce(new TypeError("fetch failed"));
+      await expect(ai.chat(messages)).rejects.toThrow("Gemini에 연결하지 못했어요");
     } finally {
       request.mockRestore();
     }

@@ -214,15 +214,88 @@ export async function widen(e: Evidence, textOf?: (id: string) => Promise<string
   return (from > 0 ? "…" : "") + body + (to < full.length ? "…" : "");
 }
 
+// ---- query rewrite: when the question's words find (almost) nothing, Gemini suggests other search words once
+/** fewer matches than this (and a generated answer was asked for): try rewritten queries.
+ *  Only an empty search pays for the extra call; a few matches already give the answer something to cite. */
+export const REWRITE_BELOW = 1;
+
+const REWRITE_SYSTEM = `너는 개인 자료 검색어를 만드는 도우미다.
+사용자의 질문을 자료 검색에 쓸 짧은 검색어 2~4개로 바꾼다.
+규칙:
+1. 각 검색어는 1~3단어의 한국어 또는 영어 키워드다. 조사와 질문 말투는 뺀다.
+2. 같은 뜻의 다른 표현이나 영어/한국어 표기를 섞는다.
+3. JSON만 출력한다. 형식: {"queries": ["검색어1", "검색어2"]}`;
+
+/** Only the question goes to the model here: no document text, no memo. */
+export function rewritePrompt(question: string) {
+  return [
+    { role: "system" as const, content: REWRITE_SYSTEM },
+    { role: "user" as const, content: `질문: ${question}` },
+  ];
+}
+
+/** Read the model's {"queries": [...]} (a ```json fence or a bare array is fine); bad output gives []. */
+export function parseRewrite(raw: string, question = ""): string[] {
+  const body = raw.replace(/```(?:json)?/gi, "").trim();
+  const at = body.search(/[[{]/);
+  if (at < 0) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(body.slice(at, Math.max(body.lastIndexOf("}"), body.lastIndexOf("]")) + 1));
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(data) ? data : (data as { queries?: unknown } | null)?.queries;
+  if (!Array.isArray(list)) return [];
+  const seen = new Set([question.trim().replace(/\s+/g, " ").toLowerCase()]);
+  const out: string[] = [];
+  for (const q0 of list) {
+    if (typeof q0 !== "string") continue;
+    const q = q0.replace(/["\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    if (!q || q.split(" ").length > 4 || seen.has(q.toLowerCase())) continue;
+    seen.add(q.toLowerCase());
+    out.push(q);
+    if (out.length === 4) break;
+  }
+  return out;
+}
+
+/** Search each rewritten query with the question's filters kept; new files go after the ones already found. */
+export async function searchRewrites(p: QueryPlan, queries: string[], found: Item[], search: (q: string) => Promise<Found>): Promise<{ items: Item[]; more: boolean }> {
+  const seen = new Set(found.map((it) => it.id));
+  const items = [...found];
+  let more = false;
+  for (const q of queries) {
+    const r = await matches({ ...p, terms: q.split(" ") }, search);
+    more ||= r.more;
+    for (const it of r.items) if (!seen.has(it.id)) (seen.add(it.id), items.push(it));
+  }
+  return { items: items.slice(0, MATCH_MAX), more: more || items.length > MATCH_MAX };
+}
+
 export async function ask(
   question: string,
   deps: { search: (q: string) => Promise<Found>; textOf?: (id: string) => Promise<string | null>; ai: Ai | null; now?: Date; generate?: boolean },
 ): Promise<AskResult> {
   const p = plan(question, deps.now);
   // the list shows every match; an answer cites only the first 8 (numbered evidence)
-  const { items, more } = await matches(p, deps.search);
+  let { items, more } = await matches(p, deps.search);
+  let rewrites: string[] | undefined;
+  if (deps.ai && deps.generate && items.length < REWRITE_BELOW) {
+    // the question's own words found (almost) nothing: Gemini suggests other search words, once
+    try {
+      const qs = parseRewrite(await deps.ai.chat(rewritePrompt(question)), question);
+      if (qs.length) {
+        ({ items, more } = await searchRewrites(p, qs, items, deps.search));
+        rewrites = qs;
+      }
+    } catch (e) {
+      const evidence = await evidenceOf(items, deps.textOf ?? (async () => null), 8);
+      return { plan: p, evidence, items, more, answer: null, ai: "error", aiError: String((e as Error).message).slice(0, 200) };
+    }
+  }
   const evidence = await evidenceOf(items, deps.textOf ?? (async () => null), 8);
-  const base = { plan: p, evidence, items, more };
+  const base = { plan: p, evidence, items, more, ...(rewrites ? { rewrites } : {}) };
   if (!deps.ai) return { ...base, answer: null, ai: "off" };
   const sources = deps.ai.onDemand ? evidence.filter((source) => source.quote.trim()) : evidence;
   if (!sources.length) return { ...base, answer: null, ai: "on" };

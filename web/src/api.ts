@@ -1,7 +1,7 @@
 import type { Note, NoteConflict, NoteContent, NoteList, NoteRead, NoteVersionInfo, SnapshotLines } from "../shared/notes.ts";
 import type { CitingParagraph } from "../shared/citing.ts";
 import type { LinesResponse, LogView, ProjectDocs, ProjectsResponse } from "../shared/projects.ts";
-import type { DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
+import type { AiSummary, DayItem, MapData, MarkChange, Related, SimilarEvidence, AskResult, FolderView, LocateResponse, SavedMark, Health, Item, ItemDetail, Job, NasStatus, OpenedItem, Suggestion, Todo } from "../shared/types.ts";
 
 async function j<T>(r: Response): Promise<T> {
   const data = await r.json().catch(() => ({}));
@@ -145,4 +145,11 @@ export const daysApi = (from: string, to: string) => fetch(`/api/days?from=${fro
 export const similarApi = {
   related: (id: string) => fetch(`/api/related/${id}`).then((r) => j<Related[]>(r)),
   evidence: (a: string, b: string) => fetch(`/api/similar?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`).then((r) => j<SimilarEvidence>(r)),
+};
+
+/** "AI 요약": GET reads a cached one (ai:false → no AI on the server), POST makes it once */
+export type SummaryReply = { ai: boolean; summary: AiSummary | null; reason?: "no-text" | "no-ai" | "empty" };
+export const summaryApi = {
+  get: (id: string, signal?: AbortSignal) => fetch(`/api/summary/${id}`, { signal }).then((r) => j<SummaryReply>(r)),
+  make: (id: string) => send("POST", `/api/summary/${id}`).then((r) => j<SummaryReply>(r)),
 };

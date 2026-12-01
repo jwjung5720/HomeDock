@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Suggestion, Todo, OpenedItem } from "../shared/types.ts";
+import type { AiSummary, Suggestion, Todo, OpenedItem } from "../shared/types.ts";
 
 export class Store {
   db: DatabaseSync;
@@ -29,10 +29,28 @@ export class Store {
         id INTEGER PRIMARY KEY, item_id TEXT NOT NULL, revision TEXT NOT NULL, start INTEGER NOT NULL, end_ INTEGER NOT NULL,
         quote TEXT NOT NULL, prefix TEXT NOT NULL, suffix TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS marks_item ON marks(item_id);
+      CREATE TABLE IF NOT EXISTS ai_summaries (
+        item_id TEXT NOT NULL, text_hash TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (item_id, text_hash));
     `);
     // saved passages remember what they said before the last change the user confirmed
     const cols = (this.db.prepare("PRAGMA table_info(marks)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("prev_quote")) this.db.exec("ALTER TABLE marks ADD COLUMN prev_quote TEXT; ALTER TABLE marks ADD COLUMN prev_at TEXT;");
+  }
+
+  // ---- AI 요약 (one per item and text version; an older version's summary is replaced)
+  summary(itemId: string, hash: string): AiSummary | null {
+    const r = this.db.prepare("SELECT body FROM ai_summaries WHERE item_id = ? AND text_hash = ?").get(itemId, hash) as { body: string } | undefined;
+    if (!r) return null;
+    try {
+      return JSON.parse(r.body) as AiSummary;
+    } catch {
+      return null;
+    }
+  }
+  saveSummary(itemId: string, hash: string, s: AiSummary) {
+    this.db.prepare("DELETE FROM ai_summaries WHERE item_id = ?").run(itemId);
+    this.db.prepare("INSERT INTO ai_summaries (item_id, text_hash, body, created_at) VALUES (?, ?, ?, ?)").run(itemId, hash, JSON.stringify(s), s.createdAt);
   }
 
   // ---- to-dos

@@ -1159,7 +1159,7 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
-            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}}/>}
+            {mode==="word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId} query={input.trim()} openDoc={d=>{setSearching(false);setProjectDoc({...d,at:Date.now()});navigate("projects")}} openNote={id=>{setSearching(false);openNote(id)}} openItem={it=>{setSearching(false);openItem(it.id,{hint:{query:input.trim(),page:it.passage?.page??null,line:null},fromPalette:view==="home"?input.trim():null})}} ai={!!health?.ai} openEvidence={e=>{setSearching(false);openItem(e.item.id,{hint:{page:e.page,line:e.line},fromPalette:view==="home"?input.trim():null})}}/>}
             {!input.trim() && (
               <div
                 className="border-t border-border px-2 pb-2 pt-2"

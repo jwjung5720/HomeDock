@@ -6,6 +6,25 @@ import { KIND } from "./ui.tsx";
 
 const md = (iso: string) => `${+iso.slice(5, 7)}월 ${+iso.slice(8, 10)}일`;
 
+/** An answer sentence whose [n] marks are buttons opening the cited original at its page or line. */
+export function AnswerText({ text, byN, onOpen }: { text: string; byN: Map<number, Evidence>; onOpen: (e: Evidence) => void }) {
+  return (
+    <>
+      {text.split(/(\[\d+\])/).map((part, i) => {
+        const m = part.match(/^\[(\d+)\]$/);
+        const e = m && byN.get(+m[1]);
+        return e ? (
+          <button key={i} type="button" data-cite={e.n} onClick={() => onOpen(e)} title={e.item.title} aria-label={`근거 ${e.n}: ${e.item.title}${e.page ? ` ${e.page}쪽` : e.line ? ` ${e.line}줄` : ""}`} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-xs font-medium text-foreground/70 hover:border-primary hover:text-primary">
+            {e.n}
+          </button>
+        ) : (
+          <span key={i}>{part}</span>
+        );
+      })}
+    </>
+  );
+}
+
 /** Question page head (Perplexity / Glean structure): how it was read → answer with citations → numbered sources. */
 export default function AskHeader({ r: search, question, onOpen }: { r: AskResult; question: string; onOpen: (e: Evidence) => void }) {
   const [generated, setGenerated] = useState<AskResult | null>(null);
@@ -56,19 +75,10 @@ export default function AskHeader({ r: search, question, onOpen }: { r: AskResul
       )}
 
       <div className="max-w-3xl">
+        {r.rewrites && <p className="mb-2 text-xs text-muted-foreground">질문의 단어로는 찾지 못해 {r.rewrites.map((t) => `“${t}”`).join(" ")}(으)로 다시 찾았어요</p>}
         {r.answer ? (
           <p className="rounded-lg bg-page p-4 text-base leading-7">
-            {r.answer.text.split(/(\[\d+\])/).map((part, i) => {
-              const m = part.match(/^\[(\d+)\]$/);
-              const e = m && byN.get(+m[1]);
-              return e ? (
-                <button key={i} onClick={() => onOpen(e)} title={e.item.title} className="mx-0.5 inline-flex h-5 items-center rounded-full border border-border bg-background px-1.5 align-[2px] text-xs font-medium text-foreground/70 hover:border-primary hover:text-primary">
-                  {e.n}
-                </button>
-              ) : (
-                <span key={i}>{part}</span>
-              );
-            })}
+            <AnswerText text={r.answer.text} byN={byN} onOpen={onOpen} />
           </p>
         ) : search.ai === "ready" ? (
           <div className="space-y-2">

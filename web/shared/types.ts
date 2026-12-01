@@ -72,6 +72,18 @@ export interface OpenedItem {
   times: number;
 }
 
+/** "AI 요약" of one original, cached per text version */
+export interface AiSummary {
+  bullets: string[];
+  terms: string[];
+  model: string;
+  createdAt: string;
+  /** characters of the original that were summarized */
+  chars: number;
+  /** the original is longer than what was summarized */
+  truncated: boolean;
+}
+
 export interface Health {
   karakeep: boolean;
   ai: boolean; // AI is configured on the server
@@ -106,6 +118,8 @@ export interface AskResult {
   answer: Answer | null;
   ai: "off" | "ready" | "on" | "error";
   aiError?: string;
+  /** search words Gemini suggested because the question's own words found too little */
+  rewrites?: string[];
 }
 
 export interface LocateDoc {

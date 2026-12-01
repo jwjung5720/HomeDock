@@ -27,6 +27,19 @@
 .desk-offline{flex:none;margin:0;padding:6px 16px;font-size:12.5px;line-height:1.5;background:#fdf3dc;color:#6b4a07;border-bottom:1px solid #ecd9a7}
 :root[data-theme=dark] .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .desk-offline{background:#3a2f17;color:#f1d9a0;border-color:#5a4824}}
+/* Ctrl K "AI 답변": an answer with numbered citations above the results */
+.desk-quick-ai{margin:2px 0 6px;padding:10px 12px 8px;border-radius:6px;background:hsl(var(--primary)/.06);outline:none}
+.desk-quick-ai:focus-visible{box-shadow:0 0 0 2px hsl(var(--primary)/.5)}
+.desk-quick-ai-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:hsl(var(--primary))}.desk-quick-ai-head span{margin-left:auto;font-weight:400;color:var(--desk-muted)}
+.desk-quick .desk-quick-ai p{padding:6px 0 2px}
+.desk-quick .desk-quick-ai .desk-quick-ai-text{color:inherit;font-size:14px;line-height:1.75;white-space:normal}
+.desk-quick .desk-quick-ai-text button{display:inline-flex;width:auto;height:20px;gap:0;padding:0 6px;margin:0 2px;border-radius:999px;border:1px solid var(--desk-edge);background:hsl(var(--background));font-size:12px;vertical-align:2px}
+.desk-quick .desk-quick-ai-text button:hover,.desk-quick .desk-quick-ai-text button:focus-visible{border-color:hsl(var(--primary));color:hsl(var(--primary));background:hsl(var(--background))}
+.desk-quick-ai-src{margin-top:4px}.desk-quick .desk-quick-ai-src button{padding:4px 6px;gap:8px;font-size:13px}.desk-quick .desk-quick-ai-src b{font-weight:500}
+.desk-quick-ai-src i{font-style:normal;display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:999px;border:1px solid var(--desk-edge);font-size:11px;color:var(--desk-muted)}
+.desk-quick-ai-src span{display:flex;gap:8px;align-items:baseline}
+.desk-quick .desk-quick-ai .desk-quick-ai-note{font-size:12px;padding-top:4px}
+.desk-quick .desk-quick-ai-fail{color:hsl(var(--bad))}.desk-quick .desk-quick-ai-fail button{display:inline-flex;width:auto;margin-left:6px;padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-weight:600}
 .desk-quick .desk-quick-fail{color:hsl(var(--bad))}.desk-quick .desk-quick-fail button{display:inline-flex;width:auto;margin-left:6px;padding:2px 8px;border:1px solid currentColor;border-radius:4px;font-weight:600}
 
 /* NAS folders: the columns follow the room the list actually has (an original docked beside it takes half),
