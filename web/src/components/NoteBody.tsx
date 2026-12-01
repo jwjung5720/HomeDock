@@ -5,8 +5,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { bodyEditor, type BodyEditor } from "../bodyEditor.ts";
-import { textColors, type TextColor } from "../inlineMarks.ts";
-import { applyInlineMark, exitTableFocus, inlineCommand, inlineMarks,  insertMarkdownTemplate, isColorShortcut, markdownTemplates, moveTableCell, slashQuery, wrapMarkdown, type MarkdownTemplate } from "../markdownEditing.ts";
+import { applyInlineMark, exitTableFocus, inlineCommand, inlineMarks, insertMarkdownTemplate, markdownTemplates, moveTableCell, slashQuery, type MarkdownTemplate } from "../markdownEditing.ts";
 import { diffChange, editorTheme, linkAt, livePreview } from "../livePreview.ts";
 import { citeMargin, redrawCiteMargin } from "../citeMargin.ts";
 import { claimsOf, plainLine, sentenceAt, type SupportCandidate } from "../../shared/support.ts";
@@ -45,7 +44,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     const c = view.coordsAtPos(pos);
     setAt(c ? { x: Math.max(8, Math.min(c.left, innerWidth - 348)), y: Math.min(c.bottom + 6, innerHeight - 380) } : null);
   };
-  const [menu, setMenu] = useState<"format" | "notes" | "color" | null>(null);
+  const [menu, setMenu] = useState<"format" | "notes" | null>(null);
   const [query, setQuery] = useState("");
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [error, setError] = useState("");
@@ -70,7 +69,6 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       },
     })),
   ];
-  const colors = Object.entries(textColors) as [TextColor, string][];
   const shownFormats = slash === null ? actions : actions.filter(({ label }) => label.includes(slash));
   const noteTrigger = useRef<number | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
@@ -253,19 +251,6 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
   function inline(mark: keyof typeof inlineMarks) {
     const view = input.current?.view;
     if (view) applyInlineMark(view, mark);
-  }
-  function chooseColor(color: TextColor) {
-    const view = input.current?.view;
-    if (view) {
-      wrapMarkdown(view, `<span data-refind-color="${color}">`, "</span>");
-      view.focus();
-    }
-    setMenu(null);
-  }
-  function openColors(view: EditorView) {
-    setPick(0);
-    place(view, view.state.selection.main.head);
-    setMenu("color");
   }
   function linkNote(n: NoteSummary) {
     setMenu(null);
@@ -451,15 +436,6 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyS") {
         e.preventDefault(); void sync.flush(); return true;
       }
-      if (isColorShortcut(e) && view) { e.preventDefault(); openColors(view); return true; }
-      if (menu === "color") {
-        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-          e.preventDefault();
-          setPick((i) => (i + (e.key === "ArrowUp" ? -1 : 1) + colors.length) % colors.length);
-          return true;
-        }
-        if (e.key === "Enter") { e.preventDefault(); chooseColor(colors[pick][0]); return true; }
-      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === "KeyE") { e.preventDefault(); findSupport(); return true; }
       if (menu === "format" && slash !== null && shownFormats.length) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -506,8 +482,7 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
     {bubble && !preview && menu === null && <div role="toolbar" aria-label="고른 글자 서식" className="rf-bubble" style={{ left: bubble.x, top: bubble.y }}>
       <button {...fmt(() => inline("bold"))} title="굵게 (Ctrl B)"><b>B</b></button>
       <button {...fmt(() => inline("italic"))} title="기울임 (Ctrl I)"><i>I</i></button>
-      <button {...fmt(() => inline("underline"))} title="밑줄 (Ctrl U)" aria-label="밑줄"><u>U</u></button>
-      <button {...fmt(() => { const view = input.current?.view; if (view) openColors(view); })} title="글자색 (Ctrl Alt C)">색</button>
+      <button {...fmt(() => inline("strike"))} title="취소선 (Ctrl Shift X)" aria-label="취소선"><s>S</s></button>
       <span aria-hidden />
       <button {...fmt(() => format("## "))}>제목</button>
       <button {...fmt(() => format("- "))}>목록</button>
@@ -529,12 +504,6 @@ export default function NoteBody({ body, sync, input, onSearch, onOpenNote, onOp
         <button key={label} role="option" aria-selected={i === pick} data-on={i === pick || undefined} onMouseDown={e => e.preventDefault()} onClick={() => { setMenu(null); run(); }}>
           <b>{label}</b><small>{hint}</small></button>)}
       {shownFormats.length ? <p className="rf-slash-f">↑↓ 고르기 · Enter 넣기 · Esc 닫기</p> : <p className="rf-slash-f">맞는 항목이 없어요</p>}
-    </div>}
-    {menu === "color" && !preview && <div role="listbox" aria-label="글자색 선택" className={"rf-slash" + (pop ? " floating" : "")} style={pop}>
-      {colors.map(([color, label], index) => <button key={color} type="button" role="option" aria-selected={index === pick}
-        data-on={index === pick || undefined} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseColor(color)}>
-        <b className={`rf-md-color-${color}`}>{label}</b></button>)}
-      <p className="rf-slash-f">↑↓ 고르기 · Enter 적용 · Esc 닫기</p>
     </div>}
     {menu === "notes" && <div className={"rf-slash" + (pop ? " floating" : "")} style={pop}>
       <input autoFocus aria-label="연결할 메모 검색" placeholder="메모 제목이나 내용 검색" className="rf-slash-in" value={query} onChange={e => { setQuery(e.target.value); setPick(0); }} onKeyDown={e => {

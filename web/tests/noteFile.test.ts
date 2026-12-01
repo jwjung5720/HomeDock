@@ -17,6 +17,25 @@ describe("noteFile", () => {
     expect(noteFile("제목", "첫 줄\n둘째 줄\n\n", "txt", day).text).toBe("제목\r\n\r\n첫 줄\r\n둘째 줄\r\n");
     expect(noteFile("제목", "## 소제목\n본문", "md", day).text).toBe("# 제목\n\n## 소제목\n본문\n");
   });
+  it("exports legacy decorations as ordinary Markdown while preserving standard formatting", () => {
+    const body = '<u>**굵게** <span data-refind-color="blue">파랑</span></u> · <mark>강조</mark> · ~~취소선~~\n\n- [ ] 할 일';
+    expect(noteFile("제목", body, "md", day).text)
+      .toBe("# 제목\n\n**굵게** 파랑 · 강조 · ~~취소선~~\n\n- [ ] 할 일\n");
+  });
+  it("keeps legacy tag examples, escapes, and unfamiliar HTML intact", () => {
+    const body = [
+      '`<u>예제</u>` · \\<u>이스케이프</u>',
+      "",
+      "> ```md", "> <mark>인용된 예제</mark>", "> ```",
+      "",
+      "```md", "> ```", "<mark>코드 예제</mark>", "```",
+      "",
+      "    <u>들여쓴 예제</u>",
+      "",
+      '<span data-refind-color="custom">외부 HTML</span>',
+    ].join("\n");
+    expect(noteFile("", body, "md", day).text).toBe(body + "\n");
+  });
   it("changes only real evidence links: code fences, inline code, escapes and other links stay as written", () => {
     const link = "[강의.pdf · 1쪽](#open=nas%3A1&at=2-4&rev=abcd&quote=%EA%B0%9C%EB%85%90)";
     const body = [

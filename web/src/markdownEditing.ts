@@ -4,13 +4,13 @@ import type { EditorView } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
 export const inlineMarks = {
-  bold: ["**", "**"], italic: ["*", "*"], underline: ["<u>", "</u>"], highlight: ["<mark>", "</mark>"],
+  bold: ["**", "**"], italic: ["*", "*"], strike: ["~~", "~~"],
 } as const;
 
 export function inlineCommand(event: KeyboardEvent): keyof typeof inlineMarks | null {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return null;
-  if (event.shiftKey) return event.code === "KeyH" ? "highlight" : null;
-  const shortcuts = { KeyB: "bold", KeyI: "italic", KeyU: "underline" } as const;
+  if (event.shiftKey) return event.code === "KeyX" ? "strike" : null;
+  const shortcuts = { KeyB: "bold", KeyI: "italic" } as const;
   return shortcuts[event.code as keyof typeof shortcuts] ?? null;
 }
 
@@ -19,12 +19,8 @@ export function applyInlineMark(view: EditorView, mark: keyof typeof inlineMarks
   wrapMarkdown(view, open, close);
 }
 
-export function isColorShortcut(event: KeyboardEvent) {
-  return (event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && event.code === "KeyC";
-}
-
 /** Apply inline marks independently on each selected line, preserving spaces and selection direction. */
-export function wrapMarkdown(view: EditorView, open: string, close = open) {
+function wrapMarkdown(view: EditorView, open: string, close = open) {
   if (view.state.readOnly) return;
   const { state } = view;
   const { doc } = state;
@@ -34,8 +30,7 @@ export function wrapMarkdown(view: EditorView, open: string, close = open) {
       ? EditorSelection.range(start, end) : EditorSelection.range(end, start);
     type Edit = { from: number; to: number; insert?: string };
     const edits: Edit[] = [];
-    const pieces: { start: number; end: number; left?: number; right?: number; existingOpen?: string }[] = [];
-    const color = open.startsWith("<span data-refind-color=");
+    const pieces: { start: number; end: number; left?: number; right?: number; wrapped?: boolean }[] = [];
     for (let row = doc.lineAt(from).number; row <= doc.lineAt(to).number; row++) {
       const line = doc.line(row);
       const a = Math.max(line.from, from), b = Math.min(line.to, to);
@@ -43,34 +38,25 @@ export function wrapMarkdown(view: EditorView, open: string, close = open) {
       if (!selected.trim() && !selection.empty) continue;
       const start = a + (selected.match(/^\s*/)?.[0].length ?? 0);
       const end = b - (selected.match(/\s*$/)?.[0].length ?? 0);
-      const possibleOpen = color
-        ? doc.sliceString(Math.max(line.from, start - 40), start).match(/<span data-refind-color="(?:red|blue|green|violet)">$/)?.[0]
-          ?? doc.sliceString(start, end).match(/^<span data-refind-color="(?:red|blue|green|violet)">/)?.[0]
-        : open;
-      const left = possibleOpen && start - possibleOpen.length >= line.from && doc.sliceString(start - possibleOpen.length, start) === possibleOpen
-        ? start - possibleOpen.length
-        : possibleOpen && doc.sliceString(start, Math.min(line.to, start + possibleOpen.length)) === possibleOpen ? start : undefined;
+      const left = start - open.length >= line.from && doc.sliceString(start - open.length, start) === open
+        ? start - open.length : doc.sliceString(start, Math.min(line.to, start + open.length)) === open ? start : undefined;
       const right = end + close.length <= line.to && doc.sliceString(end, end + close.length) === close
         ? end
         : end - close.length >= line.from && doc.sliceString(end - close.length, end) === close ? end - close.length : undefined;
       const boldInstead = open === "*" && (left !== undefined && doc.sliceString(Math.max(line.from, left - 1), left) === "*"
         || right !== undefined && doc.sliceString(right + 1, Math.min(line.to, right + 2)) === "*");
-      if (left !== undefined && right !== undefined && possibleOpen && left + possibleOpen.length <= right && !boldInstead) {
-        pieces.push({ start, end, left, right, existingOpen: possibleOpen });
+      if (left !== undefined && right !== undefined && left + open.length <= right && !boldInstead) {
+        pieces.push({ start, end, left, right, wrapped: true });
       } else pieces.push({ start, end });
     }
     if (!pieces.length) return { range: selection };
-    const removing = pieces.every((part) => part.existingOpen === open);
+    const removing = pieces.every((part) => part.wrapped);
     if (selection.empty && !removing) {
       return { changes: { from, to, insert: open + close }, range: select(from + open.length) };
     }
     for (const part of pieces) {
-      if (part.existingOpen && part.left !== undefined && part.right !== undefined) {
-        if (removing) {
-          edits.push({ from: part.left, to: part.left + part.existingOpen.length }, { from: part.right, to: part.right + close.length });
-        } else if (color && part.existingOpen !== open) {
-          edits.push({ from: part.left, to: part.left + part.existingOpen.length, insert: open });
-        }
+      if (part.wrapped && part.left !== undefined && part.right !== undefined) {
+        if (removing) edits.push({ from: part.left, to: part.left + open.length }, { from: part.right, to: part.right + close.length });
       } else edits.push({ from: part.start, to: part.start, insert: open }, { from: part.end, to: part.end, insert: close });
     }
     const changes = state.changes(edits);

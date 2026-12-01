@@ -34,24 +34,8 @@ function NoteLink({href, children}: ComponentProps<"a">) {
   }}>{children}</a>;
 }
 
-/**
- * A line break in the memo stays a line break in the preview (as the writer typed it, like Notion), instead of
- * Markdown's rule that joins single lines into one paragraph.
- */
-type MdNode = { type: string; value?: string; children?: MdNode[] };
-function lineBreaks() {
-  const walk = (n: MdNode) => {
-    if (!n.children) return;
-    n.children = n.children.flatMap((c) => {
-      if (c.type !== "text" || !c.value?.includes("\n")) return (walk(c), [c]);
-      return c.value.split("\n").flatMap((v, i) => (i ? [{ type: "break" }, { type: "text", value: v }] : [{ type: "text", value: v }]));
-    });
-  };
-  return (tree: MdNode) => walk(tree);
-}
-
 export default function NoteMarkdown({onOpenNote, onOpenEvidence, components, ...props}: Options & Navigation) {
   return <NoteNavigation.Provider value={{onOpenNote,onOpenEvidence}}>
-    <Markdown {...props} components={{...components, a: NoteLink}} remarkPlugins={[remarkGfm, lineBreaks, remarkInlineMarks]} />
+    <Markdown {...props} components={{...components, a: NoteLink}} remarkPlugins={[remarkGfm, remarkInlineMarks]} />
   </NoteNavigation.Provider>;
 }

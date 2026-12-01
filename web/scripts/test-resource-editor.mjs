@@ -69,17 +69,12 @@ try {
   await page.keyboard.press("Control+b");
   await reader.locator(".cm-strong").waitFor();
   await select("단서");
-  await page.keyboard.press("Control+u");
-  await reader.locator(".rf-md-underline").waitFor();
-  await page.keyboard.press("Control+Alt+c");
-  const color = reader.getByRole("listbox", { name: "글자색 선택" });
-  await color.waitFor();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await reader.locator(".rf-md-color-blue").waitFor();
+  await page.keyboard.press("Control+Shift+x");
+  await reader.locator(".cm-strike").waitFor();
+  assert.equal(await reader.getByRole("button", { name: "글자색" }).count(), 0);
   await page.keyboard.press("Control+s");
   await reader.getByText("저장됨", { exact: true }).waitFor();
-  assert.equal(text, '# 회의 기록\r\n\r\n**강조할** <u><span data-refind-color="blue">단서</span></u>\r\n');
+  assert.equal(text, '# 회의 기록\r\n\r\n**강조할** ~~단서~~\r\n');
   await editor.waitFor();
   await page.getByRole("button", { name: "돌아가기" }).click();
   await page.getByLabel("작업 공간").getByRole("button", { name: "자료함" }).click();
@@ -88,9 +83,9 @@ try {
   await reader.locator(".cm-strong").waitFor();
   assert.equal(writes, 1, "파일을 여는 것만으로 저장하면 안 됩니다");
   await reader.getByRole("button", { name: "Markdown 원문" }).click();
-  assert.equal(await reader.locator(".rf-md-color-blue").count(), 0);
+  assert.equal(await reader.locator(".cm-strike").count(), 0);
   await reader.getByRole("button", { name: "서식 보기" }).click();
-  await reader.locator(".rf-md-color-blue").waitFor();
+  await reader.locator(".cm-strike").waitFor();
   const cdp = await context.newCDPSession(page);
   await editor.evaluate((node) => {
     const view = node.view;
@@ -167,23 +162,37 @@ try {
   await memo.waitFor();
   await memo.evaluate((node) => node.setSelectionRange(0, node.value.length));
   await memo.focus();
-  await page.keyboard.press("Control+u");
-  assert.match(await value(memo), /<u>첫 문장<\/u>\n<u>둘째 문장<\/u>/);
-  await page.keyboard.press("Control+u");
+  await page.keyboard.press("Control+Shift+x");
+  assert.equal(await value(memo), "~~첫 문장~~\n~~둘째 문장~~");
+  await page.keyboard.press("Control+Shift+x");
   assert.equal(await value(memo), "첫 문장\n둘째 문장");
-  await memo.evaluate((node) => node.setSelectionRange(0, "첫 문장".length));
-  await memo.focus();
-  await page.keyboard.press("Control+Alt+c");
-  await page.getByRole("listbox", { name: "글자색 선택" }).waitFor();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  assert.match(await value(memo), /<span data-refind-color="blue">첫 문장<\/span>/);
-  await page.keyboard.press("Control+Shift+h");
-  assert.match(await value(memo), /<mark>첫 문장<\/mark>/);
+  assert.equal(await page.getByRole("button", { name: "밑줄", exact: true }).count(), 0);
   await table(memo);
   await page.keyboard.press("Control+s");
   await page.waitForFunction(() => document.querySelector("[data-save='saved'],[data-save='idle']") !== null);
   assert.match(note.body, /첫칸.*다시둘째칸/);
+  note = { ...note, body: '첫 줄\n둘째 줄\n\n<u>**굵게**</u> <span data-refind-color="blue">글자</span> <mark>강조</mark>',
+    version: note.version + 1, revision: "legacy" };
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('[aria-label="본문 (Markdown)"]')?.value.includes("data-refind-color"));
+  const memoMenu = page.getByRole("button", { name: "이 메모 메뉴", exact: true });
+  await memoMenu.click();
+  await page.getByRole("menuitem", { name: "읽기 화면으로 보기" }).click();
+  const preview = page.locator("article.rf-note-preview");
+  await preview.getByText("굵게", { exact: true }).waitFor();
+  assert.equal(await preview.locator("br, u, mark, [data-refind-color]").count(), 0);
+  await memoMenu.click();
+  await page.getByRole("menuitem", { name: "내보내기" }).click();
+  await page.evaluate(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) window.exportedMarkdown = fetch(this.href).then((response) => response.text());
+      return click.call(this);
+    };
+  });
+  await page.getByRole("menuitem", { name: "Markdown(.md)으로 저장" }).click();
+  assert.equal(await page.evaluate(() => window.exportedMarkdown),
+    "# 편집 검증 메모\n\n첫 줄\n둘째 줄\n\n**굵게** 글자 강조\n");
   assert.deepEqual(errors, []);
   console.log("home and library → full-width editable Markdown, shared inline formats, slash templates, table navigation, Korean IME and CRLF save");
 } finally {

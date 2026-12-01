@@ -6,8 +6,7 @@ import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, mar
 import { api, locateApi } from "../api.ts";
 import { bodyEditor } from "../bodyEditor.ts";
 import { editorTheme, linkAt, livePreview } from "../livePreview.ts";
-import { textColors } from "../inlineMarks.ts";
-import { applyInlineMark, exitTableFocus, inlineCommand,  insertMarkdownTemplate, isColorShortcut, markdownTemplates, moveTableCell, slashQuery, wrapMarkdown, type MarkdownTemplate } from "../markdownEditing.ts";
+import { applyInlineMark, exitTableFocus, inlineCommand, insertMarkdownTemplate, markdownTemplates, moveTableCell, slashQuery, type MarkdownTemplate } from "../markdownEditing.ts";
 
 type Version = { text: string; revision: string };
 type Position = { from: number; to: number };
@@ -76,12 +75,12 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
   const [saving, setSaving] = useState(false);
   const [synced, setSynced] = useState(false);
   const [error, setError] = useState(initial.text !== source.text && initial.revision !== source.revision ? "다른 곳에서 파일이 바뀌었어요. 복원한 초안을 확인해 주세요." : "");
-  const [menu, setMenu] = useState<{ type: "color" | "block"; start?: number; query?: string; active: number } | null>(null);
+  const [menu, setMenu] = useState<{ start: number; query: string; active: number } | null>(null);
   const actions = useRef({ onSaved, onLink, onSelection, save: async () => {}, key: (_event: KeyboardEvent, _editor: EditorView): boolean => false });
   actions.current.onSaved = onSaved;
   actions.current.onLink = onLink;
   actions.current.onSelection = onSelection;
-  const formats = menu?.type === "color" ? Object.entries(textColors) : blocks.filter(([label]) => label.includes(menu?.query ?? ""));
+  const formats = blocks.filter(([label]) => label.includes(menu?.query ?? ""));
   const placeMenu = () => {
     const editor = view.current;
     const panel = menuBox.current;
@@ -151,16 +150,11 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
     const editor = view.current;
     const choice = formats[index];
     if (!editor || !menu || !choice || editor.state.readOnly) return;
-    if (menu.type === "color") {
-      const [color] = choice;
-      wrapMarkdown(editor, `<span data-refind-color="${color}">`, "</span>");
-    } else {
-      const [name, content] = choice;
-      const head = editor.state.selection.main.head;
-      if (Object.hasOwn(markdownTemplates, name)) insertMarkdownTemplate(editor, name as MarkdownTemplate, menu.start!, head);
-      else editor.dispatch({ changes: { from: menu.start!, to: head, insert: content },
-        selection: { anchor: menu.start! + content.length }, userEvent: "input.format", scrollIntoView: true });
-    }
+    const [name, content] = choice;
+    const head = editor.state.selection.main.head;
+    if (Object.hasOwn(markdownTemplates, name)) insertMarkdownTemplate(editor, name as MarkdownTemplate, menu.start, head);
+    else editor.dispatch({ changes: { from: menu.start, to: head, insert: content },
+      selection: { anchor: menu.start + content.length }, userEvent: "input.format", scrollIntoView: true });
     setMenu(null);
     editor.focus();
   };
@@ -176,14 +170,10 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
         setMenu({ ...menu, active });
         return true;
       }
-      if (event.key === "Enter" || (event.key === "Tab" && menu.type === "block" && !event.shiftKey)) { applyMenu(Math.min(menu.active, formats.length - 1)); return true; }
+      if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) { applyMenu(Math.min(menu.active, formats.length - 1)); return true; }
     }
     if (!isMarkdown) return false;
     if (event.key === "Escape" && exitTableFocus(editor)) return true;
-    if (isColorShortcut(event)) {
-      setMenu({ type: "color", active: 0 });
-      return true;
-    }
     const mark = inlineCommand(event);
     if (mark) { applyInlineMark(editor, mark); return true; }
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -249,7 +239,7 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
         }
         if (isMarkdown && (update.docChanged || update.selectionSet) && !update.view.composing) {
           const command = slashQuery(update.view);
-          setMenu((previous) => previous?.type === "color" && !update.docChanged ? previous : command ? { type: "block", start: command.from, query: command.query, active: 0 } : null);
+          setMenu(command ? { start: command.from, query: command.query, active: 0 } : null);
         }
       }),
     ] });
@@ -293,16 +283,13 @@ export default function ResourceTextEditor({ id, source, isMarkdown, plain, targ
   return <section ref={shell} className="rf-inline-edit">
     <div className="rf-inline-edit-bar">
       <div className="rf-inline-edit-status" role="status">{saving ? "저장 중…" : dirty ? "저장 전" : synced ? "저장됨" : isMarkdown ? "Markdown" : "TXT"}</div>
-      {isMarkdown && <button type="button" className="rf-chip-btn" title="글자색 (Ctrl+Alt+C)" onMouseDown={(event) => event.preventDefault()}
-        onClick={() => { setMenu((current) => current?.type === "color" ? null : { type: "color", active: 0 }); view.current?.focus(); }}>글자색</button>}
       {isMarkdown && <span className="rf-inline-shortcuts" title="표에서 Tab으로 다음 셀, Esc를 누른 뒤 Tab으로 표 편집에서 나가기">/ 서식 · 표에서 Tab</span>}
       <button type="button" className="rf-chip-btn" disabled={!dirty || saving} title="저장 (Ctrl+S)" onClick={() => void actions.current.save()}>저장</button>
     </div>
     {error && <div className="rf-inline-edit-error" role="alert">{error} <button type="button" onClick={() => void reload()}>최신 본문 다시 열기</button></div>}
-    {menu && !!formats.length && <div ref={menuBox} className="rf-inline-edit-menu" role="listbox" aria-label={menu.type === "color" ? "글자색 선택" : "Markdown 서식"}>
-      {formats.map(([first, second], index) => <button key={first} type="button" role="option" aria-selected={index === menu.active}
-        className={menu.type === "color" ? "rf-md-color-" + first : undefined} onMouseDown={(event) => event.preventDefault()}
-        onClick={() => applyMenu(index)}>{menu.type === "color" ? second : first}</button>)}
+    {menu && !!formats.length && <div ref={menuBox} className="rf-inline-edit-menu" role="listbox" aria-label="Markdown 서식">
+      {formats.map(([name], index) => <button key={name} type="button" role="option" aria-selected={index === menu.active}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => applyMenu(index)}>{name}</button>)}
     </div>}
     <div ref={host} className="rf-inline-edit-body"/>
   </section>;

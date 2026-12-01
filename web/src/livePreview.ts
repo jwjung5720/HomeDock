@@ -7,7 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
-import { openingMark } from "./inlineMarks.ts";
+import { legacyMark } from "../shared/legacyMarks.ts";
 
 class Checkbox extends WidgetType {
   constructor(readonly checked: boolean, readonly label = "") { super(); }
@@ -88,7 +88,7 @@ function build(view: EditorView): DecorationSet {
     if (a < b && sameLine(a, b)) out.push(deco.range(a, b));
   };
   for (const { from, to } of view.visibleRanges) {
-    const inline: { mark: NonNullable<ReturnType<typeof openingMark>>; from: number; to: number }[] = [];
+    const inline: { mark: NonNullable<ReturnType<typeof legacyMark>>; from: number; to: number }[] = [];
     syntaxTree(state).iterate({
       from, to,
       enter: (ref) => {
@@ -109,16 +109,15 @@ function build(view: EditorView): DecorationSet {
         switch (name) {
           case "HTMLTag": {
             const raw = doc.sliceString(n.from, n.to);
-            const mark = openingMark(raw);
+            const mark = legacyMark(raw);
             if (mark) {
               inline.push({ mark, from: n.from, to: n.to });
               return false;
             }
             const start = inline.at(-1);
-            if (start && raw === `</${start.mark.name}>`) {
+            if (start && raw === `</${start.mark}>`) {
               inline.pop();
               if (sameLine(start.from, n.to) && start.to < n.from) {
-                out.push(Decoration.mark({ class: start.mark.className! }).range(start.to, n.from));
                 if (!touches(start.from, n.to)) {
                   pushReplace(start.from, start.to);
                   pushReplace(n.from, n.to);
