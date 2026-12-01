@@ -1,5 +1,5 @@
 import { CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Health, NasStatus } from "../../shared/types";
 import { SidebarNotes } from "./Notes";
 import type { ThemePref } from "./ui";
@@ -16,6 +16,15 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
   health: Health | null; nas: NasStatus | null; onNas: () => void; theme: ThemePref; pickTheme: (t: ThemePref) => void; drawer: boolean;
 }) {
   const [settings, setSettings] = useState(false);
+  // the settings menu closes on Esc wherever the focus is, and when the screen changes under it
+  useEffect(() => {
+    if (!settings) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSettings(false); };
+    const away = () => setSettings(false);
+    addEventListener("keydown", esc);
+    addEventListener("hashchange", away);
+    return () => { removeEventListener("keydown", esc); removeEventListener("hashchange", away); };
+  }, [settings]);
   const [createFolder, setCreateFolder] = useState(0);
   const files = nas?.configured ? nas.roots.reduce((n, r) => n + r.files, 0) : 0; // the same count the library and the NAS folders show
   const place = (key: SideNav, label: string, Icon: typeof Home, run: () => void, extra?: string) => (

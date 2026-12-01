@@ -1,5 +1,5 @@
 import AiChat from "./components/AiChat.tsx";
-import { PanelLeftOpen, Columns2, Maximize2, Files, CalendarDays, History, Orbit, NotebookPen, Plus, Search, X } from "lucide-react";
+import { PanelLeftOpen, Columns2, Maximize2, CalendarDays, HardDrive, History, Home, Inbox, Orbit, NotebookPen, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskResult, Health, Item, Job, Kind, NasStatus, OpenedItem } from "../shared/types.ts";
 import { api, askApi, locateApi, nasApi, notesApi, todosApi } from "./api.ts";
@@ -440,12 +440,30 @@ export default function App() {
     },
     [setNoteId],
   );
+  // A memo made by "새 메모" and left without a single word is removed when you move on, so blank memos don't pile up
+  // (the button can't wait for the first keystroke: the editor needs a real memo to type into).
+  const freshNotes = useRef(new Set<string>());
+  const leftNote = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = leftNote.current;
+    leftNote.current = view === "notes" ? noteId : null;
+    if (!prev || prev === leftNote.current || !freshNotes.current.has(prev)) return;
+    const st = syncs.get(prev).state;
+    const c = st.draft ?? st.note;
+    if (st.status === "loading" || (c && (c.title.trim() || c.body.trim()))) { freshNotes.current.delete(prev); return; }
+    freshNotes.current.delete(prev);
+    void notesApi.remove(prev).then(() => notesApi.purge(prev)).then(() => {
+      setTabs((old) => old.filter((t) => !(t.note === prev && !t.source)));
+      dispatchEvent(new Event("refind:notes-changed"));
+    }, () => {});
+  }, [view, noteId]);
   const newNote = useCallback(async (body = "", title = "", folderId?: string) => {
     if (creating) return false;
     setCreating(true);
     try {
       const n = await notesApi.create({ body, title: title.trim() || suggestTitle(body), folderId }); // no title: its first line, not "제목 없음"
       syncs.get(n.id).seed(n);
+      if (!body.trim() && !title.trim()) freshNotes.current.add(n.id);
       focusNewNote(n.id);
       openNote(n.id);
       return true;
@@ -844,6 +862,16 @@ export default function App() {
   const showLibrary=(f:{kind?:Kind|null;source?:string;tag?:string})=>{
     setGlobalResults(false);setMode("word");setQ("");setInput("");setKind(f.kind??null);setSourceFilter(f.source??"");setTagFilter(f.tag??"");navigate("all");
   };
+  // the same places as the sidebar, plus the two ways to add something; found in Ctrl K by any of their words
+  const paletteCommands: { label: string; words: string[]; Icon: typeof Home; run: () => void }[] = [
+    { label: "새 메모", words: ["새 메모", "메모 만들기", "new note"], Icon: NotebookPen, run: () => void newNote() },
+    { label: "자료 넣기", words: ["자료 넣기", "업로드", "파일 넣기", "링크 저장", "add"], Icon: Plus, run: () => setAdding(true) },
+    { label: "홈", words: ["홈", "home", "처음"], Icon: Home, run: openHome },
+    { label: "자료함", words: ["자료함", "라이브러리", "library"], Icon: Inbox, run: () => showLibrary({}) },
+    { label: "NAS", words: ["nas", "나스", "폴더", "파일"], Icon: HardDrive, run: () => navigate("folders") },
+    { label: "일정", words: ["일정", "캘린더", "달력", "calendar", "할 일"], Icon: CalendarDays, run: () => navigate("calendar") },
+    { label: "지도", words: ["지도", "map", "3d"], Icon: Orbit, run: () => { setMapFocus(null); navigate("map"); } },
+  ];
   return (
     <div className="desk-shell rf-shell flex h-full">
       {drawer && <button className="desk-scrim" aria-label="사이드바 닫기" onClick={()=>setDrawer(false)}/>}
@@ -1074,6 +1102,18 @@ export default function App() {
               <span className="flex-1" />
               <span className="hidden sm:inline">Enter 찾기 · Esc 닫기</span>
             </div>
+            {input.trim() && (() => {
+              // screens and actions are found by name too ("일정", "nas", "새 메모"), above the documents
+              const words = input.trim().toLocaleLowerCase().split(/\s+/);
+              const hits = paletteCommands.filter((c) => words.every((w) => c.words.some((k) => k.includes(w))));
+              return hits.length > 0 && <div className="border-t border-border px-2 pt-2">
+                <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">바로 가기</p>
+                <ul>{hits.map(({ label, Icon: I, run }) => <li key={label}>
+                  <button type="button" data-recent onClick={() => { setSearching(false); run(); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
+                    <I className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="truncate">{label}</span>
+                  </button></li>)}</ul>
+              </div>;
+            })()}
             {mode === "word" && input.trim() && <QuickResults besideNote={view === "notes" && !!noteId}
               query={input.trim()} openNote={(id) => { setSearching(false); openNote(id); }}
               openItem={(item) => openPaletteItem(item, { query: input.trim(), page: item.passage?.page ?? null, line: null })}
@@ -1092,13 +1132,7 @@ export default function App() {
               >
                 <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">바로 하기</p>
                 <ul>
-                  {([
-                    ["새 메모", NotebookPen, () => void newNote()],
-                    ["자료 넣기", Plus, () => setAdding(true)],
-                    ["일정 열기", CalendarDays, () => navigate("calendar")],
-                    ["3D 자료 지도 열기", Orbit, () => { setMapFocus(null); navigate("map"); }],
-                    ["작성 데스크", Files, openHome],
-                  ] as const).map(([label, I, run]) => (
+                  {paletteCommands.map(({ label, Icon: I, run }) => (
                     <li key={label}>
                       <button type="button" data-recent onClick={() => { setSearching(false); run(); }} className="flex w-full min-w-0 items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none">
                         <I className="h-4 w-4 shrink-0 text-muted-foreground" />

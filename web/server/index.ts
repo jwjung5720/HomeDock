@@ -702,6 +702,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const startIso = start.toISOString(), endIso = end.toISOString();
     const inDay = (iso: string) => iso >= startIso && iso < endIso;
     const written = noteStore.between(startIso, endIso)
+      .filter((n) => n.title.trim() || n.snippet?.text.trim()) // a memo with no words was never written
       .map((n) => ({ id: n.id, title: n.title, snippet: n.snippet?.text ?? "", created: inDay(n.createdAt), updatedAt: n.updatedAt }));
     // every memo of that day (the page folds a long day; nothing is cut silently)
     return send(res, 200, { notes: written, opened: store.openedBetween(startIso, endIso) });
@@ -760,8 +761,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 createServer((req, res) => {
   handle(req, res).catch((e) => {
     if (e instanceof NasError) return send(res, e.status, { error: e.message });
-    const code = e instanceof UserError ? 400 : e instanceof KarakeepError ? 502 : 500;
+    // Karakeep answering 404 means the item is gone (deleted or a stale link), not that the connection failed
+    const gone = e instanceof KarakeepError && e.status === 404;
+    const code = e instanceof UserError ? 400 : gone ? 404 : e instanceof KarakeepError ? 502 : 500;
     if (code === 500) console.error(e);
-    send(res, code, { error: e instanceof UserError ? e.message : code === 502 ? "Karakeep 연결에 문제가 있어요" : "서버 오류" });
+    send(res, code, { error: e instanceof UserError ? e.message : gone ? "이 자료를 찾을 수 없어요. 지워졌거나 주소가 바뀌었어요." : code === 502 ? "자료 저장소(Karakeep)에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요." : "서버 오류가 났어요. 다시 시도해 주세요." });
   });
 }).listen(port, process.env.HOST || "127.0.0.1", () => console.log(`ReFind server http://${process.env.HOST || "127.0.0.1"}:${port}`));

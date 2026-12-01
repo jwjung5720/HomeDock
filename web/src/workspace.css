@@ -454,3 +454,11 @@
 
 .rf-inline-shortcuts{font-size:.75rem;color:hsl(var(--muted-foreground))}
 @media(max-width:540px){.rf-inline-shortcuts{display:none}}
+/* tabs: only × on the tab, shown on the active, hovered or focused tab (VS Code); the rest is in the right-click menu */
+.desk-tabbar .desk-tab .desk-tab-x{opacity:0;padding-inline:5px}
+.desk-tabbar .desk-tab[data-active=true] .desk-tab-x,.desk-tabbar .desk-tab:hover .desk-tab-x,.desk-tabbar .desk-tab:focus-within .desk-tab-x{opacity:1}
+@media (hover:none){.desk-tabbar .desk-tab .desk-tab-x{opacity:1}}
+.desk-tab-menu hr{border:0;border-top:1px solid var(--desk-edge);margin:6px 2px}
+/* many tabs: they scroll sideways (wheel or trackpad) without a scrollbar drawn over the titles */
+.desk-tabbar .desk-tabs{scrollbar-width:none}
+.desk-tabbar .desk-tabs::-webkit-scrollbar{display:none}

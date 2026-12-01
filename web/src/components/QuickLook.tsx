@@ -14,7 +14,7 @@ export default function QuickLook({ id, why, onClose, onFull }: { id: string; wh
     api.item(id, "").then(
       (x) => {
         setD(x);
-        todosApi.opened(x.id, x.title);
+        void todosApi.opened(x.id, x.title).catch(() => {}); // history only: a failed write must not break opening
       },
       (e) => setErr(e.message),
     );

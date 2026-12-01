@@ -201,11 +201,12 @@ try{
       };
       const command=async label=>{
         if(width<768)await bottom().getByRole("button",{name:"찾기",exact:true}).click();else await p.keyboard.press("Control+k");
-        await p.getByRole("textbox",{name:"검색",exact:true}).fill(""); // the palette keeps the last query
-        await p.getByRole("button",{name:label,exact:true}).click();
+        // screens and actions are found by name in the palette ("바로 가기")
+        await p.getByRole("textbox",{name:"검색",exact:true}).fill(label);
+        await p.locator("[data-recent]").filter({hasText:new RegExp("^"+label+"$")}).first().click();
       };
       await openMemo();assert.equal(await editor.evaluate(e=>e.value),body);
-      if(width<768)await command("일정 열기");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
+      if(width<768)await command("일정");else await side().getByRole("navigation",{name:"작업 공간"}).getByRole("button",{name:"일정"}).click();
       await p.getByRole("button",{name:"오늘",exact:true}).first().waitFor();
       assert.equal(await workTabs.count(),0,"resource tabs appeared on the calendar");
       const onlyResources=async()=>p.waitForFunction(()=>{
@@ -215,7 +216,7 @@ try{
       await onlyResources();
       // the map: from the sidebar's 지도 (a phone opens it from the command palette)
       const places=()=>side().getByRole("navigation",{name:"작업 공간"});
-      if(width<768)await command("3D 자료 지도 열기");else await places().getByRole("button",{name:"지도",exact:true}).click();
+      if(width<768)await command("지도");else await places().getByRole("button",{name:"지도",exact:true}).click();
       await p.locator(".rf-space").first().waitFor();
       if(width>=768)assert.equal(await places().getByRole("button",{name:"지도",exact:true}).getAttribute("aria-current"),"page","sidebar 지도 not marked current");
       // card titles are page text at a readable size, not painted into the 3D picture
@@ -490,7 +491,7 @@ try{
           calendarNote="calendar → full original → same date OK, today's memos listed";
         } else calendarNote="calendar: no dated documents in this library (not checked)";
         // map: a card → chosen (one Esc steps back) → Enter opens the original → back finds the same card chosen
-        await command("3D 자료 지도 열기");await p.locator(".rf-space canvas").first().waitFor();
+        await command("지도");await p.locator(".rf-space canvas").first().waitFor();
         const dock=p.getByRole("complementary",{name:"선택한 자료"});
         // The starting scene can be all memos. Use the test PDF's title as a known cue for the original round trip.
         await p.getByRole("textbox",{name:"지도에서 자료 찾기"}).fill(pdf.title);

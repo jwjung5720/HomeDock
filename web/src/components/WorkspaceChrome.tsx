@@ -100,13 +100,12 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
         <Icon size={14} aria-hidden /><span>{t.note && !t.source && t.view === "notes" ? <NoteLabel id={t.note} label={t.label} remember={rememberLabel}/> : t.source ? middle(t.label) : t.label}</span>
         {t.source && memo && <Cited note={memo} source={t.source}/>}
       </button>
-      {t.source && active !== t.key && <button className="desk-close" title="현재 화면 옆에 열기" aria-label={t.label+" 옆에 열기"} onClick={() => attach(t.key)}><Columns2 size={13}/></button>}
-      <button type="button" className="desk-close desk-tab-more" aria-label="탭 정리" title="탭 정리" onClick={(e) => showMenu(e,"tab",t.key)}><MoreHorizontal size={14}/></button>
-      <button type="button" aria-label={t.label+" 탭 닫기"} className="desk-close" onClick={() => close(t.key)}><X size={13}/></button>
+      <button type="button" aria-label={t.label+" 탭 닫기"} title="닫기 (우클릭: 나란히 열기·그룹)" className="desk-close desk-tab-x" onClick={() => close(t.key)}><X size={13}/></button>
     </div>;
   };
   return <div className="desk-tabbar" data-compact-left={compactLeft || undefined}>
-    <div ref={strip} role="tablist" aria-label="작업 탭" className="desk-tabs">
+    <div ref={strip} role="tablist" aria-label="작업 탭" className="desk-tabs"
+      onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}>
       {lanes.map((lane) => lane.group ? (
         <div className="desk-tab-group" key={lane.group.id} data-color={lane.group.color}>
           <div className="desk-group-head" onContextMenu={(e) => showMenu(e,"group",lane.group!.id)}
@@ -129,6 +128,9 @@ export function TabStrip({ tabs, active, memo, groups, select, close, reorder, a
       <div ref={menuRef} role="dialog" aria-label={menu.kind === "tab" ? "탭 그룹 정리" : "탭 그룹 설정"} className="desk-tab-menu"
         onKeyDown={(e) => { if(e.key === "Escape"){e.stopPropagation();dismiss();} }}>
         {menu.kind === "tab" ? <>
+          {currentTab?.source && active !== menu.id && <button type="button" onClick={() => {attach(menu.id);dismiss();}}><Columns2 size={14} aria-hidden/>지금 화면 옆에 나란히 열기</button>}
+          <button type="button" onClick={() => {close(menu.id);dismiss();}}><X size={14} aria-hidden/>탭 닫기</button>
+          <hr/>
           <button type="button" onClick={() => { setName(""); setColor("blue"); setMenu({...menu,kind:"new"}); }}>새 그룹에 추가</button>
           {liveGroups.filter((g) => g.id !== currentTab?.group).map((g) => <button type="button" key={g.id} onClick={() => {groupTab(menu.id,g.id);dismiss();}}>
             <i aria-hidden data-color={g.color}/>{g.name}에 추가

@@ -150,7 +150,7 @@ export default function Detail({
         if (!live) return;
         setD(x);
         onIdentify?.(x.id,x.title,x.kind);
-        todosApi.opened(x.id, x.title); // open history, for "what did I look at before …"
+        void todosApi.opened(x.id, x.title).catch(() => {}); // open history ("what did I look at before …"); a failed write must not break opening
       },
       (e) => live && setErr(e.message),
     );
