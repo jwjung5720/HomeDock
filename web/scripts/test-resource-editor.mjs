@@ -52,6 +52,7 @@ try {
   const reader = page.getByRole("complementary", { name: title });
   const editor = reader.getByRole("textbox", { name: "Markdown 파일 본문" });
   await page.goto(base + "/#view=home");
+  await page.getByRole("tab", { name: /새로 들어옴/ }).click(); // the home lists new materials under their own tab
   await page.getByRole("button", { name: new RegExp(title) }).first().click();
   await reader.waitFor();
   assert.ok((await reader.boundingBox()).width > 1000, "메인 화면에서 열어도 전체 영역을 써야 합니다");
@@ -117,6 +118,7 @@ try {
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await page.goto(base + "/#view=home");
+    await page.getByRole("tab", { name: /새로 들어옴/ }).click();
     await page.getByRole("button", { name: new RegExp(title) }).first().click();
     await editor.waitFor();
     assert.ok((await reader.boundingBox()).width > width * .75);

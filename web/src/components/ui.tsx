@@ -38,24 +38,21 @@ export function useMedia(query: string) {
   return on;
 }
 
-export type ThemePref = "system" | "light" | "dark";
+export type ThemePref = "system" | "light" | "dim" | "dark";
 const THEME_KEY = "refind-theme";
+/** Dark unless the person picked another brightness (the redesign starts dark; "system" follows the device). */
 export const readTheme = (): ThemePref => {
   try {
     const v = localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "dim" || v === "dark" || v === "system" ? v : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 };
-/** Light / dark / follow the system. "system" removes the attribute so the media query decides. */
+/** The attribute always names the choice; "system" lets the media query in index.css decide light or dark. */
 export const applyTheme = (pref: ThemePref) => {
-  if (pref === "system") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.dataset.theme = pref;
-  try {
-    if (pref === "system") localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, pref);
-  } catch {}
+  document.documentElement.dataset.theme = pref;
+  try { localStorage.setItem(THEME_KEY, pref); } catch {}
 };
 /** Whether the page is dark right now: the chosen theme, else the system setting. */
 export function useDark() {
@@ -72,7 +69,7 @@ export function useDark() {
     },
     () => {
       const chosen = document.documentElement.dataset.theme;
-      return chosen ? chosen === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      return chosen && chosen !== "system" ? chosen === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     },
   );
 }

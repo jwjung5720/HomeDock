@@ -1,44 +1,54 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, History, RotateCcw, ScanText } from "lucide-react";
+
 import { logState, type LogView } from "../../shared/projects.ts";
-import type { Item, OpenedItem } from "../../shared/types.ts";
+import type { LibraryEntry, Todo } from "../../shared/types.ts";
 import { findEvidence, checkEvidence } from "../../shared/evidence.ts";
 import { api, locateApi, notesApi, projectsApi, todosApi } from "../api.ts";
 import { ago } from "../notesClient.ts";
 import { QuickNote, TodayTodos } from "./Home.tsx";
 import { isoDay } from "./Calendar.tsx";
-import { isEmptyNote, projectColor, useNoteList, useNow } from "./Notes.tsx";
+import { isEmptyNote, useNoteList, useNow } from "./Notes.tsx";
 import { KIND } from "./ui.tsx";
+
+const DAY = 86_400_000;
+const dayStart = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+/** whole days from today to an ISO date (0 = today) */
+const daysTo = (iso: string, now: number) => Math.round((new Date(iso + "T00:00:00").getTime() - dayStart(now)) / DAY);
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 
 type Changed = { id: string; title: string; n: number };
+/** the first quoted passage of a memo and how many it quotes (shown under the memo on the home list) */
+export type MemoQuote = { quote: string | null; source: string; count: number };
 
 /**
  * Memos among the recent ones whose quotes no longer match their originals (moved or gone). Only these memos are
  * checked, and an original (or memo) that could not be read right now is counted, not passed over as fine.
  */
 function useChangedCitations(ids: string[]) {
-  const [found, setFound] = useState<{ changed: Changed[]; unread: number; notesUnread: number } | null>(null);
+  const [found, setFound] = useState<{ changed: Changed[]; unread: number; notesUnread: number; quotes: Map<string, MemoQuote> } | null>(null);
   const key = ids.join(",");
   useEffect(() => {
     let live = true;
     const texts = new Map<string, Promise<{ text: string | null; revision: string } | null>>();
     const text = (id: string) => { if (!texts.has(id)) texts.set(id, locateApi.text(id).catch(() => null)); return texts.get(id)!; };
     const unread = new Set<string>();
+    const quotes = new Map<string, MemoQuote>();
     let notesUnread = 0;
     void Promise.all(ids.map(async (id): Promise<Changed | null> => {
       const note = await notesApi.get(id).catch(() => null);
       if (!note) { notesUnread++; return null; }
       let n = 0;
-      for (const e of findEvidence(note.body)) {
+      const all = findEvidence(note.body);
+      if (all.length) quotes.set(id, { quote: all[0].quote, source: all[0].label, count: all.length });
+      for (const e of all) {
         const t = await text(e.itemId);
         if (!t) { unread.add(e.itemId); continue; }
         const c = checkEvidence(t.text, t.revision, e);
         if (c.status === "gone" || (c.status === "found" && !c.samePlace)) n++;
       }
       return n ? { id, title: note.title.trim() || note.body.trim().split("\n")[0] || "제목 없는 메모", n } : null;
-    })).then((r) => live && setFound({ changed: r.filter((x): x is Changed => !!x), unread: unread.size, notesUnread }));
+    })).then((r) => live && setFound({ changed: r.filter((x): x is Changed => !!x), unread: unread.size, notesUnread, quotes }));
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return found;
@@ -87,114 +97,100 @@ export default function HomeHub({ onNew, creating, onOpenNote, onOpenItem, onCal
   const recent = useMemo(() => (list ?? []).filter((n) => !isEmptyNote(n)), [list]);
   const checkIds = recent.slice(0, 8).map((n) => n.id);
   const checks = useChangedCitations(checkIds);
-  const itemsLoad = useLoad<Item[]>(() => api.items("").then((r) => [...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)), "refind:library-changed");
-  const openedLoad = useLoad<OpenedItem[]>(() => todosApi.recent().then((r) => r.slice(0, 5)), "refind:item-opened");
+  const libLoad = useLoad<LibraryEntry[]>(() => api.libraryAll().then((r) => r.items), "refind:library-changed");
+  const dueLoad = useLoad<Todo[]>(() => todosApi.upcoming(isoDay(new Date())).then((r) => r.filter((t) => !t.done).slice(0, 4)), "refind:todos-changed");
   const readsLoad = useLoad<LogView[]>(() => projectsApi.log());
-  const items = itemsLoad.data, opened = openedLoad.data, reads = readsLoad.data;
-  // what Claude read today (MCP), one row per document, and which of them changed after it was read
+  const [tab, setTab] = useState<"writing" | "new" | "again">("writing");
+  const lib = libLoad.data, due = dueLoad.data, reads = readsLoad.data;
+  const fresh = useMemo(() => (lib ? [...lib].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6) : null), [lib]);
+  // saved a while ago and not used in any memo, not opened lately: worth another look
+  const again = useMemo(() => (lib ? lib.filter((i) => !i.cited && now - new Date(i.lastOpened ?? i.createdAt).getTime() > 14 * DAY).slice(0, 6) : null), [lib, now]);
   const today = useMemo(() => {
     if (!reads) return null;
     const day = new Date(now).toDateString();
     const seen = new Map<string, LogView>();
     for (const r of reads) if (new Date(r.at).toDateString() === day && !seen.has(r.docId)) seen.set(r.docId, r);
-    const docs = [...seen.values()];
-    return { docs, changed: docs.filter((r) => logState(r) !== "same").length };
+    return [...seen.values()];
   }, [reads, now]);
-  // loaded and empty (not failed, not loading): a quiet line instead of an empty box
-  const readsEmpty = !!today && today.docs.length === 0;
-  const openedEmpty = opened?.length === 0;
+  const changedCount = checks?.changed.reduce((a, c) => a + c.n, 0) ?? 0;
+  const next = due?.[0];
+  // the headline says the most pressing fact, in plain words: a near deadline, else quotes to check, else where you are
+  const headline = next && daysTo(next.date, now) <= 7
+    ? (daysTo(next.date, now) <= 0 ? `오늘, ${next.title}` : `${next.title}까지 ${daysTo(next.date, now)}일 남았어요`)
+    : changedCount ? `인용한 원문 ${changedCount}곳이 바뀌었어요` : recent.length ? `쓰는 메모 ${recent.length}개${fresh?.length ? `, 새 자료 ${fresh.length}개` : ""}` : "첫 메모를 적어 보세요";
+  const lede = changedCount && !headline.startsWith("인용한")
+    ? <>인용한 원문 {changedCount}곳의 문장이 바뀌었어요.<button type="button" onClick={() => onOpenNote(checks!.changed[0].id)}>바뀐 곳 보기</button></>
+    : again?.length ? <>한동안 안 연 자료 {again.length}개가 있어요.<button type="button" onClick={() => setTab("again")}>다시 볼 것</button></> : null;
+  const counts = { writing: recent.length, new: fresh?.length ?? 0, again: again?.length ?? 0 };
+
   return (
-    <div className="rf-home-room"><div className="rf-home">
-      <div className="rf-home-main">
-        <p className="rf-home-date">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</p>
-        <h1>이어서 해 볼까요?</h1>
-        <div className="rf-capture"><QuickNote onNew={onNew} creating={creating} /></div>
-        <button type="button" className="rf-link" onClick={onSearch}><ScanText size={16} />참고할 원문 찾기</button>
+    <div className="rf-home-room"><div className="rf-h">
+      <div className="rf-h-main">
+        <p className="rf-h-date">{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`}</p>
+        <h1 className="rf-h-title">{headline}</h1>
+        {lede && <p className="rf-h-lede">{lede}</p>}
+        <div className="rf-h-capture"><QuickNote onNew={onNew} creating={creating} /></div>
+        <button type="button" className="rf-h-link" onClick={onSearch}>참고할 원문 찾기</button>
 
-        <section aria-labelledby="home-continue">
-          <div className="rf-home-sec"><h2 id="home-continue">이어서 쓰기</h2><button type="button" onClick={onNotes}>메모 모두 보기</button></div>
-          {notesError && <Failed text="최근 메모를 불러오지 못했어요." onRetry={reloadNotes} />}
-          {!list && !notesError && <p role="status" className="rf-quiet">불러오는 중…</p>}
-          {list && !recent.length && <p className="rf-quiet">아직 쓴 메모가 없어요. 위에 첫 메모를 적어 보세요.</p>}
-          <div className="rf-cards">
-            {recent.slice(0, 3).map((n) => (
-              <button key={n.id} type="button" className="rf-card" onClick={() => onOpenNote(n.id)}>
-                <span className="rf-card-proj"><i style={{ background: projectColor(n.project) }} />{n.project || "프로젝트 없음"}</span>
+        <div className="rf-h-tabs" role="tablist" aria-label="홈 목록">
+          {([["writing", "쓰는 중"], ["new", "새로 들어옴"], ["again", "다시 볼 것"]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}<span>{counts[k]}</span></button>
+          ))}
+          <button type="button" className="rf-h-more" onClick={tab === "writing" ? onNotes : onLibrary}>{tab === "writing" ? "메모 모두" : "자료함"}</button>
+        </div>
+
+        {tab === "writing" && <ul className="rf-h-rows" aria-label="쓰는 중인 메모">
+          {notesError && <li><Failed text="최근 메모를 불러오지 못했어요." onRetry={reloadNotes} /></li>}
+          {!list && !notesError && <li role="status" className="rf-quiet">불러오는 중…</li>}
+          {list && !recent.length && <li className="rf-quiet">아직 쓴 메모가 없어요. 위에 첫 메모를 적어 보세요.</li>}
+          {recent.slice(0, 5).map((n) => {
+            const q = checks?.quotes.get(n.id);
+            const changed = checks?.changed.find((c) => c.id === n.id);
+            return <li key={n.id}><button type="button" onClick={() => onOpenNote(n.id)}>
+              <span className="rf-h-kind">메모</span>
+              <span className="rf-h-body">
                 <b>{n.title.trim() || n.snippet?.text || "제목 없는 메모"}</b>
-                <span className="rf-card-text">{n.title.trim() ? n.snippet?.text : ""}</span>
-                <span className="rf-card-foot">{ago(n.updatedAt, now)}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {checks && (checks.changed.length > 0 || checks.unread > 0 || checks.notesUnread > 0) && (
-          <section aria-labelledby="home-changed">
-            <div className="rf-home-sec"><h2 id="home-changed">확인이 필요한 근거</h2></div>
-            <p className="rf-quiet rf-scope">
-              최근 메모 {checkIds.length}개에서 확인했어요.
-              {checks.unread > 0 && ` 원문 ${checks.unread}곳은 지금 확인하지 못했어요.`}
-              {checks.notesUnread > 0 && ` 메모 ${checks.notesUnread}개는 지금 열지 못했어요.`}
-            </p>
-            <ul className="rf-alerts">
-              {checks.changed.map((c) => (
-                <li key={c.id}><button type="button" onClick={() => onOpenNote(c.id)}>
-                  <RotateCcw size={20} />
-                  <span><b>{c.title}</b><small>인용한 원문 {c.n}곳이 바뀌었거나 사라졌어요</small></span>
-                  <em>메모 열기</em>
-                </button></li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <section aria-labelledby="home-new">
-          <div className="rf-home-sec"><h2 id="home-new">새로 들어온 자료</h2><button type="button" onClick={onLibrary}>자료함 열기</button></div>
-          {itemsLoad.failed && <Failed text="자료를 불러오지 못했어요." onRetry={itemsLoad.retry} />}
-          {!items && !itemsLoad.failed && <p role="status" className="rf-quiet">불러오는 중…</p>}
-          {items?.length === 0 && <p className="rf-quiet">아직 넣은 자료가 없어요.</p>}
-          <ul className="rf-rows">
-            {items?.map((it) => {
-              const I = KIND[it.kind].Icon;
-              return <li key={it.id}><button type="button" onClick={() => onOpenItem(it.id)}>
-                <span className="rf-ty" data-kind={it.kind}><I size={14} /></span>
-                <span className="rf-row-m"><b>{it.title}</b><small>{it.where.label} · {ago(it.createdAt, now)}</small></span>
-                <em>읽기</em>
-              </button></li>;
-            })}
-          </ul>
-        </section>
+                <small>{q ? `인용 ${q.count} · ` : ""}{ago(n.updatedAt, now)}{n.project ? ` · ${n.project}` : ""}</small>
+                {q?.quote ? <><q className="rf-h-quote"><mark>{q.quote}</mark></q><small className="rf-h-src">{q.source}</small></>
+                  : n.title.trim() && n.snippet?.text ? <span className="rf-h-snip">{n.snippet.text}</span> : null}
+              </span>
+              {changed ? <em className="rf-h-flag">원문 바뀜</em> : null}
+            </button></li>;
+          })}
+        </ul>}
+        {tab !== "writing" && <ul className="rf-h-rows" aria-label={tab === "new" ? "새로 들어온 자료" : "다시 볼 자료"}>
+          {libLoad.failed && <li><Failed text="자료를 불러오지 못했어요." onRetry={libLoad.retry} /></li>}
+          {!lib && !libLoad.failed && <li role="status" className="rf-quiet">불러오는 중…</li>}
+          {lib && !(tab === "new" ? fresh : again)?.length && <li className="rf-quiet">{tab === "new" ? "아직 넣은 자료가 없어요." : "다시 볼 자료가 없어요. 넣은 자료는 모두 최근에 열었거나 메모에 썼어요."}</li>}
+          {(tab === "new" ? fresh : again)?.map((it) => (
+            <li key={it.id}><button type="button" onClick={() => onOpenItem(it.id)}>
+              <span className="rf-h-kind">{KIND[it.kind].label}</span>
+              <span className="rf-h-body"><b>{it.title}</b><small>{it.where.label} · {tab === "new" ? ago(it.createdAt, now) : it.lastOpened ? `${ago(it.lastOpened, now)} 열어 봄` : `${ago(it.createdAt, now)} 넣고 안 열어 봄`}</small></span>
+            </button></li>
+          ))}
+        </ul>}
       </div>
 
-      <aside className="rf-home-side" aria-label="오늘">
-        <div className="rf-panel"><TodayTodos today={isoDay(d)} onCalendar={onCalendar} /></div>
-        {!readsEmpty && <div className="rf-panel">
-          <div className="rf-home-sec"><h2>AI가 읽은 기록</h2></div>
-          {readsLoad.failed && <Failed text="AI 읽기 기록을 불러오지 못했어요." onRetry={readsLoad.retry} />}
-          {!today && !readsLoad.failed && <p role="status" className="rf-quiet">불러오는 중…</p>}
-          {today && today.docs.length > 0 && <p className="rf-ai-sum"><Bot size={18} /><span>Claude가 오늘 문서 <b>{today.docs.length}개</b>를 읽었어요.{today.changed > 0 && <> 그중 <b className="text-warn">{today.changed}개</b>는 읽은 뒤에 바뀌었어요.</>}</span></p>}
-          <ul className="rf-rows">
-            {today?.docs.filter((entry) => entry.kind === "note").slice(0, 3).map((r) => <li key={r.docId}><button type="button" onClick={() => onOpenNote(r.docId)}>
-              <span className="rf-row-m"><b>{r.path?.replace(/^메모 · /, "") || "지금은 없는 문서"}</b><small>{r.kind === "note" ? "메모" : r.project} · {ago(r.at, now)}{logState(r) !== "same" ? " · 그 뒤 바뀜" : ""}</small></span>
-            </button></li>)}
-          </ul>
-        </div>}
-        {!openedEmpty && <div className="rf-panel">
-          <div className="rf-home-sec"><h2>최근 연 자료</h2></div>
-          {openedLoad.failed && <Failed text="최근 연 자료를 불러오지 못했어요." onRetry={openedLoad.retry} />}
-          {!opened && !openedLoad.failed && <p role="status" className="rf-quiet">불러오는 중…</p>}
-          <ul className="rf-rows">
-            {opened?.map((o) => <li key={o.itemId}><button type="button" onClick={() => onOpenItem(o.itemId)}>
-              <History size={16} className="text-muted-foreground" />
-              <span className="rf-row-m"><b>{o.itemTitle || "이름 없는 자료"}</b><small>{ago(o.lastOpened, now)}</small></span>
-            </button></li>)}
-          </ul>
-        </div>}
-        {(readsEmpty || openedEmpty) && (
-          <p className="rf-side-quiet">
-            {readsEmpty && openedEmpty ? "오늘 Claude가 읽은 문서도, 최근 연 자료도 아직 없어요." : readsEmpty ? "오늘은 Claude가 읽은 문서가 없어요." : "아직 연 자료가 없어요."}
-          </p>
-        )}
+      <aside className="rf-h-side" aria-label="다가오는 일과 기록">
+        <h2>다가오는 일</h2>
+        {dueLoad.failed && <Failed text="일정을 불러오지 못했어요." onRetry={dueLoad.retry} />}
+        {due && !due.length && <p className="rf-quiet">다가오는 일이 없어요.</p>}
+        <ul className="rf-h-due">
+          {due?.map((t) => { const n = daysTo(t.date, now); return <li key={t.id}><button type="button" onClick={onCalendar}>
+            <b data-soon={n <= 3 || undefined}>{n <= 0 ? "오늘" : `D-${n}`}</b>
+            <span>{t.title}<small>{`${Number(t.date.slice(5, 7))}월 ${Number(t.date.slice(8, 10))}일`}{t.time ? ` ${t.time}` : ""}</small></span>
+          </button></li>; })}
+        </ul>
+        <div className="rf-h-today"><TodayTodos today={isoDay(d)} onCalendar={onCalendar} /></div>
+        <h2>AI가 읽은 기록</h2>
+        {readsLoad.failed && <Failed text="AI 읽기 기록을 불러오지 못했어요." onRetry={readsLoad.retry} />}
+        {!today && !readsLoad.failed && <p role="status" className="rf-quiet">불러오는 중…</p>}
+        {today && !today.length && <p className="rf-quiet">오늘은 Claude가 읽은 문서가 없어요.</p>}
+        {today && today.length > 0 && <ul className="rf-h-reads">
+          {today.slice(0, 4).map((r) => <li key={r.docId}><button type="button" onClick={() => (r.kind === "note" ? onOpenNote(r.docId) : undefined)}>
+            {r.path?.replace(/^메모 · /, "") || "지금은 없는 문서"}<small>{ago(r.at, now)}{logState(r) !== "same" ? <> · <em>읽은 뒤 바뀜</em></> : ""}</small>
+          </button></li>)}
+        </ul>}
       </aside>
     </div></div>
   );

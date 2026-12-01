@@ -1,4 +1,4 @@
-import { CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
+import { SunDim, CalendarDays, HardDrive, Home, Inbox, Monitor, Moon, Orbit, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Search, Settings, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Health, NasStatus } from "../../shared/types";
 import { SidebarNotes } from "./Notes";
@@ -36,7 +36,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
   return (
     <aside className={"rf-side" + (drawer ? " drawer" : "")} aria-label="사이드바">
       <div className="rf-brand">
-        <button type="button" onClick={onHome} aria-label="ReFind 홈">Re<b>Find</b></button>
+        <button type="button" onClick={onHome} aria-label="ReFind 홈">re<b>find</b></button>
         <button type="button" className="rf-icon" title="사이드바 접기 (Ctrl B)" aria-label="사이드바 접기" onClick={onCollapse}><PanelLeftClose size={17} /></button>
       </div>
       <button type="button" className="rf-find" onClick={onSearch} aria-label="검색과 명령 (Ctrl K)"><Search size={17} />찾기<kbd>Ctrl K</kbd></button>
@@ -66,7 +66,7 @@ export default function Sidebar({ current, noteId, onHome, onLibrary, onCalendar
             <button className="desk-menu-scrim" aria-label="설정 닫기" tabIndex={-1} onClick={() => setSettings(false)} />
             <div className="desk-menu rf-settings" role="menu" aria-label="설정" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSettings(false); } }}>
               <p>화면 색</p>
-              {([["system", "기기 설정에 맞춤", Monitor], ["light", "밝은 화면", Sun], ["dark", "어두운 화면", Moon]] as const).map(([v, l, I]) =>
+              {([["dark", "어둡게", Moon], ["dim", "덜 밝게", SunDim], ["light", "밝게", Sun], ["system", "기기 설정에 맞춤", Monitor]] as const).map(([v, l, I]) =>
                 <button key={v} role="menuitemradio" aria-checked={theme === v} onClick={() => { pickTheme(v); setSettings(false); }}><I size={15} />{l}</button>)}
             </div>
           </>}

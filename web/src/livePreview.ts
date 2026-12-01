@@ -267,7 +267,8 @@ export const editorTheme = EditorView.theme({
   ".cm-h1": { fontSize: "1.75em", paddingTop: ".6em" },
   ".cm-h2": { fontSize: "1.4em", paddingTop: ".5em" },
   ".cm-h3": { fontSize: "1.2em", paddingTop: ".4em" },
-  ".cm-quote": { borderLeft: "3px solid hsl(var(--border))", paddingLeft: ".9em !important", color: "hsl(var(--muted-foreground))" },
+  // quoted passages are the memo's evidence: the reading face and an ink rule, as in the redesign
+  ".cm-quote": { borderLeft: "2px solid hsl(var(--foreground))", paddingLeft: "1em !important", color: "hsl(var(--foreground))", fontFamily: "var(--font-read)" },
   ".cm-codeblock": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: ".9em", backgroundColor: "hsl(var(--muted))", paddingLeft: ".75em !important" },
   ".cm-inline-code": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: ".9em", backgroundColor: "hsl(var(--muted))", borderRadius: "4px", padding: "0 .2em" },
   ".cm-strong": { fontWeight: "700" },

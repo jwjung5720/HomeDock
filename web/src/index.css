@@ -2,9 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
-:root{--background:0 0% 100%;--foreground:216 23% 13%;--card:0 0% 100%;--page:210 18% 96%;--muted:220 23% 97%;--muted-foreground:213 12% 43%;--accent:210 18% 95%;--border:210 13% 91%;--primary:221 83% 53%;--primary-foreground:0 0% 100%;--hl:47 100% 82%;--hl-fg:216 23% 13%;--ok:151 80% 30%;--bad:4 74% 49%;--warn:32 100% 38%;color-scheme:light}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--background:220 10% 11%;--foreground:216 15% 94%;--card:220 10% 11%;--page:220 9% 6.5%;--muted:218 11% 15%;--muted-foreground:217 11% 67%;--accent:218 11% 17%;--border:216 10% 19%;--primary:217 100% 68%;--primary-foreground:220 9% 7%;--hl:45 70% 30%;--hl-fg:45 40% 94%;--ok:142 69% 58%;--bad:0 91% 71%;--warn:43 96% 56%;color-scheme:dark}}
-:root[data-theme="dark"]{--background:220 10% 11%;--foreground:216 15% 94%;--card:220 10% 11%;--page:220 9% 6.5%;--muted:218 11% 15%;--muted-foreground:217 11% 67%;--accent:218 11% 17%;--border:216 10% 19%;--primary:217 100% 68%;--primary-foreground:220 9% 7%;--hl:45 70% 30%;--hl-fg:45 40% 94%;--ok:142 69% 58%;--bad:0 91% 71%;--warn:43 96% 56%;color-scheme:dark}
+/* Design tokens (service redesign 2026-12-01, docs: prototypes/refind-proto-reader-1201.html).
+   No blue: actions are ink; the yellow highlight (--hl) only marks quoted passages. Three brightnesses share one layout. */
+:root{--background:0 0% 100%;--foreground:60 4% 10%;--card:0 0% 100%;--page:60 11% 95.5%;--muted:60 11% 95.5%;--muted-foreground:60 3% 41%;--faint:60 3% 59%;--accent:60 7% 92.5%;--border:60 8% 89%;--primary:60 4% 10%;--primary-foreground:0 0% 100%;--hl:48 93% 77%;--hl-fg:60 4% 10%;--ok:146 41% 31%;--bad:12 60% 41%;--warn:36 79% 33%;color-scheme:light;--font-read:"RIDIBatang","Noto Serif KR",serif}
+:root[data-theme="dim"]{--background:48 9% 91.4%;--foreground:60 4% 11%;--card:48 13% 93.5%;--page:50 8% 87.6%;--muted:50 8% 87.6%;--muted-foreground:60 3% 36%;--faint:57 3% 53%;--accent:51 8% 85%;--border:51 6% 81.8%;--primary:60 4% 11%;--primary-foreground:48 9% 92%;--hl:47 79% 71%;--hl-fg:60 4% 11%;--ok:146 41% 29%;--bad:12 60% 38%;--warn:36 79% 31%;color-scheme:light}
+:root[data-theme="dark"]{--background:40 5% 11.2%;--foreground:47 16% 89.6%;--card:40 5% 12.7%;--page:60 4% 9%;--muted:40 4% 14%;--muted-foreground:49 6% 63%;--faint:49 4% 45%;--accent:45 5% 16%;--border:45 4% 18%;--primary:47 16% 89.6%;--primary-foreground:40 5% 11.2%;--hl:44 40% 30%;--hl-fg:47 16% 92%;--ok:146 38% 62%;--bad:14 70% 66%;--warn:39 68% 62%;color-scheme:dark}
+@media (prefers-color-scheme: dark){:root[data-theme="system"]{--background:40 5% 11.2%;--foreground:47 16% 89.6%;--card:40 5% 12.7%;--page:60 4% 9%;--muted:40 4% 14%;--muted-foreground:49 6% 63%;--faint:49 4% 45%;--accent:45 5% 16%;--border:45 4% 18%;--primary:47 16% 89.6%;--primary-foreground:40 5% 11.2%;--hl:44 40% 30%;--hl-fg:47 16% 92%;--ok:146 38% 62%;--bad:14 70% 66%;--warn:39 68% 62%;color-scheme:dark}}
+@font-face{font-family:"RIDIBatang";src:url("https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_twelve@1.0/RIDIBatang.woff") format("woff");font-weight:400;font-display:swap}
 html,body,#root{height:100%}
 body{background:hsl(var(--background));color:hsl(var(--foreground));-webkit-font-smoothing:antialiased}
 mark{background:hsl(var(--hl));color:hsl(var(--hl-fg));border-radius:2px;padding:0 1px}
@@ -174,7 +178,7 @@ kbd{font-family:inherit}
 .rf-note-preview ul { list-style: disc; }
 .rf-note-preview ol { list-style: decimal; }
 .rf-note-preview .task-list-item { list-style: none; }
-.rf-note-preview blockquote { border-inline-start: 3px solid hsl(var(--hl)); padding-inline-start: 1rem; margin: 1rem 0; color: hsl(var(--muted-foreground)); }
+.rf-note-preview blockquote { font-family: var(--font-read); border-inline-start: 2px solid hsl(var(--foreground)); padding-inline-start: 1rem; margin: 1rem 0; color: hsl(var(--muted-foreground)); }
 .rf-note-preview pre { overflow-x: auto; padding: 1rem; background: hsl(var(--muted)); border-radius: .5rem; }
 .rf-note-preview img { max-height: 30rem; max-width: 100%; object-fit: contain; }
 .rf-note-preview a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
