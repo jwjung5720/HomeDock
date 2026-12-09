@@ -7,7 +7,7 @@ Karakeep(수정 없음, v0.34.1)을 저장·글자 읽기·검색 엔진으로 �
 
 ## 실행
 
-1. Karakeep: `cd ../karakeep && docker compose up -d` (http://127.0.0.1:3000, 로그인 정보는 `../karakeep/.credentials`)
+1. Karakeep: `cd ../karakeep && docker compose up -d` (http://127.0.0.1:3000, 처음 실행 전 `karakeep/.env.example`을 `karakeep/.env`로 복사해 값을 채운다)
 2. ReFind: 이 폴더에서
    - 개발: `npm run dev` → http://127.0.0.1:5173
    - 실사용: `npm run build && npm start` → http://127.0.0.1:5180 (`HOST=0.0.0.0`이면 같은 공유기 안 다른 기기에서도 접속)
@@ -109,7 +109,7 @@ Gemini를 켜려면 서버의 `.env.local`에 키와 공급자 설정을 저장�
 - `server/mcp.ts` stdio MCP 진입점 · `server/mcpcore.ts` 프로토콜과 두 도구 · `server/mcplog.ts` 조회 로그 · `shared/projects.ts` 줄 범위·요약·로그 표시 규칙
 - `server/notes.ts` 메모 저장(버전·리비전·MCP용 검색/줄·읽은 본문 보관) · `server/notesapi.ts` 메모 API · `shared/notes.ts` 메모 타입 · `shared/evidence.ts` 근거 링크 만들기·찾기·지금 원문과 대조
 - `src/noteSync.ts` 자동 저장 큐(한 번에 한 요청, 버전 충돌, 재시도, 탭별 임시 보관) · `src/notesClient.ts` 화면 연결 · `src/components/Notes.tsx` 메모 화면·홈 칸·검색 결과 · `src/components/AttachNote.tsx` 메모에 붙이기
-- `src/` React 화면. 디자인 기준은 `../ReFind_Claude_Handoff/ReFind/design/refind-app_2026-11-19.html`.
+- `src/` React 화면.
 - `tests/` vitest
 
 ## 알려진 사항
